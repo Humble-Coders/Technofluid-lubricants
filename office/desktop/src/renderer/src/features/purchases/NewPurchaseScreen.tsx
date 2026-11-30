@@ -32,8 +32,10 @@ import type { RegisterRow } from "@/services/moneyService";
 import { useStockItems } from "@/hooks/useStock";
 import { createPurchase } from "@/services/purchaseService";
 import { newRequestId, type StockItem } from "@/services/stockService";
+import { billToPurchaseDraft, type ReadBill } from "@technofluid/core";
+import { AiBillBar } from "./AiBillBar";
 
-type Line = { key: number; item: StockItem | null; qty: string; taxable: string; gst: string };
+type Line = { key: number; item: StockItem | null; qty: string; taxable: string; gst: string; printed?: string; note?: string | null };
 type Pay = { registerId: string; amount: string };
 type PanelTab = "bill" | "payment";
 
@@ -206,6 +208,22 @@ export function NewPurchaseScreen() {
     }
   };
 
+  // The AI read a bill: fill the form from it (everything stays editable; notes say what to check).
+  const [supplierNote, setSupplierNote] = useState<string | null>(null);
+  const applyReading = (reading: ReadBill) => {
+    const d = billToPurchaseDraft(reading, suppliers.map((s) => ({ id: s.id, name: s.name, gstin: s.gstin })), items);
+    if (d.supplierId) setSupplierId(d.supplierId);
+    setSupplierNote(d.supplierNote);
+    if (d.billNo) setBillNo(d.billNo);
+    if (d.billDate) setBillDate(d.billDate);
+    const filled = d.lines.map((l, i) => ({ key: nextKey + i, item: items.find((it) => it.id === l.itemId) ?? null, qty: l.qty, taxable: l.taxable, gst: l.gst, printed: l.description, note: l.note }));
+    setLines(filled.length ? filled : [{ key: nextKey, ...EMPTY_LINE }]);
+    setNextKey((k) => k + Math.max(1, filled.length));
+    setFreight(d.freight);
+    if (d.roundOff !== null) setRoundOff(d.roundOff);
+    setSupplierTotal(d.supplierTotal);
+    setRequestId(newRequestId());
+  };
   const setLine = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((x) => (x.key === key ? { ...x, ...patch } : x)));
   const loading = entities.status === "loading" || stock.status === "loading";
 
@@ -353,6 +371,8 @@ export function NewPurchaseScreen() {
       >
         <div className="@container px-8 pt-6 pb-10">
           <PageHeader back={{ to: "/purchases", label: "Purchases" }} title="New purchase" badge={loading ? <Spinner /> : null} subtitle="Our reference (PB/…) is given on save." />
+          <AiBillBar onRead={applyReading} />
+          {supplierNote && !supplier ? <Banner tone="warning" className="mb-4">{supplierNote}</Banner> : null}
 
           <table className={clsx(tableClass.table, stackTable)}>
             <thead className={stackHead}>
@@ -405,6 +425,12 @@ export function NewPurchaseScreen() {
                         {pl ? <span className="num text-ink-subtle @4xl:hidden">GST {formatINR(pl.cgstPaise + pl.sgstPaise + pl.igstPaise)}</span> : null}
                         {err ? <span className="text-danger">{err}</span> : null}
                       </div>
+                      {l.printed ? (
+                        <p className="mt-1 text-caption text-ink-muted">
+                          On the bill: <span className="text-ink">{l.printed}</span>
+                          {l.note ? <span className="text-warning"> · {l.note}</span> : null}
+                        </p>
+                      ) : null}
                     </td>
                     <td className={lineTd}>
                       <span className={stackLabel} aria-hidden>

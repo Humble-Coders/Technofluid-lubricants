@@ -489,3 +489,44 @@ describe("Supplier bills in the books (bill by bill)", () => {
     assert.equal(b1.status, "PAID");
   });
 });
+
+describe("Reading a supplier's bill with AI (paid from the client's wallet)", () => {
+  const b64 = Buffer.from("not really a photo").toString("base64");
+  const wallet = async () => (await adminDb.doc("aiWallet/main").get()).data() ?? {};
+
+  test("refused while the wallet is empty; admin records a recharge; each read takes off its cost", async () => {
+    await adminDb.doc("aiWallet/main").delete();
+    await rejectsWith(accounts.call("readPurchaseDocument", { requestId: rid(), mediaType: "image/jpeg", data: b64 }), "failed-precondition", /used up/);
+    await rejectsWith(accounts.call("recordAiRecharge", { requestId: rid(), amountUsd: 5 }), "permission-denied");
+    await rejectsWith(admin.call("recordAiRecharge", { requestId: rid(), amountUsd: 0 }), "invalid-argument");
+    const r = await admin.call("recordAiRecharge", { requestId: rid(), amountUsd: 5, note: "Card top-up" });
+    assert.equal(r.balanceMicroUsd, 5_000_000);
+
+    const requestId = rid();
+    const read = await accounts.call("readPurchaseDocument", { requestId, mediaType: "image/jpeg", data: b64, fileName: "bill.jpg" });
+    assert.equal(read.reading.billNumber, "HBO/2026/1187");
+    assert.equal(read.reading.lines.length, 2);
+    assert.ok(read.costMicroUsd > 0);
+    assert.equal(read.balanceMicroUsd, 5_000_000 - read.costMicroUsd);
+    // A retry of the same request is the same reading, not paid again.
+    const again = await accounts.call("readPurchaseDocument", { requestId, mediaType: "image/jpeg", data: b64 });
+    assert.equal(again.alreadyDone, true);
+    const w = await wallet();
+    assert.equal(w.balanceMicroUsd, 5_000_000 - read.costMicroUsd);
+    assert.equal(w.reads, 1);
+    const ledger = await adminDb.collection("aiWalletLedger").where("kind", "==", "READ").get();
+    assert.ok(ledger.docs.some((d) => d.data().amountMicroUsd === -read.costMicroUsd && d.data().fileName === "bill.jpg"));
+
+    await rejectsWith(accounts.call("readPurchaseDocument", { requestId: rid(), mediaType: "text/plain", data: b64 }), "invalid-argument", /photo/);
+    await rejectsWith(stock.call("readPurchaseDocument", { requestId: rid(), mediaType: "image/jpeg", data: b64 }), "permission-denied");
+  });
+
+  test("rules: Admin and Accounts see the balance; only Admin sees the history; nobody writes", async () => {
+    assert.equal((await getDoc(doc(accounts.db, "aiWallet/main"))).exists(), true);
+    await denied(getDoc(doc(stock.db, "aiWallet/main")));
+    await denied(setDoc(doc(admin.db, "aiWallet/main"), { balanceMicroUsd: 999_000_000 }));
+    const any = (await adminDb.collection("aiWalletLedger").limit(1).get()).docs[0].id;
+    assert.equal((await getDoc(doc(admin.db, `aiWalletLedger/${any}`))).exists(), true);
+    await denied(getDoc(doc(accounts.db, `aiWalletLedger/${any}`)));
+  });
+});

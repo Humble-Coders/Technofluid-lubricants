@@ -8,7 +8,8 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-const NEEDED = ["HL_LOGIN_PASSWORD"];
+// ANTHROPIC_API_KEY: bill reading uses a practice reader in the emulators, never the real AI.
+const NEEDED = ["HL_LOGIN_PASSWORD", "ANTHROPIC_API_KEY"];
 
 export function ensureEmulatorSecrets(functionsDir) {
   const file = path.join(functionsDir, ".secret.local");
