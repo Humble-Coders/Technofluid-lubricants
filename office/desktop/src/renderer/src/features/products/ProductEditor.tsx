@@ -17,7 +17,7 @@ import {
 } from "./productFormValues";
 
 /** Edit an existing product, or add one (from scratch, or as a copy of `from`). */
-export type ProductEditorMode = { kind: "edit"; product: Product } | { kind: "new"; from?: Product };
+export type ProductEditorMode = { kind: "edit"; product: Product } | { kind: "new"; from?: Product; /** A name to start with (e.g. a recipe code). */ name?: string };
 
 export function ProductEditor({
   mode,
@@ -32,7 +32,7 @@ export function ProductEditor({
   const isNew = mode.kind === "new";
   const source = mode.kind === "edit" ? mode.product : mode.from;
   const initial = useMemo<ProductFormValues>(
-    () => (source ? { ...formValuesFor(source), active: true } : EMPTY_FORM),
+    () => (source ? { ...formValuesFor(source), active: true } : { ...EMPTY_FORM, name: mode.kind === "new" ? (mode.name ?? "") : "" }),
     [source],
   );
   const [values, setValues] = useState<ProductFormValues>(() =>
