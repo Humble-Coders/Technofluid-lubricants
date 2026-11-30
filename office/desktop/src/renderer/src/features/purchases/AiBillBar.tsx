@@ -1,9 +1,9 @@
-import { ExternalLink, ScanText, Sparkles, Wallet } from "lucide-react";
+import { ExternalLink, KeyRound, ScanText, Sparkles, Wallet } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ReadBill } from "@technofluid/core";
 import { Banner, Button, Dialog, Field, FormError, Input } from "@/components/ui";
 import { useStaff } from "@/features/auth/session";
-import { ACCEPT_ATTR, ANTHROPIC_BILLING_URL, APPROX_INR_PER_USD, approxInr, readBillFile, recordAiRecharge, usd, watchAiWallet, type AiWallet } from "@/services/aiBillService";
+import { ACCEPT_ATTR, ANTHROPIC_BILLING_URL, ANTHROPIC_KEYS_URL, APPROX_INR_PER_USD, approxInr, readBillFile, recordAiRecharge, setAiKey, usd, watchAiWallet, type AiWallet } from "@/services/aiBillService";
 
 /** A single bill costs a fraction of a cent — say it in paise, roughly. */
 const costText = (micro: number) => {
@@ -24,12 +24,14 @@ export function AiBillBar({ onRead }: { onRead: (reading: ReadBill) => void }) {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [recharging, setRecharging] = useState(false);
+  const [keying, setKeying] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => watchAiWallet(setWallet, () => setWallet(null)), []);
 
   const left = wallet ? Math.max(0, Math.floor(wallet.balanceMicroUsd / wallet.perBillMicroUsd)) : null;
   const empty = wallet !== null && wallet.balanceMicroUsd <= 0;
+  const noKey = wallet !== null && !wallet.keySet;
   const low = wallet !== null && !empty && (left ?? 0) < 20;
 
   const pick = async (file: File | undefined) => {
@@ -40,7 +42,7 @@ export function AiBillBar({ onRead }: { onRead: (reading: ReadBill) => void }) {
     try {
       const r = await readBillFile(file);
       onRead(r.reading);
-      setDone(`Filled from ${file.name}${r.retried ? " (read twice to be sure)" : ""} — cost ${costText(r.costMicroUsd)}. Check every line before saving.`);
+      setDone(`Filled from ${file.name} — cost ${costText(r.costMicroUsd)}. Check every line before saving.${r.check ? ` Note: the figures don't quite add up (${r.check}) — compare with the bill.` : ""}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -59,7 +61,7 @@ export function AiBillBar({ onRead }: { onRead: (reading: ReadBill) => void }) {
             <p className="text-label text-ink-muted">The AI reads it and fills in this form for you to check.</p>
           </div>
           <input ref={input} type="file" accept={ACCEPT_ATTR} className="hidden" onChange={(e) => void pick(e.target.files?.[0])} />
-          <Button variant="primary" icon={<Sparkles />} loading={busy} disabled={empty} onClick={() => input.current?.click()} className="shrink-0">
+          <Button variant="primary" icon={<Sparkles />} loading={busy} disabled={empty || noKey} onClick={() => input.current?.click()} className="shrink-0">
             {busy ? "Reading the bill…" : "Fill from a bill"}
           </Button>
         </div>
@@ -73,16 +75,34 @@ export function AiBillBar({ onRead }: { onRead: (reading: ReadBill) => void }) {
             </span>
           )}
           {role === "admin" ? (
-            <Button size="sm" variant="ghost" onClick={() => setRecharging(true)} className="ml-auto">
-              Recharge
-            </Button>
+            <span className="ml-auto flex items-center gap-1">
+              <Button size="sm" variant="ghost" icon={<KeyRound />} onClick={() => setKeying(true)} title={wallet?.keySet ? `Key …${wallet.keyLast4 ?? ""}${wallet.keySetBy ? `, added by ${wallet.keySetBy}` : ""}` : "Add the Anthropic key"}>
+                {wallet?.keySet ? `AI key …${wallet.keyLast4 ?? ""}` : "Add AI key"}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setRecharging(true)}>
+                Recharge
+              </Button>
+            </span>
           ) : null}
         </div>
       </div>
-      {empty ? <Banner tone="warning">The AI credits are used up.{role === "admin" ? " Recharge to read bills again." : " Ask the Admin to recharge them."}</Banner> : null}
+      {noKey ? (
+        <Banner tone="info">
+          The AI needs the Anthropic key once.{" "}
+          {role === "admin" ? (
+            <button type="button" className="font-medium text-accent underline-offset-2 hover:underline" onClick={() => setKeying(true)}>
+              Add the AI key
+            </button>
+          ) : (
+            "Ask the Admin to add it."
+          )}
+        </Banner>
+      ) : null}
+      {empty && !noKey ? <Banner tone="warning">The AI credits are used up.{role === "admin" ? " Recharge to read bills again." : " Ask the Admin to recharge them."}</Banner> : null}
       {error ? <Banner tone="danger">{error}</Banner> : null}
       {done ? <Banner tone="success">{done}</Banner> : null}
       {recharging ? <RechargeDialog onClose={() => setRecharging(false)} /> : null}
+      {keying ? <KeyDialog wallet={wallet} onClose={() => setKeying(false)} /> : null}
     </div>
   );
 }
@@ -141,6 +161,64 @@ function RechargeDialog({ onClose }: { onClose: () => void }) {
           <Input id="ai-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="e.g. Card top-up" />
         </Field>
       </div>
+      {error ? <FormError>{error}</FormError> : null}
+    </Dialog>
+  );
+}
+
+/** Admin adds, changes or removes the client's Anthropic key — no help needed. */
+function KeyDialog({ wallet, onClose }: { wallet: AiWallet | null; onClose: () => void }) {
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (value: string | null) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await setAiKey(value);
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      title={wallet?.keySet ? "Change the AI key" : "Add the AI key"}
+      subtitle={wallet?.keySet ? `Now: …${wallet.keyLast4 ?? ""}${wallet.keySetBy ? `, added by ${wallet.keySetBy}` : ""}` : undefined}
+      onClose={onClose}
+      busy={busy}
+      size="md"
+      footer={
+        <>
+          {wallet?.keySet ? (
+            <Button variant="ghost" onClick={() => void run(null)} disabled={busy} className="mr-auto text-danger">
+              Remove the key
+            </Button>
+          ) : null}
+          <Button onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button variant="primary" loading={busy} disabled={!key.trim()} onClick={() => void run(key)}>
+            Check and save
+          </Button>
+        </>
+      }
+    >
+      <ol className="list-decimal space-y-3 pl-5 text-body text-ink">
+        <li>
+          Sign in to your Anthropic account and create an API key (it starts with <span className="font-mono">sk-ant-</span>):
+          <div className="mt-1.5">
+            <a href={ANTHROPIC_KEYS_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-accent hover:underline">
+              Open Anthropic API keys <ExternalLink className="size-3.5" aria-hidden />
+            </a>
+          </div>
+        </li>
+        <li>Copy it and paste it below. The app checks it with Anthropic before saving.</li>
+      </ol>
+      <Field label="API key" htmlFor="ai-key" help="Kept on the server only — no screen ever shows it again, just its last 4 characters.">
+        <Input id="ai-key" type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="sk-ant-…" autoComplete="off" autoFocus />
+      </Field>
       {error ? <FormError>{error}</FormError> : null}
     </Dialog>
   );

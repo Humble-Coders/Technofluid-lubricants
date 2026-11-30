@@ -4,9 +4,8 @@ import Anthropic from "@anthropic-ai/sdk";
  * Reads a supplier's bill (photo or PDF) with Claude and returns what's printed on it,
  * for the New purchase form to fill in — a person always checks it before saving.
  *
- *  - Claude Haiku 5.5 first (a few paise a bill); if what it read doesn't add up (no lines,
- *    no bill number, or the lines + GST + freight are far from the bill's total), once more
- *    with Claude Sonnet 5.5 (Sharnya, 28–30 Nov 2026: keep the cost as low as possible).
+ *  - Claude Sonnet 5.5 for every bill (Sharnya, 30 Nov 2026 — reliable on messy scans;
+ *    roughly ₹1–2 a bill).
  *  - Strict JSON (output_config.format) — nothing is guessed: a value that isn't printed
  *    comes back as null.
  *  - The cost of every call is worked out from the usage Anthropic reports, in micro-dollars
@@ -52,8 +51,7 @@ const PRICES: Record<string, {input: number; output: number}> = {
   "claude-haiku-5-5": {input: 0.1, output: 0.5},
   "claude-sonnet-5-5": {input: 2, output: 10},
 };
-export const FIRST_MODEL = "claude-haiku-5-5";
-export const SECOND_MODEL = "claude-sonnet-5-5";
+export const BILL_MODEL = "claude-sonnet-5-5";
 
 /** Micro-dollars for a call: tokens × $/M tokens = µ$ exactly. */
 export function costMicroUsd(model: string, inputTokens: number, outputTokens: number): number {
@@ -176,14 +174,22 @@ async function readOnce(client: Anthropic, model: string, mediaType: BillMediaTy
   return {reading: clean(parsed), call};
 }
 
-/** Haiku first; Sonnet once when Haiku's reading doesn't hang together. */
+/** Reads the bill with Claude Sonnet 5.5 (one call). */
 export async function readBill(apiKey: string, mediaType: BillMediaType, data: string): Promise<{reading: BillReading; calls: ModelCall[]; retried: boolean}> {
-  const client = new Anthropic({apiKey, maxRetries: 1, timeout: 90_000});
-  const first = await readOnce(client, FIRST_MODEL, mediaType, data);
-  if (!readingProblem(first.reading)) return {reading: first.reading, calls: [first.call], retried: false};
-  const second = await readOnce(client, SECOND_MODEL, mediaType, data);
-  const better = readingProblem(second.reading) && !second.reading.lines.length ? first.reading : second.reading;
-  return {reading: better, calls: [first.call, second.call], retried: true};
+  const client = new Anthropic({apiKey, maxRetries: 1, timeout: 120_000});
+  const one = await readOnce(client, BILL_MODEL, mediaType, data);
+  return {reading: one.reading, calls: [one.call], retried: false};
+}
+
+/** Checks a key with Anthropic (listing models costs nothing); false when Anthropic refuses it. */
+export async function keyWorks(apiKey: string): Promise<boolean> {
+  try {
+    await new Anthropic({apiKey, maxRetries: 1, timeout: 20_000}).models.list({limit: 1});
+    return true;
+  } catch (e) {
+    if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return false;
+    throw e;
+  }
 }
 
 /** The emulators' stand-in (no key, no cost to anyone): a fixed sample bill. */
@@ -202,7 +208,7 @@ export function practiceReading(): {reading: BillReading; calls: ModelCall[]; re
       roundOff: 0.6,
       totalAmount: 287094.6,
     },
-    calls: [{model: "practice", inputTokens: 1800, outputTokens: 450, costMicroUsd: 405}],
+    calls: [{model: "practice", inputTokens: 3000, outputTokens: 800, costMicroUsd: costMicroUsd(BILL_MODEL, 3000, 800)}],
     retried: false,
   };
 }

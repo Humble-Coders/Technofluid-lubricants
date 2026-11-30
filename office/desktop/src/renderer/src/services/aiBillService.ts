@@ -13,8 +13,10 @@ import { newRequestId } from "./stockService";
 
 /** Where the client tops up their Anthropic credit (opens in the browser). */
 export const ANTHROPIC_BILLING_URL = "https://console.anthropic.com/settings/billing";
-/** Roughly what one bill costs before there's any history (Claude Haiku), in micro-dollars. */
-export const DEFAULT_BILL_COST_MICRO_USD = 1_500;
+/** Where the client creates (or deletes) their Anthropic API key. */
+export const ANTHROPIC_KEYS_URL = "https://console.anthropic.com/settings/keys";
+/** Roughly what one bill costs before there's any history (Claude Sonnet 5.5), in micro-dollars. */
+export const DEFAULT_BILL_COST_MICRO_USD = 15_000;
 /** Only for showing an approximate rupee figure next to the dollars Anthropic charges. */
 export const APPROX_INR_PER_USD = 88;
 
@@ -24,6 +26,10 @@ export interface AiWallet {
   reads: number;
   /** Average real cost of a bill so far (or the default estimate before the first one). */
   perBillMicroUsd: number;
+  /** The client's Anthropic key is set (only its last 4 characters ever reach the app). */
+  keySet: boolean;
+  keyLast4: string | null;
+  keySetBy: string | null;
 }
 
 export function watchAiWallet(onChange: (w: AiWallet) => void, onError: (e: Error) => void): Unsubscribe {
@@ -33,7 +39,15 @@ export function watchAiWallet(onChange: (w: AiWallet) => void, onError: (e: Erro
       const d = snap.data() ?? {};
       const reads = Number(d.reads ?? 0);
       const spent = Number(d.spentMicroUsd ?? 0);
-      onChange({ balanceMicroUsd: Number(d.balanceMicroUsd ?? 0), spentMicroUsd: spent, reads, perBillMicroUsd: reads > 0 ? Math.max(1, Math.round(spent / reads)) : DEFAULT_BILL_COST_MICRO_USD });
+      onChange({
+        balanceMicroUsd: Number(d.balanceMicroUsd ?? 0),
+        spentMicroUsd: spent,
+        reads,
+        perBillMicroUsd: reads > 0 ? Math.max(1, Math.round(spent / reads)) : DEFAULT_BILL_COST_MICRO_USD,
+        keySet: d.keySet === true,
+        keyLast4: typeof d.keyLast4 === "string" ? d.keyLast4 : null,
+        keySetBy: typeof d.keySetBy?.name === "string" ? d.keySetBy.name : null,
+      });
     },
     onError,
   );
@@ -54,7 +68,7 @@ function toBase64(file: File): Promise<string> {
   });
 }
 
-export async function readBillFile(file: File): Promise<{ reading: ReadBill; costMicroUsd: number; balanceMicroUsd: number; retried: boolean }> {
+export async function readBillFile(file: File): Promise<{ reading: ReadBill; costMicroUsd: number; balanceMicroUsd: number; retried: boolean; check: string | null }> {
   if (!ACCEPTED.includes(file.type)) throw new Error("Use a photo (JPG, PNG, WEBP) or a PDF of the bill.");
   if (file.size > 8 * 1024 * 1024) throw new Error("That file is too big (over 8 MB). A clear photo or the supplier's PDF is enough.");
   const data = await toBase64(file);
@@ -68,6 +82,15 @@ export async function readBillFile(file: File): Promise<{ reading: ReadBill; cos
 export async function recordAiRecharge(amountUsd: number, note: string): Promise<{ balanceMicroUsd: number }> {
   try {
     return (await httpsCallable(functions, "recordAiRecharge")({ requestId: newRequestId(), amountUsd, note })).data as never;
+  } catch (e) {
+    throw new Error(await friendlyError(e));
+  }
+}
+
+/** Admin: set the client's Anthropic key (checked with Anthropic first), or remove it (null). */
+export async function setAiKey(apiKey: string | null): Promise<{ keySet: boolean; keyLast4?: string }> {
+  try {
+    return (await httpsCallable(functions, "setAiKey")({ apiKey })).data as never;
   } catch (e) {
     throw new Error(await friendlyError(e));
   }

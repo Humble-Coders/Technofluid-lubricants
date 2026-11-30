@@ -494,8 +494,26 @@ describe("Reading a supplier's bill with AI (paid from the client's wallet)", ()
   const b64 = Buffer.from("not really a photo").toString("base64");
   const wallet = async () => (await adminDb.doc("aiWallet/main").get()).data() ?? {};
 
-  test("refused while the wallet is empty; admin records a recharge; each read takes off its cost", async () => {
+  test("Admin sets the client's AI key in the app; no app can read it back", async () => {
     await adminDb.doc("aiWallet/main").delete();
+    await adminDb.doc("aiSecrets/anthropic").delete();
+    await rejectsWith(accounts.call("readPurchaseDocument", { requestId: rid(), mediaType: "image/jpeg", data: b64 }), "failed-precondition", /AI key isn't set/);
+    await rejectsWith(accounts.call("setAiKey", { apiKey: "sk-ant-api03-TESTKEYTESTKEYTESTKEY-abcd" }), "permission-denied");
+    await rejectsWith(admin.call("setAiKey", { apiKey: "not-a-key" }), "invalid-argument", /sk-ant-/);
+    const r = await admin.call("setAiKey", { apiKey: "sk-ant-api03-TESTKEYTESTKEYTESTKEY-abcd" });
+    assert.deepEqual(r, { keySet: true, keyLast4: "abcd" });
+    const w = await wallet();
+    assert.equal(w.keySet, true);
+    assert.equal(w.keyLast4, "abcd");
+    assert.equal(JSON.stringify(w).includes("TESTKEY"), false, "the screens never get the key itself");
+    await denied(getDoc(doc(admin.db, "aiSecrets/anthropic")));
+    await denied(setDoc(doc(admin.db, "aiSecrets/anthropic"), { apiKey: "sk-ant-x" }));
+    // Change it later — no help needed.
+    await admin.call("setAiKey", { apiKey: "sk-ant-api03-SECONDKEYSECONDKEYSECOND-wxyz" });
+    assert.equal((await wallet()).keyLast4, "wxyz");
+  });
+
+  test("refused while the wallet is empty; admin records a recharge; each read takes off its cost", async () => {
     await rejectsWith(accounts.call("readPurchaseDocument", { requestId: rid(), mediaType: "image/jpeg", data: b64 }), "failed-precondition", /used up/);
     await rejectsWith(accounts.call("recordAiRecharge", { requestId: rid(), amountUsd: 5 }), "permission-denied");
     await rejectsWith(admin.call("recordAiRecharge", { requestId: rid(), amountUsd: 0 }), "invalid-argument");

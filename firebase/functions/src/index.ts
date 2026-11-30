@@ -45,4 +45,4 @@ export { createPurchase } from "./purchases/createPurchase";
 export { cancelPurchase, retryPurchaseSync } from "./purchases/cancelPurchase";
 export { onPurchaseWritten } from "./purchases/triggers";
 export { refreshCompaniesList, createCompany, getCompanyInfo, updateCompany, setCompanyArchived, closeCompanyYear, getGroupReport, deleteCompany } from "./companies/companyFunctions";
-export { readPurchaseDocument, recordAiRecharge } from "./purchases/aiWallet";
+export { readPurchaseDocument, recordAiRecharge, setAiKey } from "./purchases/aiWallet";
