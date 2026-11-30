@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import { ArrowDownToLine, ArrowUpFromLine, Check, Factory, Flag, FlaskConical, Pencil, Plus, X } from "lucide-react";
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { formatQuantity, parseQuantityToMilli, parseRecipe, recipeTotalBp } from "@technofluid/core";
+import { formatQuantity, parseQuantityToMilli, parseRecipe, recipeTotalBp, formatBothUnits } from "@technofluid/core";
 import { Badge, Banner, Button, Field, IconButton, Input, Section, Select, Table, Td, Th, Tr } from "@/components/ui";
 import { useStaff } from "@/features/auth/session";
 import { RecipeChangeDialog } from "@/features/recipes/RecipeChangeDialog";
@@ -580,7 +580,7 @@ function ProductionCard({
                       )}
                     </Td>
                     <Td num muted>
-                      {u.item ? formatQuantity(u.item.onHandMilli, u.item.baseUnit) : "-"}
+                      {u.item ? formatBothUnits(u.item.onHandMilli, u.item.baseUnit, u.item.densityKgPerL) : "-"}
                     </Td>
                     <Td num>
                       <RemainingAfter item={u.item} after={after} />

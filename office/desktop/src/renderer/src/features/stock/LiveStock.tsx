@@ -2,7 +2,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import clsx from "clsx";
 import { AlertTriangle, Boxes, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { formatQuantity, indiaDate, parseQuantityToMilli } from "@technofluid/core";
+import { formatQuantity, indiaDate, parseQuantityToMilli, inOtherUnit } from "@technofluid/core";
 import {
   Badge,
   Banner,
@@ -36,6 +36,7 @@ import { MovementList } from "./MovementList";
 import { MixRecipeSection } from "./MixRecipeSection";
 import { StockItemForm } from "./StockItemForm";
 import { KIND_LABEL, packsSummary, searchText, unitWord } from "./stockFormat";
+import { UnitQtyInput } from "./UnitQtyInput";
 
 type KindFilter = "all" | ItemKind;
 const ROW_HEIGHT = 44;
@@ -234,6 +235,7 @@ function StockTable({
                   <>
                     {item.onHandMilli < 0 ? <AlertTriangle className="mr-1 inline size-4 align-[-3px]" aria-hidden /> : null}
                     {formatQuantity(item.onHandMilli, item.baseUnit)}
+                    <OtherUnit milli={item.onHandMilli} item={item} />
                   </>
                 )}
               </span>
@@ -414,6 +416,7 @@ function OnHandCount({ item, canEdit }: { item: StockItem; canEdit: boolean }) {
         <div className="mt-1 flex items-center gap-2">
           <p className={clsx("num text-headline font-semibold", item.onHandMilli < 0 ? "text-danger" : "text-ink")}>
             {formatQuantity(item.onHandMilli, item.baseUnit)}
+            <OtherUnit milli={item.onHandMilli} item={item} className="ml-2 text-body font-normal" />
           </p>
           {canEdit ? (
             <Button
@@ -447,22 +450,16 @@ function OnHandCount({ item, canEdit }: { item: StockItem; canEdit: boolean }) {
       }}
     >
       <Field label={opening ? "Opening quantity" : "Quantity actually there"} htmlFor={qtyId}>
-        <div className="relative">
-          <Input
-            id={qtyId}
-            aria-label={opening ? "Opening quantity" : "Quantity actually there"}
-            value={qty}
-            onChange={(e) => setQty(e.target.value)}
-            inputMode="decimal"
-            placeholder={opening ? "How much is there?" : "What's really there?"}
-            className="num [&_input]:pr-14"
-            autoFocus
-            onFocus={(e) => e.target.select()}
-          />
-          <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-label text-ink-muted">
-            {unitWord(item.baseUnit)}
-          </span>
-        </div>
+        <UnitQtyInput
+          id={qtyId}
+          ariaLabel={opening ? "Opening quantity" : "Quantity actually there"}
+          value={qty}
+          onChange={setQty}
+          baseUnit={item.baseUnit}
+          densityKgPerL={item.densityKgPerL}
+          placeholder={opening ? "How much is there?" : "What's really there?"}
+          autoFocus
+        />
       </Field>
       <Field label="Reason" htmlFor={whyId} optional={opening}>
         <Input
@@ -522,4 +519,10 @@ function DeleteItemDialog({ item, onClose, onDeleted }: { item: StockItem; onClo
       {error ? <Banner tone="danger">{error}</Banner> : null}
     </Dialog>
   );
+}
+
+/** The same stock in the other unit (kg ↔ L by density), quietly beside the main figure. */
+function OtherUnit({ milli, item, className }: { milli: number; item: StockItem; className?: string }) {
+  const o = item.unitSet && milli !== 0 ? inOtherUnit(milli, item.baseUnit, item.densityKgPerL) : null;
+  return o ? <span className={clsx("block text-caption text-ink-subtle", className && "inline", className)}>{formatQuantity(o.milli, o.unit)}</span> : null;
 }

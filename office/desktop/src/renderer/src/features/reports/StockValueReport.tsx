@@ -1,6 +1,6 @@
 import { Boxes } from "lucide-react";
 import { useMemo, useState } from "react";
-import { formatINR, formatQuantity, milliCsv, paiseCsv, toCsv } from "@technofluid/core";
+import { formatINR, formatQuantity, milliCsv, paiseCsv, toCsv, inOtherUnit } from "@technofluid/core";
 import { Badge, EmptyState, FilterPill, FilterSelect, SearchInput, StatTiles, Table, Td, Th, Tr } from "@/components/ui";
 import { KIND_LABEL } from "@/features/stock/stockFormat";
 import { useStockValueReport } from "@/hooks/useReports";
@@ -82,6 +82,10 @@ export function StockValueReportView() {
                     <Td muted>{KIND_LABEL[x.kind as ItemKind] ?? x.kind}</Td>
                     <Td num className="whitespace-nowrap">
                       {formatQuantity(x.onHandMilli, x.baseUnit)}
+                      {(() => {
+                        const o = inOtherUnit(x.onHandMilli, x.baseUnit, r?.items.get(x.id)?.densityKgPerL ?? null);
+                        return o ? <span className="block text-caption text-ink-subtle">{formatQuantity(o.milli, o.unit)}</span> : null;
+                      })()}
                     </Td>
                     <Td num className="whitespace-nowrap">
                       {x.avgPricePaise === null ? "-" : `${formatINR(x.avgPricePaise)}${PER_UNIT[x.baseUnit]}`}

@@ -64,6 +64,28 @@ export function kgToLitresMilli(grams: Milli, densityKgPerL: number): Milli {
   return toMilli(fromMilli(grams) / densityKgPerL);
 }
 
+/** The other unit a liquid / material is known by: L ↔ kg (density links them); none for pieces. */
+export function otherUnit(unit: BaseUnit): "L" | "kg" | null {
+  return unit === "L" ? "kg" : unit === "kg" ? "L" : null;
+}
+
+/** The same quantity in the other unit, by density — null when there's no density or it's pieces. */
+export function inOtherUnit(milli: Milli, unit: BaseUnit, densityKgPerL: number | null): { milli: Milli; unit: "L" | "kg" } | null {
+  const other = otherUnit(unit);
+  if (!other || !densityKgPerL || densityKgPerL <= 0) return null;
+  const sign = milli < 0 ? -1 : 1;
+  const abs = Math.abs(milli);
+  const converted = unit === "L" ? litresToKgMilli(abs, densityKgPerL) : kgToLitresMilli(abs, densityKgPerL);
+  return { milli: sign * converted, unit: other };
+}
+
+/** "1,000 L (860 kg)" — both units when the density is known (client, 30 Nov 2026), else just one. */
+export function formatBothUnits(milli: Milli, unit: BaseUnit, densityKgPerL: number | null, maxDecimals = 3): string {
+  const main = formatQuantity(milli, unit, maxDecimals);
+  const other = inOtherUnit(milli, unit, densityKgPerL);
+  return other ? `${main} (${formatQuantity(other.milli, other.unit, maxDecimals)})` : main;
+}
+
 /** Whole packs that can be filled from what is on hand: floor(onHand / packSize). */
 export function packsAvailable(onHandMilli: Milli, packQtyMilli: Milli): number {
   assertMilli(onHandMilli, "on hand");

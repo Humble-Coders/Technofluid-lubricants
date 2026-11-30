@@ -34,6 +34,7 @@ import { createPurchase } from "@/services/purchaseService";
 import { newRequestId, type StockItem } from "@/services/stockService";
 import { billToPurchaseDraft, type ReadBill } from "@technofluid/core";
 import { AiBillBar } from "./AiBillBar";
+import { UnitQtyInput } from "@/features/stock/UnitQtyInput";
 
 type Line = { key: number; item: StockItem | null; qty: string; taxable: string; gst: string; printed?: string; note?: string | null };
 type Pay = { registerId: string; amount: string };
@@ -380,7 +381,7 @@ export function NewPurchaseScreen() {
                 <th scope="col" className={clsx(lineTh, "text-left")}>
                   Item
                 </th>
-                <th scope="col" className={clsx(lineTh, "w-32 text-left")}>
+                <th scope="col" className={clsx(lineTh, "w-36 text-left")}>
                   Quantity
                 </th>
                 <th scope="col" className={clsx(lineTh, "w-24 text-right")}>
@@ -436,10 +437,13 @@ export function NewPurchaseScreen() {
                       <span className={stackLabel} aria-hidden>
                         Quantity
                       </span>
-                      <div className="flex items-center gap-1.5">
-                        <Input value={l.qty} onChange={(e) => setLine(l.key, { qty: e.target.value })} inputMode="decimal" className="num min-w-0 flex-1" aria-label={`Line ${idx + 1} quantity`} />
-                        <span className="w-10 shrink-0 text-label text-ink-muted">{l.item?.unitSet ? unitWord(l.item.baseUnit) : ""}</span>
-                      </div>
+                      <UnitQtyInput
+                        value={l.qty}
+                        onChange={(qty) => setLine(l.key, { qty })}
+                        baseUnit={l.item?.unitSet ? l.item.baseUnit : null}
+                        densityKgPerL={l.item?.densityKgPerL ?? null}
+                        ariaLabel={`Line ${idx + 1} quantity`}
+                      />
                     </td>
                     <td className={lineTd}>
                       <span className={stackLabel} aria-hidden>

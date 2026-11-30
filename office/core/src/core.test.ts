@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatBothUnits,
+  inOtherUnit,
+  otherUnit,
   checkGstin,
   parseRecipe,
   proposeConsumption,
@@ -266,5 +269,18 @@ describe("recipe alternates", () => {
       { main: "w150", ingredient: { code: "w150n", percentBp: 4600 } },
       { main: "w70", ingredient: { code: "sn 150", percentBp: 1250 } },
     ]);
+  });
+});
+
+describe("both units (kg and litres, by density)", () => {
+  it("converts and shows both", () => {
+    expect(otherUnit("L")).toBe("kg");
+    expect(otherUnit("piece")).toBeNull();
+    expect(inOtherUnit(1_000_000, "L", 0.86)).toEqual({ milli: 860_000, unit: "kg" });
+    expect(inOtherUnit(860_000, "kg", 0.86)).toEqual({ milli: 1_000_000, unit: "L" });
+    expect(inOtherUnit(-1_000_000, "L", 0.86)).toEqual({ milli: -860_000, unit: "kg" });
+    expect(inOtherUnit(1_000_000, "L", null)).toBeNull();
+    expect(formatBothUnits(1_000_000, "L", 0.86)).toBe("1,000 L (860 kg)");
+    expect(formatBothUnits(5_000, "piece", null)).toBe("5 pieces");
   });
 });
