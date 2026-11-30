@@ -407,7 +407,7 @@ function TopBar({ items, onRefresh, company }: { items: NavItem[]; onRefresh: ()
       {company ? (
         // The company you're working in, gently blinking so it's never missed (Sharnya, 30 Nov 2026).
         <span
-          className="app-no-drag mr-2 ml-auto max-w-56 animate-pulse truncate rounded-control bg-white/20 px-2.5 py-1 text-label font-semibold text-white"
+          className="app-no-drag mr-2 ml-auto max-w-56 company-blink truncate rounded-control bg-black/45 px-2.5 py-1 text-label font-semibold text-white shadow-sm"
           title={company.line === "main" ? `You're working in ${company.name}` : `You're working in ${company.name} — money only: sales, purchases and stock belong to the main business`}
         >
           {company.name}
