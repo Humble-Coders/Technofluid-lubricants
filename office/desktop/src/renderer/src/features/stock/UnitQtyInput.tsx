@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { ArrowLeftRight } from "lucide-react";
+import { ArrowLeftRight, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { formatQuantity, fromMilli, inOtherUnit, otherUnit, parseQuantityToMilli, type BaseUnit } from "@technofluid/core";
 import { Input } from "@/components/ui";
@@ -18,7 +18,8 @@ const textOf = (milli: number) => String(fromMilli(milli));
  * A quantity box for a stock item that can be typed in kg OR litres (client, 30 Nov 2026):
  * density links the two (kg = litres × density). The value the form keeps is always in the
  * item's own unit — so nothing else changes — and the other unit is shown underneath.
- * Items without a density (or counted in pieces) keep their single unit.
+ * Items without a density (or counted in pieces) keep their single unit — for L / kg items a
+ * small warning says the density is missing and where to add it.
  */
 export function UnitQtyInput({
   value,
@@ -48,6 +49,7 @@ export function UnitQtyInput({
 }) {
   const alt = baseUnit ? otherUnit(baseUnit) : null;
   const canSwitch = Boolean(alt && densityKgPerL && densityKgPerL > 0);
+  const noDensity = Boolean(alt && !canSwitch);
   const [inOther, setInOther] = useState(false);
   const [otherText, setOtherText] = useState("");
   const typingOther = canSwitch && inOther;
@@ -103,6 +105,15 @@ export function UnitQtyInput({
         <p className="num mt-0.5 text-caption text-ink-subtle">
           = {typingOther ? formatQuantity(baseMilli, baseUnit) : other ? formatQuantity(other.milli, other.unit) : ""}
           {typingOther ? " (stock is kept in " + unitWord(baseUnit) + ")" : ""}
+        </p>
+      ) : null}
+      {noDensity && baseUnit && alt ? (
+        <p
+          className="mt-0.5 flex items-center gap-1 text-caption text-warning"
+          title={`This item has no density (kg per litre), so it can only be typed in ${unitWord(baseUnit)}. The Admin adds it in To fill in → Material density; then ${unitWord(alt)} works too.`}
+        >
+          <TriangleAlert className="size-3 shrink-0" aria-hidden />
+          <span>No density, so no {unitWord(alt)}</span>
         </p>
       ) : null}
     </div>
