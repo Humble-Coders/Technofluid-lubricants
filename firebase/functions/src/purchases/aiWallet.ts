@@ -37,6 +37,13 @@ const bad = (message: string, code?: string): never => {
   throw new HttpsError("invalid-argument", message, code ? {code} : undefined);
 };
 
+/**
+ * The emulators use the practice reader (no key, no cost) — unless AI_REAL_READS=1 is set in
+ * firebase/functions/.env.local (emulator only, never committed or deployed) to try real bills
+ * with a person's own key on their computer.
+ */
+const practiceOnly = () => currentProjectId().startsWith("demo-") && process.env.AI_REAL_READS !== "1";
+
 function walletRef(db: admin.firestore.Firestore) {
   return db.collection(AI_WALLET).doc(WALLET_DOC);
 }
@@ -71,7 +78,7 @@ export const readPurchaseDocument = onCall({region: "us-central1", timeoutSecond
 
   let out: ReturnType<typeof practiceReading>;
   try {
-    out = currentProjectId().startsWith("demo-") ? practiceReading() : await readBill(apiKey, mediaType, data);
+    out = practiceOnly() ? practiceReading() : await readBill(apiKey, mediaType, data);
   } catch (e) {
     if (e instanceof Anthropic.APIError) {
       logger.warn("Bill reading failed", {status: e.status, type: e.type});
@@ -171,7 +178,7 @@ export const setAiKey = onCall({region: "us-central1"}, async (request) => {
   }
   const apiKey = typeof d.apiKey === "string" ? d.apiKey.trim() : "";
   if (!/^sk-ant-[A-Za-z0-9_-]{20,200}$/.test(apiKey)) bad("That doesn't look like an Anthropic API key — it starts with sk-ant-. Copy it again from Anthropic's API keys page.");
-  if (!currentProjectId().startsWith("demo-")) {
+  if (!practiceOnly()) {
     let ok: boolean;
     try {
       ok = await keyWorks(apiKey);
