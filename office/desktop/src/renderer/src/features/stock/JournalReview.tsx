@@ -32,6 +32,7 @@ import {
   type UseLine,
 } from "./reviewModel";
 import { KIND_LABEL, signedQuantity, unitWord } from "./stockFormat";
+import { OtherUnitText } from "./OtherUnitText";
 
 const KIND_TEXT: Record<string, string> = { IN: "Stock in", OUT: "Stock out", COUNT: "Counted", OPENING: "Opening stock" };
 const KIND_ICON: Record<string, typeof Factory> = { IN: ArrowDownToLine, OUT: ArrowUpFromLine, COUNT: Flag, OPENING: Flag };
@@ -313,10 +314,15 @@ function StockAfterRow({ change: c }: { change: NetChange }) {
       </Td>
       <Td num muted>
         {formatQuantity(before, unit)}
+        <OtherUnitText milli={before} unit={unit} density={c.item.densityKgPerL} />
       </Td>
-      <Td num>{c.changeMilli === 0 ? "-" : signedQuantity(c.changeMilli, unit)}</Td>
+      <Td num>
+        {c.changeMilli === 0 ? "-" : signedQuantity(c.changeMilli, unit)}
+        <OtherUnitText milli={c.changeMilli} unit={unit} density={c.item.densityKgPerL} signed />
+      </Td>
       <Td num>
         <span className={clsx("font-semibold", c.afterMilli < 0 && "text-danger")}>{formatQuantity(c.afterMilli, unit)}</span>
+        <OtherUnitText milli={c.afterMilli} unit={unit} density={c.item.densityKgPerL} />
       </Td>
     </Tr>
   );
@@ -737,6 +743,7 @@ function PartRows({
               </Td>
               <Td num muted>
                 {u.item ? formatQuantity(u.item.onHandMilli, u.item.baseUnit) : "-"}
+                {u.item ? <OtherUnitText milli={u.item.onHandMilli} unit={u.item.baseUnit} density={u.item.densityKgPerL} /> : null}
               </Td>
               <Td num>
                 <RemainingAfter item={u.item} after={after} />
@@ -759,7 +766,12 @@ function PartRows({
 /** What's left of a material after this entry — red only when it goes below zero. */
 function RemainingAfter({ item, after }: { item: StockItem | null; after: number | null }) {
   if (!item || after === null) return <span className="text-ink-faint">-</span>;
-  return <span className={clsx("font-semibold", after < 0 && "text-danger")}>{formatQuantity(after, item.baseUnit)}</span>;
+  return (
+    <>
+      <span className={clsx("font-semibold", after < 0 && "text-danger")}>{formatQuantity(after, item.baseUnit)}</span>
+      <OtherUnitText milli={after} unit={item.baseUnit} density={item.densityKgPerL} />
+    </>
+  );
 }
 
 /** A material line's status: plain words when all is well, a badge for anything that needs a look. */

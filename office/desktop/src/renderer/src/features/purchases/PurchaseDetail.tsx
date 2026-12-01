@@ -10,6 +10,7 @@ import { usePurchase, usePurchasesPaid } from "@/hooks/usePurchases";
 import { recordMoneyEntry } from "@/services/moneyService";
 import { newRequestId } from "@/services/stockService";
 import { cancelPurchase, type PurchaseRow } from "@/services/purchaseService";
+import { OtherUnitText, useDensities } from "@/features/stock/OtherUnitText";
 import { PurchaseBooksStatus } from "./purchaseBadges";
 
 const perUnit = (u: string) => (u === "piece" ? "piece" : u);
@@ -27,6 +28,7 @@ export function PurchaseDetail() {
   const paid = usePurchasesPaid(list).get(purchaseId ?? "");
   const [paying, setPaying] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const densities = useDensities();
 
   if (purchase.status === "loading") {
     return (
@@ -124,7 +126,10 @@ export function PurchaseDetail() {
                 <Tr key={i}>
                   <Td muted>{i + 1}</Td>
                   <Td>{l.itemName}</Td>
-                  <Td num>{formatQuantity(l.qtyMilli, l.baseUnit)}</Td>
+                  <Td num>
+                    {formatQuantity(l.qtyMilli, l.baseUnit)}
+                    <OtherUnitText milli={l.qtyMilli} unit={l.baseUnit} density={densities.get(l.itemId)} />
+                  </Td>
                   <Td num>
                     {formatINR(l.taxablePaise)}
                     <span className="block text-caption text-ink-muted">

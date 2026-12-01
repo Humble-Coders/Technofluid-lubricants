@@ -1,4 +1,4 @@
-import { ClipboardCheck, Undo2 } from "lucide-react";
+import { ClipboardCheck, TriangleAlert, Undo2 } from "lucide-react";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { formatINR, GAP_QUESTIONS, rupeesToPaise, type DataGap, type GapAction, type GapSection } from "@technofluid/core";
@@ -160,7 +160,24 @@ function useSave() {
 }
 
 /** Title on the left; fields, Save and Not needed on the right; error under it. */
-function RowLayout({ head, fields, onSave, saveDisabled, gap, save }: { head: ReactNode; fields: ReactNode; onSave?: () => void; saveDisabled?: boolean; gap: DataGap; save: ReturnType<typeof useSave> }) {
+function RowLayout({
+  head,
+  fields,
+  onSave,
+  saveDisabled,
+  gap,
+  save,
+  warning,
+}: {
+  head: ReactNode;
+  fields: ReactNode;
+  onSave?: () => void;
+  saveDisabled?: boolean;
+  gap: DataGap;
+  save: ReturnType<typeof useSave>;
+  /** A heads-up under the row (e.g. "no density, so only litres"). */
+  warning?: string | null;
+}) {
   return (
     <div>
       <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
@@ -175,9 +192,28 @@ function RowLayout({ head, fields, onSave, saveDisabled, gap, save }: { head: Re
           <NotNeededButton gap={gap} save={save} />
         </div>
       </div>
+      {warning ? <DensityWarning text={warning} /> : null}
       {save.error ? <p className="mt-1.5 text-label text-danger">{save.error}</p> : null}
     </div>
   );
+}
+
+function DensityWarning({ text }: { text: string }) {
+  return (
+    <p className="mt-1.5 flex items-center justify-end gap-1 text-label text-warning">
+      <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
+      {text}
+    </p>
+  );
+}
+
+/**
+ * Said under a row while the density is empty: without it an L / kg item can only be typed
+ * and shown in its own unit (client, 30 Nov 2026 — kg and litres both).
+ */
+function noDensityWarning(unit: string, d: number | null): string | null {
+  if (d !== null || (unit !== "L" && unit !== "kg")) return null;
+  return `Without the density, this can only be counted in ${unit} — not in ${unit === "L" ? "kg" : "litres"}.`;
 }
 
 function NotNeededButton({ gap, save }: { gap: DataGap; save: ReturnType<typeof useSave> }) {
@@ -317,6 +353,7 @@ function DensityRow({ gap, products, head }: { gap: DataGap; products: Product[]
       save={save}
       head={head}
       saveDisabled={d === null || Number.isNaN(d)}
+      warning={d === null ? "Without the density, litres can't be turned into kg for this product." : null}
       onSave={() =>
         void save.run(async () => {
           // Every pack of the product shares the density.
@@ -341,6 +378,7 @@ function ItemRow({ gap, item, head }: { gap: DataGap; item: StockItem; head: Rea
       save={save}
       head={head}
       saveDisabled={!unit || Number.isNaN(d) || (!needsUnit && d === null)}
+      warning={showDensity ? noDensityWarning(unit, d) : null}
       onSave={() =>
         void save.run(() =>
           saveStockItem({
@@ -400,6 +438,7 @@ function CodeRow({ gap, materials, productStocks, head }: { gap: DataGap; materi
       save={save}
       head={head}
       saveDisabled={!ok}
+      warning={mode === "new" ? noDensityWarning(unit, d) : null}
       onSave={() =>
         void save.run(() =>
           mode === "new"

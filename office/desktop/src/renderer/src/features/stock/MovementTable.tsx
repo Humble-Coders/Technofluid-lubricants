@@ -6,6 +6,7 @@ import { Badge, ErrorState, LoadingState, Menu, Table, Td, Th, Tr } from "@/comp
 import type { LoadState } from "@/hooks/useProducts";
 import type { StockMovement } from "@/services/stockService";
 import { UndoForm } from "./MovementList";
+import { OtherUnitText, useDensities } from "./OtherUnitText";
 import { EDITABLE_TYPES, isDocumentLine, KIND_LABEL, signedQuantity, TYPE_LABEL } from "./stockFormat";
 
 const businessDate = (d: string) =>
@@ -30,6 +31,7 @@ export function MovementTable({
   showDate?: boolean;
 }) {
   const [open, setOpen] = useState<{ id: string; mode: "undo" | "edit" } | null>(null);
+  const densities = useDensities();
 
   if (state.status === "loading") return <LoadingState />;
   if (state.status === "error") return <ErrorState title="Couldn't load the history">{state.message}</ErrorState>;
@@ -75,9 +77,11 @@ export function MovementTable({
                 </Td>
                 <Td num className="whitespace-nowrap">
                   <span className={clsx("font-medium", undone && "line-through")}>{signedQuantity(m.qtyMilli, m.baseUnit)}</span>
+                  <OtherUnitText milli={m.qtyMilli} unit={m.baseUnit} density={densities.get(m.itemId)} signed />
                 </Td>
                 <Td num className="whitespace-nowrap">
                   <span className={m.onHandAfterMilli < 0 && !undone ? "text-danger" : undefined}>{formatQuantity(m.onHandAfterMilli, m.baseUnit)}</span>
+                  <OtherUnitText milli={m.onHandAfterMilli} unit={m.baseUnit} density={densities.get(m.itemId)} />
                   {m.countedMilli !== null ? (
                     <span className="block text-caption text-ink-subtle">counted {formatQuantity(m.countedMilli, m.baseUnit)}</span>
                   ) : null}

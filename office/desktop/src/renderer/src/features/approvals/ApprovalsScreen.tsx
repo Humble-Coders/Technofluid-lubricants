@@ -1,6 +1,7 @@
 import { BellRing, Check, Factory, X } from "lucide-react";
 import { useState } from "react";
 import { formatQuantity, parseRecipe, type BaseUnit } from "@technofluid/core";
+import { OtherUnitText, useDensities } from "@/features/stock/OtherUnitText";
 import { Badge, Button, EmptyState, ErrorState, Input, LoadingState, Page, PageHeader, Section, Table, Td, Th, Tr } from "@/components/ui";
 import { useProductionRequests } from "@/hooks/useProductionRequests";
 import { useRecipeRequests } from "@/hooks/useRecipeRequests";
@@ -155,6 +156,7 @@ function RequestCard({ request: r }: { request: RecipeRequest }) {
 
 /** A production entry that changed a recipe: what will be saved, and the recipe change. */
 function ProductionCard({ request: r }: { request: ProductionRequest }) {
+  const densities = useDensities();
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<"approve" | "reject" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -219,6 +221,7 @@ function ProductionCard({ request: r }: { request: ProductionRequest }) {
                   <Td>{l.itemName}</Td>
                   <Td num className="font-medium">
                     {qty(l)}
+                    <OtherUnitText milli={l.kind === "USED" || l.kind === "OUT" ? -l.qtyMilli : l.qtyMilli} unit={l.baseUnit} density={densities.get(l.itemId)} signed={l.kind !== "COUNT"} className="font-normal" />
                   </Td>
                 </Tr>
               ))}
