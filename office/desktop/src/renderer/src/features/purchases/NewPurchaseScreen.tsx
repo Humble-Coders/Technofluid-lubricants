@@ -161,6 +161,28 @@ export function NewPurchaseScreen() {
     ? pricePurchase({ items: itemMap, lines: lineInputs, freightPaise, supplierStateCode: gstState, sellerStateCode: SELLER_STATE_CODE, roundOffPaise })
     : exact;
   const t = priced?.ok ? priced.totals : null;
+  // Until every line has its item (e.g. right after reading a bill), a preview of the totals
+  // from the figures typed / read: GST per line at its %, freight at the highest line rate.
+  const preview = (() => {
+    if (t) return null;
+    let taxable = 0;
+    let gst = 0;
+    let top = 0;
+    for (const l of lines) {
+      const p = l.taxable.trim() ? paiseOf(l.taxable, NaN) : NaN;
+      const bp = percentToBp(l.gst.trim() || defaultRate);
+      if (!Number.isInteger(p) || Number.isNaN(bp)) continue;
+      taxable += p;
+      gst += Math.round((p * bp) / 10000);
+      top = Math.max(top, bp);
+    }
+    if (!taxable) return null;
+    const fr = Number.isInteger(freightPaise) && freightPaise > 0 ? freightPaise : 0;
+    const allGst = registered ? gst + Math.round((fr * top) / 10000) : 0;
+    const exactTotal = taxable + fr + allGst;
+    const ro = roundOff === null ? suggestRoundOff(exactTotal) : paiseOf(roundOff.replace(/^\+/, ""));
+    return { taxable, freight: fr, gst: allGst, intra: gstState === SELLER_STATE_CODE, total: exactTotal + (Number.isInteger(ro) ? ro : 0) };
+  })();
   const supplierTotalPaise = paiseOf(supplierTotal, NaN);
 
   const lineError = (l: Line): string | null => {
@@ -250,7 +272,9 @@ export function NewPurchaseScreen() {
               <>
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="font-semibold text-ink">Our total</span>
-                  <span className="num text-page font-semibold text-ink">{t ? formatINR(t.billTotalPaise) : "-"}</span>
+                  <span className="num text-page font-semibold text-ink" title={preview ? "Preview — pick every line's item to finish" : undefined}>
+                    {t ? formatINR(t.billTotalPaise) : preview ? `≈ ${formatINR(preview.total)}` : "-"}
+                  </span>
                 </div>
                 {error ? <Banner tone="danger">{error}</Banner> : null}
                 {problem ? <p className="text-label text-ink-muted">{problem}</p> : null}
@@ -341,7 +365,21 @@ export function NewPurchaseScreen() {
             ) : (
               <>
                 <div className="space-y-1.5 text-label">
-                  <Row label="Value before GST" value={t ? formatINR(t.taxablePaise - (priced?.ok && priced.freight ? priced.freight.taxablePaise : 0)) : "-"} />
+                  {preview ? <p className="text-caption text-warning">Preview from the figures on the lines. Pick every line's item to finish.</p> : null}
+                  <Row label="Value before GST" value={t ? formatINR(t.taxablePaise - (priced?.ok && priced.freight ? priced.freight.taxablePaise : 0)) : preview ? formatINR(preview.taxable) : "-"} />
+                  {preview && preview.freight ? <Row label="Freight" value={formatINR(preview.freight)} /> : null}
+                  {preview ? (
+                    !registered ? (
+                      <Row label="GST" value={supplier ? "none (unregistered)" : "choose the supplier first"} />
+                    ) : preview.intra ? (
+                      <>
+                        <Row label="Input CGST" value={formatINR(Math.floor(preview.gst / 2))} />
+                        <Row label="Input SGST" value={formatINR(preview.gst - Math.floor(preview.gst / 2))} />
+                      </>
+                    ) : (
+                      <Row label="Input IGST" value={formatINR(preview.gst)} />
+                    )
+                  ) : null}
                   {priced?.ok && priced.freight ? <Row label="Freight" value={formatINR(priced.freight.taxablePaise)} /> : null}
                   {t && t.supplyType === "INTRA" ? (
                     <>
