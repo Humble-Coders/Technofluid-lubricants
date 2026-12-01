@@ -33,7 +33,7 @@ import { useStockItems } from "@/hooks/useStock";
 import { createPurchase } from "@/services/purchaseService";
 import { newRequestId, type StockItem } from "@/services/stockService";
 import { billToPurchaseDraft, type BillMatch, type BillSupplierDetails, type ReadBill } from "@technofluid/core";
-import { watchBillMatches } from "@/services/aiBillService";
+import { AI_BILL_READING_ENABLED, watchBillMatches } from "@/services/aiBillService";
 import { AiBillBar } from "./AiBillBar";
 import { otherUnitPrice } from "@/features/stock/OtherUnitText";
 import { UnitQtyInput } from "@/features/stock/UnitQtyInput";
@@ -109,7 +109,7 @@ export function NewPurchaseScreen() {
   const [newSupplier, setNewSupplier] = useState<BillSupplierDetails | null>(null);
   const [billGstin, setBillGstin] = useState<string | null>(null);
   const [learned, setLearned] = useState<BillMatch[]>([]);
-  useEffect(() => watchBillMatches(setLearned), []);
+  useEffect(() => (AI_BILL_READING_ENABLED ? watchBillMatches(setLearned) : undefined), []);
   const [tab, setTab] = useState<PanelTab>("bill");
   const [billNo, setBillNo] = useState("");
   const [billDate, setBillDate] = useState(today);
@@ -433,7 +433,7 @@ export function NewPurchaseScreen() {
       >
         <div className="@container px-8 pt-6 pb-10">
           <PageHeader back={{ to: "/purchases", label: "Purchases" }} title="New purchase" badge={loading ? <Spinner /> : null} subtitle="Our reference (PB/…) is given on save." />
-          <AiBillBar onRead={applyReading} />
+          {AI_BILL_READING_ENABLED ? <AiBillBar onRead={applyReading} /> : null}
 
           <table className={clsx(tableClass.table, stackTable)}>
             <thead className={stackHead}>

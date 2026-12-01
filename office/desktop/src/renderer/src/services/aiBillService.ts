@@ -53,6 +53,12 @@ export function watchAiWallet(onChange: (w: AiWallet) => void, onError: (e: Erro
   );
 }
 
+/**
+ * "Fill from a bill" (AI) is hidden for this update (1 Dec 2026) — its functions and rules aren't
+ * deployed yet. Set to true to bring it back; nothing else needs changing.
+ */
+export const AI_BILL_READING_ENABLED = false;
+
 /** Items picked before for suppliers' printed descriptions (saved with each purchase). */
 export function watchBillMatches(onChange: (m: BillMatch[]) => void): Unsubscribe {
   return onSnapshot(
