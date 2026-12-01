@@ -1,11 +1,13 @@
 import clsx from "clsx";
 import { Pencil, Undo2 } from "lucide-react";
 import { useState } from "react";
-import { formatQuantity, indiaDate, parseQuantityToMilli } from "@technofluid/core";
+import { formatQuantity, fromMilli, indiaDate, parseQuantityToMilli } from "@technofluid/core";
 import { Badge, Banner, Button, Input, Menu, Spinner } from "@/components/ui";
 import type { LoadState } from "@/hooks/useProducts";
 import { reverseStockMovement, type StockMovement } from "@/services/stockService";
-import { EDITABLE_TYPES, isDocumentLine, signedQuantity, TYPE_LABEL, unitWord } from "./stockFormat";
+import { EDITABLE_TYPES, isDocumentLine, signedQuantity, TYPE_LABEL } from "./stockFormat";
+import { OtherUnitText, useDensities } from "./OtherUnitText";
+import { UnitQtyInput } from "./UnitQtyInput";
 
 const when = (m: StockMovement) =>
   m.createdAt
@@ -37,19 +39,20 @@ export function MovementList({
   showItem?: boolean;
   emptyText?: string;
 }) {
+  const densities = useDensities();
   if (state.status === "loading") return <Spinner />;
   if (state.status === "error") return <Banner tone="danger">Couldn't load the history: {state.message}</Banner>;
   if (state.data.length === 0) return <p className="text-label text-ink-muted">{emptyText}</p>;
   return (
     <ol className="border-t border-line-row">
       {state.data.map((m) => (
-        <MovementRow key={m.id} m={m} canEdit={canEdit} showItem={showItem} />
+        <MovementRow key={m.id} m={m} canEdit={canEdit} showItem={showItem} density={densities.get(m.itemId)} />
       ))}
     </ol>
   );
 }
 
-function MovementRow({ m, canEdit, showItem }: { m: StockMovement; canEdit: boolean; showItem: boolean }) {
+function MovementRow({ m, canEdit, showItem, density }: { m: StockMovement; canEdit: boolean; showItem: boolean; density: number | undefined }) {
   const [mode, setMode] = useState<"undo" | "edit" | null>(null);
   const undone = Boolean(m.reversedById);
   const editable = canEdit && !undone && m.type !== "REVERSAL" && !isDocumentLine(m.type);
@@ -62,6 +65,7 @@ function MovementRow({ m, canEdit, showItem }: { m: StockMovement; canEdit: bool
             <span className={clsx("num text-body font-medium", undone ? "text-ink-subtle line-through" : "text-ink")}>
               {signedQuantity(m.qtyMilli, m.baseUnit)}
             </span>
+            <OtherUnitText milli={m.qtyMilli} unit={m.baseUnit} density={density} signed inline />
             {showItem ? <span className={clsx("font-medium", undone ? "text-ink-subtle line-through" : "text-ink")}>{m.itemName}</span> : null}
             <span className={clsx(undone ? "text-ink-subtle line-through" : "text-ink-muted")}>{TYPE_LABEL[m.type] ?? m.type}</span>
             {m.replacesId ? <Badge tone="neutral">Edited</Badge> : null}
@@ -73,7 +77,8 @@ function MovementRow({ m, canEdit, showItem }: { m: StockMovement; canEdit: bool
             {undone ? null : (
               <span className="num" title="On hand after this line">
                 {m.countedMilli !== null ? "Counted " : "→ "}
-                {formatQuantity(m.countedMilli ?? m.onHandAfterMilli, m.baseUnit)}
+                {formatQuantity(m.countedMilli ?? m.onHandAfterMilli, m.baseUnit)}{" "}
+                <OtherUnitText milli={m.countedMilli ?? m.onHandAfterMilli} unit={m.baseUnit} density={density} inline />
               </span>
             )}
           </p>
@@ -101,7 +106,8 @@ function MovementRow({ m, canEdit, showItem }: { m: StockMovement; canEdit: bool
 }
 
 export function UndoForm({ m, edit, onDone }: { m: StockMovement; edit: boolean; onDone: () => void }) {
-  const [qty, setQty] = useState(edit ? formatQuantity(Math.abs(m.qtyMilli), m.baseUnit).replace(/[^\d.,]/g, "") : "");
+  const [qty, setQty] = useState(edit ? String(fromMilli(Math.abs(m.qtyMilli))) : "");
+  const densities = useDensities();
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -139,15 +145,15 @@ export function UndoForm({ m, edit, onDone }: { m: StockMovement; edit: boolean;
     >
       {edit ? (
         <div className="flex items-center gap-1.5">
-          <Input
-            aria-label="Correct quantity"
+          <UnitQtyInput
+            ariaLabel="Correct quantity"
             value={qty}
-            onChange={(e) => setQty(e.target.value)}
-            inputMode="decimal"
-            className="num w-24"
+            onChange={setQty}
+            baseUnit={m.baseUnit}
+            densityKgPerL={densities.get(m.itemId) ?? null}
+            className="w-36"
             autoFocus
           />
-          <span className="text-label text-ink-muted">{unitWord(m.baseUnit)}</span>
         </div>
       ) : null}
       <Input

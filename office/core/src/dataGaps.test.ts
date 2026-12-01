@@ -107,4 +107,11 @@ describe("data gaps (To fill in)", () => {
     expect(counts.hsn).toBe(1);
     expect(counts.question).toBe(GAP_QUESTIONS.length - 1);
   });
+
+  it("a recipe code linked to a product's stock (sold and used in blending, e.g. TOY) is no longer unknown", () => {
+    const withToy = product({ recipe: ["toy/100"] });
+    expect(ids(dataGaps({ products: [withToy], items: [], decisions: [] }))).toContain("code:toy");
+    const toyStock = item({ id: "pool_toy", kind: "product_pool", name: "TOY", code: null, aliases: ["toy"], recipe: [] });
+    expect(ids(dataGaps({ products: [withToy], items: [toyStock], decisions: [] }))).not.toContain("code:toy");
+  });
 });

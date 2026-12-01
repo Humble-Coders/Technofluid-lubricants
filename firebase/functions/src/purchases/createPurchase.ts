@@ -44,7 +44,15 @@ import {routeToCompany} from "../companies/companyStore";
  *
  * The stock lines carry no money: Stock & Production reads them. Each bill line's unit
  * cost is kept on the purchase (which they can't read), for costing later.
+ *
+ * Lines filled from a bill photo carry `billText` (the description as printed). The item the
+ * person settled on is remembered per supplier in billItemMatches, so the next bill from them
+ * fills that item in by itself (Sharnya, 1 Dec 2026).
  */
+
+export const BILL_ITEM_MATCHES = "billItemMatches";
+/** "GEL GREASE (RED)" → "gelgreasered": how a printed description is matched (same as the app). */
+export const billTextKey = (t: string) => t.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 120);
 
 const int = (v: unknown) => (typeof v === "number" ? v : NaN);
 
@@ -154,6 +162,14 @@ export const createPurchase = onCall({region: "us-central1"}, async (request) =>
   const purchaseRefDoc = db.collection(PURCHASES).doc();
   const id = purchaseRefDoc.id;
   const itemIds = stockAlreadyCounted ? [] : [...new Set(priced.lines.map((l) => l.itemId))];
+  // What each bill line was printed as → the item chosen (one per supplier + printed text).
+  const learned = new Map<string, {text: string; key: string; itemId: string; itemName: string}>();
+  (Array.isArray(data.lines) ? data.lines : []).forEach((raw, i) => {
+    const text = typeof (raw as Record<string, unknown>)?.billText === "string" ? String((raw as Record<string, unknown>).billText).replace(/\s+/g, " ").trim().slice(0, 120) : "";
+    const k = billTextKey(text);
+    const line = priced.lines[i];
+    if (k.length >= 3 && line) learned.set(`${supplierId}_${k}`, {text, key: k, itemId: line.itemId, itemName: line.itemName});
+  });
 
   return db.runTransaction(async (tx) => {
     const prev = await tx.get(reqRef);
@@ -219,6 +235,9 @@ export const createPurchase = onCall({region: "us-central1"}, async (request) =>
       deleted: false,
       createdBy: by, createdAt: now, updatedAt: now,
     });
+    for (const [docId, m] of learned) {
+      tx.set(db.collection(BILL_ITEM_MATCHES).doc(docId), {supplierEntityId: supplierId, text: m.text, key: m.key, itemId: m.itemId, itemName: m.itemName, updatedBy: by, updatedAt: now});
+    }
     const result = {purchaseId: id, ref, billTotalPaise: priced.totals.billTotalPaise};
     tx.create(reqRef, {fn: "createPurchase", result, at: now});
     return {...result, alreadyDone: false};

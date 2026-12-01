@@ -70,7 +70,8 @@ export function ProductsScreen() {
   const [undoing, setUndoing] = useState(false);
   const [selectedSku, setSelectedSku] = useState<string | null>(params.get("sku"));
   // Adding a product (from scratch, or as a copy of `from`) replaces the detail panel.
-  const [adding, setAdding] = useState<{ from?: Product } | null>(null);
+  // ?add=TOY (from To fill in → "Add it as a product"): open Add product with that name.
+  const [adding, setAdding] = useState<{ from?: Product; name?: string } | null>(() => (params.get("add") ? { name: params.get("add") ?? "" } : null));
   const [bulkTax, setBulkTax] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   // True while the side panel has unsaved edits — switching product asks first.
@@ -181,7 +182,7 @@ export function ProductsScreen() {
       </div>
       <ProductEditor
         key={adding.from?.sku ?? "new"}
-        mode={{ kind: "new", from: adding.from }}
+        mode={{ kind: "new", from: adding.from, name: adding.name }}
         onDirtyChange={onDirtyChange}
         onDone={({ newSku }) => {
           setAdding(null);

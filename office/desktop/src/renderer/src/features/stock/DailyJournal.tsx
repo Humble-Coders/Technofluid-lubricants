@@ -17,6 +17,7 @@ import { JournalReview, type RecipeConfirm } from "./JournalReview";
 import { buildReview, isMade, readReview, type DraftLine, type ReviewGroup, type ReviewProblem } from "./reviewModel";
 import { MovementTable } from "./MovementTable";
 import { unitWord } from "./stockFormat";
+import { UnitQtyInput } from "./UnitQtyInput";
 
 // Counts are corrected from an item's panel (Edit beside On hand), not here.
 type LineKind = "IN" | "OUT" | "OPENING";
@@ -233,19 +234,13 @@ export function DailyJournal({ items, products, canEdit }: { items: StockItem[];
                         </Select>
                         <KindIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-ink-subtle" aria-hidden />
                       </div>
-                      <div className="flex">
-                        <Input
-                          value={l.qty}
-                          onChange={(e) => update(l.key, { qty: e.target.value })}
-                          inputMode="decimal"
-                          placeholder="0"
-                          className="num min-w-0 flex-1 [&_input]:rounded-r-none"
-                          aria-label="Quantity"
-                        />
-                        <span className="inline-flex h-8 min-w-10 items-center justify-center rounded-r-control border border-l-0 border-line-strong bg-surface-alt px-2.5 text-label text-ink-muted">
-                          {l.item?.unitSet ? unitWord(l.item.baseUnit) : "-"}
-                        </span>
-                      </div>
+                      <UnitQtyInput
+                        value={l.qty}
+                        onChange={(qty) => update(l.key, { qty })}
+                        baseUnit={l.item?.unitSet ? l.item.baseUnit : null}
+                        densityKgPerL={l.item?.densityKgPerL ?? null}
+                        ariaLabel="Quantity"
+                      />
                       <Input
                         value={l.note}
                         onChange={(e) => update(l.key, { note: e.target.value })}

@@ -1,4 +1,4 @@
-import { ClipboardCheck, Undo2 } from "lucide-react";
+import { ClipboardCheck, TriangleAlert, Undo2 } from "lucide-react";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { formatINR, GAP_QUESTIONS, rupeesToPaise, type DataGap, type GapAction, type GapSection } from "@technofluid/core";
@@ -8,7 +8,7 @@ import { resolveDataGap } from "@/services/dataGapService";
 import { PRICE_PER_OPTIONS } from "@/services/priceService";
 import { editProduct, GST_SLABS, setProductsTax } from "@/services/productEditService";
 import type { Product } from "@/services/productService";
-import { saveStockItem, type StockItem } from "@/services/stockService";
+import { linkCodesToProductStock, saveStockItem, type StockItem } from "@/services/stockService";
 
 const SECTIONS: { key: GapSection; label: string; help: string }[] = [
   { key: "price", label: "Prices", help: "Dealer and distributor price for each pack. If a pack isn't sold, mark it Not needed." },
@@ -17,7 +17,7 @@ const SECTIONS: { key: GapSection; label: string; help: string }[] = [
   { key: "unit", label: "Stock units", help: "How each item is counted: litres, kg or pieces. No stock can be recorded for an item until this is set." },
   { key: "itemDensity", label: "Material density", help: "Kilograms per litre for liquid raw materials, premixes and blends. Needed when a recipe mixes litres and kg." },
   { key: "code", label: "Recipe codes", help: "Ingredients written in recipes that aren't in the stock list. Add each as a raw material, or say which existing item it is." },
-  { key: "recipe", label: "No recipe", help: "Products without a recipe. Add it on the product, or mark Not needed if the product is bought in ready-made." },
+  { key: "recipe", label: "No recipe", help: "Products without a recipe. Add it on the product, or mark \"Not needed for now\" if it's bought in ready-made — you can still add a recipe any time later (Products → the product → Recipe), or undo the mark under Done." },
   { key: "question", label: "Questions", help: "Things only you can answer. The answers decide how the app works out stock for production." },
   { key: "old", label: "Old products", help: "Products from the old list that aren't in the cleaned product master. Say whether to keep or remove each; removal is done later, after a check of the website." },
 ];
@@ -25,7 +25,7 @@ const SECTIONS: { key: GapSection; label: string; help: string }[] = [
 /** False until the server can store decisions (not needed / answers / keep-remove). */
 const DecisionsOk = createContext(true);
 
-const NOT_NEEDED_LABEL: Partial<Record<GapSection, string>> = { recipe: "Not needed (bought in)" };
+const NOT_NEEDED_LABEL: Partial<Record<GapSection, string>> = { recipe: "Not needed for now (bought in)" };
 const when = (d: Date | null) => (d ? d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "");
 
 /**
@@ -53,6 +53,7 @@ export function ToFillScreen() {
   const bySku = new Map(products.map((p) => [p.sku, p]));
   const byId = new Map(items.map((i) => [i.id, i]));
   const materials = items.filter((i) => i.kind !== "product_pool").sort((a, b) => a.name.localeCompare(b.name));
+  const productStocks = items.filter((i) => i.kind === "product_pool").sort((a, b) => a.name.localeCompare(b.name));
   const totalTodo = SECTIONS.reduce((s, x) => s + counts[x.key].todo, 0);
   const info = SECTIONS.find((s) => s.key === section)!;
   const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -96,7 +97,7 @@ export function ToFillScreen() {
             <DecisionsOk.Provider value={decisionsAvailable}>
               {shown.slice(0, 200).map((g) => (
                 <li key={g.id} className="py-3">
-                  <GapRow gap={g} bySku={bySku} byId={byId} materials={materials} />
+                  <GapRow gap={g} bySku={bySku} byId={byId} materials={materials} productStocks={productStocks} />
                 </li>
               ))}
             </DecisionsOk.Provider>
@@ -108,7 +109,7 @@ export function ToFillScreen() {
   );
 }
 
-function GapRow({ gap, bySku, byId, materials }: { gap: DataGap; bySku: Map<string, Product>; byId: Map<string, StockItem>; materials: StockItem[] }) {
+function GapRow({ gap, bySku, byId, materials, productStocks }: { gap: DataGap; bySku: Map<string, Product>; byId: Map<string, StockItem>; materials: StockItem[]; productStocks: StockItem[] }) {
   const products = gap.skus.map((s) => bySku.get(s)).filter((p): p is Product => Boolean(p));
   const item = gap.itemId ? (byId.get(gap.itemId) ?? null) : null;
   const head = (
@@ -130,7 +131,7 @@ function GapRow({ gap, bySku, byId, materials }: { gap: DataGap; bySku: Map<stri
     case "itemDensity":
       return item ? <ItemRow gap={gap} item={item} head={head} /> : head;
     case "code":
-      return <CodeRow gap={gap} materials={materials} head={head} />;
+      return <CodeRow gap={gap} materials={materials} productStocks={productStocks} head={head} />;
     case "recipe":
       return <RecipeRow gap={gap} sku={gap.skus[0] ?? ""} head={head} />;
     case "question":
@@ -159,7 +160,24 @@ function useSave() {
 }
 
 /** Title on the left; fields, Save and Not needed on the right; error under it. */
-function RowLayout({ head, fields, onSave, saveDisabled, gap, save }: { head: ReactNode; fields: ReactNode; onSave?: () => void; saveDisabled?: boolean; gap: DataGap; save: ReturnType<typeof useSave> }) {
+function RowLayout({
+  head,
+  fields,
+  onSave,
+  saveDisabled,
+  gap,
+  save,
+  warning,
+}: {
+  head: ReactNode;
+  fields: ReactNode;
+  onSave?: () => void;
+  saveDisabled?: boolean;
+  gap: DataGap;
+  save: ReturnType<typeof useSave>;
+  /** A heads-up under the row (e.g. "no density, so only litres"). */
+  warning?: string | null;
+}) {
   return (
     <div>
       <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
@@ -174,9 +192,28 @@ function RowLayout({ head, fields, onSave, saveDisabled, gap, save }: { head: Re
           <NotNeededButton gap={gap} save={save} />
         </div>
       </div>
+      {warning ? <DensityWarning text={warning} /> : null}
       {save.error ? <p className="mt-1.5 text-label text-danger">{save.error}</p> : null}
     </div>
   );
+}
+
+function DensityWarning({ text }: { text: string }) {
+  return (
+    <p className="mt-1.5 flex items-center justify-end gap-1 text-label text-warning">
+      <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
+      {text}
+    </p>
+  );
+}
+
+/**
+ * Said under a row while the density is empty: without it an L / kg item can only be typed
+ * and shown in its own unit (client, 30 Nov 2026 — kg and litres both).
+ */
+function noDensityWarning(unit: string, d: number | null): string | null {
+  if (d !== null || (unit !== "L" && unit !== "kg")) return null;
+  return `Without the density, this can only be counted in ${unit} — not in ${unit === "L" ? "kg" : "litres"}.`;
 }
 
 function NotNeededButton({ gap, save }: { gap: DataGap; save: ReturnType<typeof useSave> }) {
@@ -316,6 +353,7 @@ function DensityRow({ gap, products, head }: { gap: DataGap; products: Product[]
       save={save}
       head={head}
       saveDisabled={d === null || Number.isNaN(d)}
+      warning={d === null ? "Without the density, litres can't be turned into kg for this product." : null}
       onSave={() =>
         void save.run(async () => {
           // Every pack of the product shares the density.
@@ -340,6 +378,7 @@ function ItemRow({ gap, item, head }: { gap: DataGap; item: StockItem; head: Rea
       save={save}
       head={head}
       saveDisabled={!unit || Number.isNaN(d) || (!needsUnit && d === null)}
+      warning={showDensity ? noDensityWarning(unit, d) : null}
       onSave={() =>
         void save.run(() =>
           saveStockItem({
@@ -372,27 +411,41 @@ function ItemRow({ gap, item, head }: { gap: DataGap; item: StockItem; head: Rea
   );
 }
 
-function CodeRow({ gap, materials, head }: { gap: DataGap; materials: StockItem[]; head: ReactNode }) {
+/**
+ * A recipe code no stock item has. The client's choices (30 Nov 2026):
+ *  1. Raw material — only used in blending;
+ *  2. Sold without blending — a product, sold as it is;
+ *  3. Both — sold as it is AND used in blending (e.g. TOY).
+ * For 2 and 3 the code is linked to that product's stock, so selling and blending share ONE
+ * stock (add the product first if it isn't there). "It's an item we have" stays for a code
+ * that's just another name for something in the list.
+ */
+function CodeRow({ gap, materials, productStocks, head }: { gap: DataGap; materials: StockItem[]; productStocks: StockItem[]; head: ReactNode }) {
   const save = useSave();
-  const [mode, setMode] = useState<"new" | "same">("new");
+  const [mode, setMode] = useState<"new" | "sold" | "both" | "same">("new");
+  const [poolId, setPoolId] = useState("");
+  const pool = productStocks.find((p) => p.id === poolId) ?? null;
   const [name, setName] = useState(gap.title);
   const [unit, setUnit] = useState<"" | "L" | "kg">("");
   const [text, setText] = useState("");
   const [sameId, setSameId] = useState("");
   const d = densityOf(text);
   const same = materials.find((m) => m.id === sameId) ?? null;
-  const ok = mode === "new" ? Boolean(name.trim() && unit && !Number.isNaN(d)) : Boolean(same);
+  const ok = mode === "new" ? Boolean(name.trim() && unit && !Number.isNaN(d)) : mode === "same" ? Boolean(same) : Boolean(pool);
   return (
     <RowLayout
       gap={gap}
       save={save}
       head={head}
       saveDisabled={!ok}
+      warning={mode === "new" ? noDensityWarning(unit, d) : null}
       onSave={() =>
         void save.run(() =>
           mode === "new"
             ? saveStockItem({ kind: "raw_material", name: name.trim(), code: gap.title, baseUnit: unit || null, densityKgPerL: d })
-            : saveStockItem({
+            : mode === "sold" || mode === "both"
+              ? linkCodesToProductStock(pool!.id, [...pool!.aliases, gap.title], mode)
+              : saveStockItem({
                 itemId: same!.id,
                 name: same!.name,
                 code: same!.code,
@@ -405,11 +458,28 @@ function CodeRow({ gap, materials, head }: { gap: DataGap; materials: StockItem[
       }
       fields={
         <>
-          <Select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)} aria-label="What it is" className="w-48">
-            <option value="new">Add as a raw material</option>
-            <option value="same">It's an item we have</option>
+          <Select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)} aria-label="What it is" className="w-60">
+            <option value="new">1. Raw material (for blending)</option>
+            <option value="sold">2. Sold without blending</option>
+            <option value="both">3. Both: sold and used in blending</option>
+            <option value="same">It's another name for an item we have</option>
           </Select>
-          {mode === "new" ? (
+          {mode === "sold" || mode === "both" ? (
+            <>
+              <Select value={poolId} onChange={(e) => setPoolId(e.target.value)} aria-label="Which product" className="w-56">
+                <option value="">Which product is it?</option>
+                {productStocks.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </Select>
+              <Link to={`/products?add=${encodeURIComponent(gap.title)}`} className="text-label font-medium text-accent underline-offset-2 hover:underline">
+                Not there? Add it as a product
+              </Link>
+              <span className="w-full text-caption text-ink-subtle">One stock: selling it and using it in blending both take from this product's stock.</span>
+            </>
+          ) : mode === "new" ? (
             <>
               <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" aria-label="Name" className="w-40" />
               <Select value={unit} onChange={(e) => setUnit(e.target.value as typeof unit)} aria-label="Unit" className="w-24">

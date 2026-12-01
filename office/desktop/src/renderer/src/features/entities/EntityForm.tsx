@@ -31,8 +31,8 @@ export function EntityForm({
   defaults,
 }: {
   entity: EntityRow | null;
-  /** For a new one: start with this name / these kinds (e.g. typed in a supplier picker). */
-  defaults?: { name?: string; kinds?: EntityKind[] };
+  /** For a new one: start with these (a name typed in a supplier picker, or details read off a bill). */
+  defaults?: { name?: string; kinds?: EntityKind[]; gstin?: string | null; phone?: string; email?: string; line1?: string; city?: string; pincode?: string; notes?: string };
   /** Everyone else — for the "same phone" warning. */
   all: EntityRow[];
   onClose: (savedId: string | null) => void;
@@ -42,20 +42,20 @@ export function EntityForm({
   const walkIn = entity?.isWalkIn === true;
   const [name, setName] = useState(entity?.name ?? defaults?.name ?? "");
   const [kinds, setKinds] = useState<EntityKind[]>(entity?.kinds ?? defaults?.kinds ?? ["customer"]);
-  const [phones, setPhones] = useState<string[]>(entity?.phones.length ? [...entity.phones] : [""]);
-  const [email, setEmail] = useState(entity?.email ?? "");
-  const [gstin, setGstin] = useState(entity?.gstin ?? "");
+  const [phones, setPhones] = useState<string[]>(entity?.phones.length ? [...entity.phones] : [defaults?.phone ?? ""]);
+  const [email, setEmail] = useState(entity?.email ?? defaults?.email ?? "");
+  const [gstin, setGstin] = useState(entity?.gstin ?? defaults?.gstin ?? "");
   const [gstVerified, setGstVerified] = useState<EntityRow["gstVerified"] | undefined>(undefined);
-  const [line1, setLine1] = useState(entity?.address.line1 ?? "");
+  const [line1, setLine1] = useState(entity?.address.line1 ?? defaults?.line1 ?? "");
   const [line2, setLine2] = useState(entity?.address.line2 ?? "");
-  const [city, setCity] = useState(entity?.address.city ?? "");
+  const [city, setCity] = useState(entity?.address.city ?? defaults?.city ?? "");
   const [district, setDistrict] = useState(entity?.address.district ?? "");
-  const [pincode, setPincode] = useState(entity?.address.pincode ?? "");
+  const [pincode, setPincode] = useState(entity?.address.pincode ?? defaults?.pincode ?? "");
   const [stateCode, setStateCode] = useState(entity?.address.stateCode ?? "06");
   // New customers default to the Dealer price list (decision #15); imports start empty.
   const [priceTier, setPriceTier] = useState<"" | "Dealer" | "Distributor">(entity ? (entity.priceTier ?? "") : "Dealer");
   const [credit, setCredit] = useState(paiseText(entity?.creditLimitPaise));
-  const [notes, setNotes] = useState(entity?.notes ?? "");
+  const [notes, setNotes] = useState(entity?.notes ?? defaults?.notes ?? "");
   const [hasOpening, setHasOpening] = useState(false);
   const [openDir, setOpenDir] = useState<"receivable" | "payable">("receivable");
   const [openAmount, setOpenAmount] = useState("");

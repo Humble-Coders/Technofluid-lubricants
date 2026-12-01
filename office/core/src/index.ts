@@ -12,3 +12,4 @@ export * from "./purchase";
 export * from "./reports";
 export * from "./dataGaps";
 export * from "./company";
+export * from "./bill-reading";

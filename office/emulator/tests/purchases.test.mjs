@@ -489,3 +489,81 @@ describe("Supplier bills in the books (bill by bill)", () => {
     assert.equal(b1.status, "PAID");
   });
 });
+
+describe("Reading a supplier's bill with AI (paid from the client's wallet)", () => {
+  const b64 = Buffer.from("not really a photo").toString("base64");
+  const wallet = async () => (await adminDb.doc("aiWallet/main").get()).data() ?? {};
+
+  test("Admin sets the client's AI key in the app; no app can read it back", async () => {
+    await adminDb.doc("aiWallet/main").delete();
+    await adminDb.doc("aiSecrets/anthropic").delete();
+    await rejectsWith(accounts.call("readPurchaseDocument", { requestId: rid(), mediaType: "image/jpeg", data: b64 }), "failed-precondition", /AI key isn't set/);
+    await rejectsWith(accounts.call("setAiKey", { apiKey: "sk-ant-api03-TESTKEYTESTKEYTESTKEY-abcd" }), "permission-denied");
+    await rejectsWith(admin.call("setAiKey", { apiKey: "not-a-key" }), "invalid-argument", /sk-ant-/);
+    const r = await admin.call("setAiKey", { apiKey: "sk-ant-api03-TESTKEYTESTKEYTESTKEY-abcd" });
+    assert.deepEqual(r, { keySet: true, keyLast4: "abcd" });
+    const w = await wallet();
+    assert.equal(w.keySet, true);
+    assert.equal(w.keyLast4, "abcd");
+    assert.equal(JSON.stringify(w).includes("TESTKEY"), false, "the screens never get the key itself");
+    await denied(getDoc(doc(admin.db, "aiSecrets/anthropic")));
+    await denied(setDoc(doc(admin.db, "aiSecrets/anthropic"), { apiKey: "sk-ant-x" }));
+    // Change it later — no help needed.
+    await admin.call("setAiKey", { apiKey: "sk-ant-api03-SECONDKEYSECONDKEYSECOND-wxyz" });
+    assert.equal((await wallet()).keyLast4, "wxyz");
+  });
+
+  test("refused while the wallet is empty; admin records a recharge; each read takes off its cost", async () => {
+    await rejectsWith(accounts.call("readPurchaseDocument", { requestId: rid(), mediaType: "image/jpeg", data: b64 }), "failed-precondition", /used up/);
+    await rejectsWith(accounts.call("recordAiRecharge", { requestId: rid(), amountUsd: 5 }), "permission-denied");
+    await rejectsWith(admin.call("recordAiRecharge", { requestId: rid(), amountUsd: 0 }), "invalid-argument");
+    const r = await admin.call("recordAiRecharge", { requestId: rid(), amountUsd: 5, note: "Card top-up" });
+    assert.equal(r.balanceMicroUsd, 5_000_000);
+
+    const requestId = rid();
+    const read = await accounts.call("readPurchaseDocument", { requestId, mediaType: "image/jpeg", data: b64, fileName: "bill.jpg" });
+    assert.equal(read.reading.billNumber, "HBO/2026/1187");
+    assert.equal(read.reading.lines.length, 2);
+    assert.ok(read.costMicroUsd > 0);
+    assert.equal(read.balanceMicroUsd, 5_000_000 - read.costMicroUsd);
+    // A retry of the same request is the same reading, not paid again.
+    const again = await accounts.call("readPurchaseDocument", { requestId, mediaType: "image/jpeg", data: b64 });
+    assert.equal(again.alreadyDone, true);
+    const w = await wallet();
+    assert.equal(w.balanceMicroUsd, 5_000_000 - read.costMicroUsd);
+    assert.equal(w.reads, 1);
+    const ledger = await adminDb.collection("aiWalletLedger").where("kind", "==", "READ").get();
+    assert.ok(ledger.docs.some((d) => d.data().amountMicroUsd === -read.costMicroUsd && d.data().fileName === "bill.jpg"));
+
+    await rejectsWith(accounts.call("readPurchaseDocument", { requestId: rid(), mediaType: "text/plain", data: b64 }), "invalid-argument", /photo/);
+    await rejectsWith(stock.call("readPurchaseDocument", { requestId: rid(), mediaType: "image/jpeg", data: b64 }), "permission-denied");
+  });
+
+  test("rules: Admin and Accounts see the balance; only Admin sees the history; nobody writes", async () => {
+    assert.equal((await getDoc(doc(accounts.db, "aiWallet/main"))).exists(), true);
+    await denied(getDoc(doc(stock.db, "aiWallet/main")));
+    await denied(setDoc(doc(admin.db, "aiWallet/main"), { balanceMicroUsd: 999_000_000 }));
+    const any = (await adminDb.collection("aiWalletLedger").limit(1).get()).docs[0].id;
+    assert.equal((await getDoc(doc(admin.db, `aiWalletLedger/${any}`))).exists(), true);
+    await denied(getDoc(doc(accounts.db, `aiWalletLedger/${any}`)));
+  });
+});
+
+describe("Items matched by hand on a bill photo are remembered (per supplier)", () => {
+  test("saved with the purchase; Admin and Accounts read them; nobody writes them from the app", async () => {
+    const line = { itemId: itemId("oil"), qtyMilli: 500_000, taxablePaise: 4_500_000, gstRateBp: 1800, billText: "BASE OIL SN-150 (Drum)" };
+    await buy(accounts, oilBill(haryana, { billNo: "TP-AI-1", lines: [line] }));
+    const id = `${haryana}_baseoilsn150drum`;
+    const m = await get("billItemMatches", id);
+    assert.equal(m.itemId, itemId("oil"));
+    assert.equal(m.text, "BASE OIL SN-150 (Drum)");
+    assert.equal(m.supplierEntityId, haryana);
+    // Lines typed by hand (no billText) remember nothing.
+    await buy(accounts, oilBill(haryana, { billNo: "TP-AI-2" }));
+    assert.equal((await adminDb.collection("billItemMatches").get()).size, 1);
+    // Rules.
+    assert.equal((await getDoc(doc(accounts.db, `billItemMatches/${id}`))).exists(), true);
+    await denied(getDoc(doc(stock.db, `billItemMatches/${id}`)));
+    await denied(setDoc(doc(admin.db, `billItemMatches/${id}`), { itemId: "x" }));
+  });
+});

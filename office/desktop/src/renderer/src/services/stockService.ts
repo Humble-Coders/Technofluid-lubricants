@@ -256,6 +256,14 @@ export function saveStockItem(input: StockItemInput): Promise<{ itemId: string }
   return call("saveStockItem", input);
 }
 
+/**
+ * Links recipe codes to a product's stock — a product that's also used in blending (e.g. TOY,
+ * sold as it is and a base oil), so selling and blending share one stock.
+ */
+export function linkCodesToProductStock(poolId: string, aliases: string[], recipeUse: "sold" | "both"): Promise<{ itemId: string }> {
+  return call("saveStockItem", { itemId: poolId, aliases, recipeUse });
+}
+
 export function deleteStockItem(itemId: string): Promise<{ itemId: string }> {
   return call("saveStockItem", { itemId, deleted: true });
 }

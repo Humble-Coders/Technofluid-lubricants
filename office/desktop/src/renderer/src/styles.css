@@ -181,3 +181,15 @@
   0% { transform: translateX(-100%); }
   100% { transform: translateX(300%); }
 }
+
+/* The company name in the top bar: a gentle blink that never fades out much (AppShell). */
+@keyframes companyblink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+.company-blink {
+  animation: companyblink 2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .company-blink { animation: none; }
+}

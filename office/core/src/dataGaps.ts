@@ -152,6 +152,8 @@ export function dataGaps(input: { products: readonly GapProduct[]; items: readon
   // 7. Recipe codes no stock item has (by code, other name or name — like the stock screens).
   const known = new Set<string>();
   for (const i of materials) for (const n of [i.code, ...i.aliases, i.name]) if (n) known.add(gapCode(n));
+  // Codes linked to a product's stock (a product also used in blending, e.g. TOY).
+  for (const i of input.items) if (i.kind === "product_pool") for (const a of i.aliases) if (a) known.add(gapCode(a));
   const unknown = new Map<string, { shown: string; users: Set<string> }>();
   const check = (recipe: readonly string[], user: string) => {
     for (const line of recipe) {

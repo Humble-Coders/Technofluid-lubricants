@@ -1,10 +1,11 @@
 import { Boxes } from "lucide-react";
 import { useMemo, useState } from "react";
-import { formatINR, formatQuantity, milliCsv, paiseCsv, toCsv } from "@technofluid/core";
+import { formatINR, formatQuantity, milliCsv, paiseCsv, toCsv, inOtherUnit } from "@technofluid/core";
 import { Badge, EmptyState, FilterPill, FilterSelect, SearchInput, StatTiles, Table, Td, Th, Tr } from "@/components/ui";
 import { KIND_LABEL } from "@/features/stock/stockFormat";
 import { useStockValueReport } from "@/hooks/useReports";
 import type { ItemKind } from "@/services/stockService";
+import { otherUnitPrice } from "@/features/stock/OtherUnitText";
 import { fileDay, NotReady, PER_UNIT, ReportBar, Stat } from "./reportParts";
 
 const STATE_TEXT = { valued: "", noCost: "No cost yet", belowZero: "Below zero" } as const;
@@ -82,9 +83,16 @@ export function StockValueReportView() {
                     <Td muted>{KIND_LABEL[x.kind as ItemKind] ?? x.kind}</Td>
                     <Td num className="whitespace-nowrap">
                       {formatQuantity(x.onHandMilli, x.baseUnit)}
+                      {(() => {
+                        const o = inOtherUnit(x.onHandMilli, x.baseUnit, r?.items.get(x.id)?.densityKgPerL ?? null);
+                        return o ? <span className="block text-caption text-ink-subtle">{formatQuantity(o.milli, o.unit)}</span> : null;
+                      })()}
                     </Td>
                     <Td num className="whitespace-nowrap">
                       {x.avgPricePaise === null ? "-" : `${formatINR(x.avgPricePaise)}${PER_UNIT[x.baseUnit]}`}
+                      {x.avgPricePaise !== null && otherUnitPrice(x.avgPricePaise, x.baseUnit, r.items.get(x.id)?.densityKgPerL) ? (
+                        <span className="block text-caption text-ink-subtle">{otherUnitPrice(x.avgPricePaise, x.baseUnit, r.items.get(x.id)?.densityKgPerL)}</span>
+                      ) : null}
                     </Td>
                     <Td num className="whitespace-nowrap">
                       {x.state === "valued" ? formatINR(x.valuePaise ?? 0) : <Badge tone={x.state === "belowZero" ? "danger" : "warning"}>{STATE_TEXT[x.state]}</Badge>}

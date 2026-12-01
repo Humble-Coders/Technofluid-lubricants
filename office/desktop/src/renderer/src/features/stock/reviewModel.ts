@@ -87,12 +87,15 @@ const norm = (s: string) => s.toLowerCase().replace(/\s+/g, "");
 /** Finds the stock item an ingredient code means: recipe code, other name, or name. */
 export function materialFinder(items: StockItem[]) {
   const candidates = items.filter((i) => i.kind !== "product_pool");
+  // A product also used in blending (e.g. TOY) is found only by the codes linked to its stock.
+  const products = items.filter((i) => i.kind === "product_pool" && i.aliases.length > 0);
   return (code: string): StockItem | null => {
     const c = norm(code);
     return (
       candidates.find((i) => i.code !== null && norm(i.code) === c) ??
       candidates.find((i) => i.aliases.some((a) => norm(a) === c)) ??
       candidates.find((i) => norm(i.name) === c) ??
+      products.find((i) => i.aliases.some((a) => norm(a) === c)) ??
       null
     );
   };

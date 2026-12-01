@@ -354,3 +354,15 @@ describe("items imported without a unit", () => {
     await rejectsWith(admin.call("saveStockItem", { kind: "raw_material", name: "TEST NEW NO UNIT", baseUnit: null }), "invalid-argument", /Unit must be/);
   });
 });
+
+describe("A product also used in blending (recipe codes on a product's stock)", () => {
+  test("Admin links a recipe code to a product's stock; nothing else on it can be changed here", async () => {
+    await adminDb.doc("stockItems/pool_test-stk-toy").set({ kind: "product_pool", productKey: "test-stk-toy", name: "TEST STK TOY", nameLower: "test stk toy", baseUnit: "L", onHandMilli: 0, lastMovementAt: null, aliases: [], deleted: false });
+    await admin.call("saveStockItem", { itemId: "pool_test-stk-toy", aliases: ["toy", " toy ", "TOY base"], recipeUse: "both" });
+    const d = (await adminDb.doc("stockItems/pool_test-stk-toy").get()).data();
+    assert.deepEqual(d.aliases, ["toy", "TOY base"]);
+    assert.equal(d.recipeUse, "both");
+    await rejectsWith(admin.call("saveStockItem", { itemId: "pool_test-stk-toy", name: "Renamed", baseUnit: "kg" }), "invalid-argument", /edit the product/);
+    await adminDb.doc("stockItems/pool_test-stk-toy").delete();
+  });
+});

@@ -49,6 +49,16 @@ export const saveStockItem = onCall({region: "us-central1"}, async (request) => 
       throw new HttpsError("not-found", "That stock item doesn't exist.");
     }
     if (existing && existing.kind === "product_pool") {
+      // The one thing set here on a product's stock: the codes recipes use for it — a
+      // product that's also used in blending (e.g. TOY: sold as it is AND a base oil),
+      // so selling and blending share one stock (client, 30 Nov 2026).
+      if (Object.keys(data).every((k) => ["itemId", "aliases", "recipeUse"].includes(k)) && Array.isArray(data.aliases)) {
+        const aliases = [...new Set((data.aliases as unknown[]).filter((a): a is string => typeof a === "string").map((a) => a.replace(/\s+/g, " ").trim()).filter(Boolean))];
+        if (aliases.length > 20 || aliases.some((a) => a.length > 60)) bad("At most 20 codes of up to 60 characters.");
+        const use = data.recipeUse === "sold" || data.recipeUse === "both" ? data.recipeUse : null;
+        tx.update(ref, {aliases, recipeUse: aliases.length ? use : null, updatedAt: now, updatedBy: by});
+        return {itemId: ref.id};
+      }
       bad("Product stock pools come from the products — edit the product instead.");
     }
     const hasHistory = Boolean(existing?.lastMovementAt) || (existing?.onHandMilli ?? 0) !== 0;

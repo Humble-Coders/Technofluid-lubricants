@@ -14,7 +14,6 @@ import { useRealBooks } from "@/hooks/useSales";
 import { useSession, useStaff } from "@/features/auth/session";
 import { CommandPalette } from "./CommandPalette";
 import { CompanyProvider, useCompany } from "@/features/companies/CompanyContext";
-import { Banner } from "@/components/ui";
 import { CompanySwitcher } from "@/features/companies/CompanySwitcher";
 import { useBusyCount } from "@/lib/screenLoading";
 import { checkInDevice } from "@/services/deviceService";
@@ -106,18 +105,12 @@ function Shell() {
         onSearch={() => setPaletteOpen(true)}
       />
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar items={items} onRefresh={() => setRefreshKey((k) => k + 1)} />
+        <TopBar items={items} onRefresh={() => setRefreshKey((k) => k + 1)} company={company ?? { name: "Technofluid Lubricants", line: "main" }} />
         {/* ONE white sheet per screen, inset 8px. Every screen is a <Page> (or a <Workspace>) inside it.
             The overlay layer above it is where <SidePanel>s open, over the sheet's right side. */}
         <div className="relative m-2 min-h-0 flex-1">
           <main className="absolute inset-0 overflow-auto rounded-sheet border border-line bg-surface shadow-card">
             <SheetOverlayContext.Provider value={overlay}>
-              {company && company.line !== "main" ? (
-                <Banner tone="info" className="mx-8 mt-4">
-                  You're working in <strong>{company.name}</strong> — separate, money-only books. Money in &amp; out, expenses, cash &amp; bank and balances show this company;
-                  sales, purchases and stock belong to the main business.
-                </Banner>
-              ) : null}
               {/* A new key per company: every screen reloads its data when the company changes. */}
               <Outlet key={`${companyId}:${refreshKey}`} />
             </SheetOverlayContext.Provider>
@@ -399,7 +392,7 @@ function UserMenu({ collapsed }: { collapsed: boolean }) {
 
 /** The orange bar above the sheet with the screen's name. Drags the window; on Windows the
  *  minimise/maximise/close buttons sit at its right end (main/index.ts colours them to match). */
-function TopBar({ items, onRefresh }: { items: NavItem[]; onRefresh: () => void }) {
+function TopBar({ items, onRefresh, company }: { items: NavItem[]; onRefresh: () => void; company: { name: string; line: string } | null }) {
   const { pathname } = useLocation();
   const current = items.find((i) => (i.path === "/" ? pathname === "/" : pathname.startsWith(i.path)));
   const [spin, setSpin] = useState(false);
@@ -410,7 +403,16 @@ function TopBar({ items, onRefresh }: { items: NavItem[]; onRefresh: () => void 
         !isMac && inDesktopApp && "pr-[150px]",
       )}
     >
-      <h1 className="pointer-events-none absolute left-1/2 max-w-[50%] -translate-x-1/2 truncate text-[15px] font-semibold text-white">{current?.label ?? "Technofluid Office"}</h1>
+      <h1 className="pointer-events-none min-w-0 flex-1 truncate pr-3 pl-5 text-[15px] font-semibold text-white xl:absolute xl:left-1/2 xl:max-w-[34%] xl:flex-none xl:-translate-x-1/2 xl:px-0">{current?.label ?? "Technofluid Office"}</h1>
+      {company ? (
+        // The company you're working in, gently blinking so it's never missed (Sharnya, 30 Nov 2026).
+        <span
+          className="app-no-drag mr-2 ml-auto max-w-56 company-blink truncate rounded-control bg-black/45 px-2.5 py-1 text-label font-semibold text-white shadow-sm"
+          title={company.line === "main" ? `You're working in ${company.name}` : `You're working in ${company.name} — money only: sales, purchases and stock belong to the main business`}
+        >
+          {company.name}
+        </span>
+      ) : null}
       <button
         type="button"
         onClick={() => {
@@ -419,7 +421,7 @@ function TopBar({ items, onRefresh }: { items: NavItem[]; onRefresh: () => void 
           window.setTimeout(() => setSpin(false), 700);
         }}
         title="Refresh this screen"
-        className="app-no-drag ml-auto mr-3 flex h-7 items-center gap-1.5 rounded-control bg-white/15 px-2.5 text-label font-medium text-white transition-colors hover:bg-white/25"
+        className={clsx("app-no-drag mr-3 flex h-7 items-center gap-1.5 rounded-control bg-white/15 px-2.5 text-label font-medium text-white transition-colors hover:bg-white/25", !company && "ml-auto")}
       >
         <RefreshCw className={clsx("size-4", spin && "animate-spin")} aria-hidden />
         Refresh
@@ -475,7 +477,7 @@ function ScreenLoader({ screen }: { screen: string }) {
   }, [busy, ready, screen]);
   if (!ready) {
     return (
-      <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 rounded-sheet border border-line bg-surface">
+      <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 rounded-sheet border border-line bg-surface">
         <Spinner className="size-6 text-accent" />
         <p className="text-label text-ink-muted">Loading…</p>
       </div>

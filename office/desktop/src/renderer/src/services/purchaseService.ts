@@ -107,7 +107,8 @@ export interface CreatePurchaseInput {
   supplierEntityId: string;
   billNo: string;
   billDate: string;
-  lines: PurchaseLineInput[];
+  /** billText = the line's description as printed, when it was filled from a bill photo (the item chosen is remembered for next time). */
+  lines: (PurchaseLineInput & { billText?: string })[];
   freightPaise: number;
   roundOffPaise: number;
   /** The total printed on the supplier's bill — the save is refused unless ours matches. */

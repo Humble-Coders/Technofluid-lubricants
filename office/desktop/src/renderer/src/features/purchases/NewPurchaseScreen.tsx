@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { ArrowRight, Check, Plus, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import {
   BUYABLE_KINDS,
@@ -32,8 +32,13 @@ import type { RegisterRow } from "@/services/moneyService";
 import { useStockItems } from "@/hooks/useStock";
 import { createPurchase } from "@/services/purchaseService";
 import { newRequestId, type StockItem } from "@/services/stockService";
+import { billToPurchaseDraft, type BillMatch, type BillSupplierDetails, type ReadBill } from "@technofluid/core";
+import { AI_BILL_READING_ENABLED, watchBillMatches } from "@/services/aiBillService";
+import { AiBillBar } from "./AiBillBar";
+import { otherUnitPrice } from "@/features/stock/OtherUnitText";
+import { UnitQtyInput } from "@/features/stock/UnitQtyInput";
 
-type Line = { key: number; item: StockItem | null; qty: string; taxable: string; gst: string };
+type Line = { key: number; item: StockItem | null; qty: string; taxable: string; gst: string; printed?: string; note?: string | null };
 type Pay = { registerId: string; amount: string };
 type PanelTab = "bill" | "payment";
 
@@ -98,7 +103,13 @@ export function NewPurchaseScreen() {
 
   const [supplierId, setSupplierId] = useState<string | null>(params.get("supplier"));
   const supplier = suppliers.find((s) => s.id === supplierId) ?? null;
-  const [adding, setAdding] = useState<{ name: string } | null>(null);
+  const [adding, setAdding] = useState<{ name: string; details?: BillSupplierDetails } | null>(null);
+  // Read off a bill photo: a supplier not in the list yet (with their details), and their GSTIN
+  // so GST shows correctly before they're added.
+  const [newSupplier, setNewSupplier] = useState<BillSupplierDetails | null>(null);
+  const [billGstin, setBillGstin] = useState<string | null>(null);
+  const [learned, setLearned] = useState<BillMatch[]>([]);
+  useEffect(() => (AI_BILL_READING_ENABLED ? watchBillMatches(setLearned) : undefined), []);
   const [tab, setTab] = useState<PanelTab>("bill");
   const [billNo, setBillNo] = useState("");
   const [billDate, setBillDate] = useState(today);
@@ -115,7 +126,8 @@ export function NewPurchaseScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const gstState = supplierGstState(supplier?.gstin ?? null);
+  // Until the supplier is chosen, the GSTIN read off the bill gives a preview of the GST.
+  const gstState = supplierGstState(supplier ? supplier.gstin : billGstin);
   const registered = gstState !== null;
   const defaultRate = registered ? "18" : "0";
   const filled = lines.filter((l) => l.item);
@@ -149,6 +161,28 @@ export function NewPurchaseScreen() {
     ? pricePurchase({ items: itemMap, lines: lineInputs, freightPaise, supplierStateCode: gstState, sellerStateCode: SELLER_STATE_CODE, roundOffPaise })
     : exact;
   const t = priced?.ok ? priced.totals : null;
+  // Until every line has its item (e.g. right after reading a bill), a preview of the totals
+  // from the figures typed / read: GST per line at its %, freight at the highest line rate.
+  const preview = (() => {
+    if (t) return null;
+    let taxable = 0;
+    let gst = 0;
+    let top = 0;
+    for (const l of lines) {
+      const p = l.taxable.trim() ? paiseOf(l.taxable, NaN) : NaN;
+      const bp = percentToBp(l.gst.trim() || defaultRate);
+      if (!Number.isInteger(p) || Number.isNaN(bp)) continue;
+      taxable += p;
+      gst += Math.round((p * bp) / 10000);
+      top = Math.max(top, bp);
+    }
+    if (!taxable) return null;
+    const fr = Number.isInteger(freightPaise) && freightPaise > 0 ? freightPaise : 0;
+    const allGst = registered ? gst + Math.round((fr * top) / 10000) : 0;
+    const exactTotal = taxable + fr + allGst;
+    const ro = roundOff === null ? suggestRoundOff(exactTotal) : paiseOf(roundOff.replace(/^\+/, ""));
+    return { taxable, freight: fr, gst: allGst, intra: gstState === SELLER_STATE_CODE, total: exactTotal + (Number.isInteger(ro) ? ro : 0) };
+  })();
   const supplierTotalPaise = paiseOf(supplierTotal, NaN);
 
   const lineError = (l: Line): string | null => {
@@ -190,7 +224,7 @@ export function NewPurchaseScreen() {
         supplierEntityId: supplier.id,
         billNo: billNo.trim(),
         billDate,
-        lines: lineInputs,
+        lines: lineInputs.map((l, i) => (filled[i]?.printed ? { ...l, billText: filled[i].printed } : l)),
         freightPaise,
         roundOffPaise,
         supplierBillTotalPaise: supplierTotalPaise,
@@ -206,6 +240,26 @@ export function NewPurchaseScreen() {
     }
   };
 
+  // The AI read a bill: fill the form from it (everything stays editable; notes say what to check).
+  const [supplierNote, setSupplierNote] = useState<string | null>(null);
+  const applyReading = (reading: ReadBill) => {
+    const d = billToPurchaseDraft(reading, suppliers.map((s) => ({ id: s.id, name: s.name, gstin: s.gstin })), items, learned);
+    setSupplierId(d.supplierId);
+    setSupplierNote(d.supplierNote);
+    setNewSupplier(d.newSupplier);
+    setBillGstin(reading.supplierGstin);
+    if (d.note) setNote((n) => (n.trim() ? n : d.note));
+    setTab("bill");
+    if (d.billNo) setBillNo(d.billNo);
+    if (d.billDate) setBillDate(d.billDate);
+    const filled = d.lines.map((l, i) => ({ key: nextKey + i, item: items.find((it) => it.id === l.itemId) ?? null, qty: l.qty, taxable: l.taxable, gst: l.gst, printed: l.description, note: l.note }));
+    setLines(filled.length ? filled : [{ key: nextKey, ...EMPTY_LINE }]);
+    setNextKey((k) => k + Math.max(1, filled.length));
+    setFreight(d.freight);
+    if (d.roundOff !== null) setRoundOff(d.roundOff);
+    setSupplierTotal(d.supplierTotal);
+    setRequestId(newRequestId());
+  };
   const setLine = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((x) => (x.key === key ? { ...x, ...patch } : x)));
   const loading = entities.status === "loading" || stock.status === "loading";
 
@@ -218,7 +272,9 @@ export function NewPurchaseScreen() {
               <>
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="font-semibold text-ink">Our total</span>
-                  <span className="num text-page font-semibold text-ink">{t ? formatINR(t.billTotalPaise) : "-"}</span>
+                  <span className="num text-page font-semibold text-ink" title={preview ? "Preview — pick every line's item to finish" : undefined}>
+                    {t ? formatINR(t.billTotalPaise) : preview ? `≈ ${formatINR(preview.total)}` : "-"}
+                  </span>
                 </div>
                 {error ? <Banner tone="danger">{error}</Banner> : null}
                 {problem ? <p className="text-label text-ink-muted">{problem}</p> : null}
@@ -243,6 +299,16 @@ export function NewPurchaseScreen() {
             />
             {tab === "bill" ? (
               <>
+                {supplierNote && !supplier ? (
+                  <Banner tone="warning" title={newSupplier ? "New supplier on this bill" : undefined}>
+                    <p>{supplierNote}</p>
+                    {newSupplier ? (
+                      <Button size="sm" variant="primary" icon={<Plus />} className="mt-2" onClick={() => setAdding({ name: newSupplier.name, details: newSupplier })}>
+                        Add {newSupplier.name.length > 28 ? "supplier" : newSupplier.name}
+                      </Button>
+                    ) : null}
+                  </Banner>
+                ) : null}
                 <Field label="Supplier" htmlFor="np-supplier">
                   <div className="[&_[role=listbox]]:w-84 [&_[role=listbox]]:max-w-84">
                     <SearchPicker
@@ -299,7 +365,21 @@ export function NewPurchaseScreen() {
             ) : (
               <>
                 <div className="space-y-1.5 text-label">
-                  <Row label="Value before GST" value={t ? formatINR(t.taxablePaise - (priced?.ok && priced.freight ? priced.freight.taxablePaise : 0)) : "-"} />
+                  {preview ? <p className="text-caption text-warning">Preview from the figures on the lines. Pick every line's item to finish.</p> : null}
+                  <Row label="Value before GST" value={t ? formatINR(t.taxablePaise - (priced?.ok && priced.freight ? priced.freight.taxablePaise : 0)) : preview ? formatINR(preview.taxable) : "-"} />
+                  {preview && preview.freight ? <Row label="Freight" value={formatINR(preview.freight)} /> : null}
+                  {preview ? (
+                    !registered ? (
+                      <Row label="GST" value={supplier ? "none (unregistered)" : "choose the supplier first"} />
+                    ) : preview.intra ? (
+                      <>
+                        <Row label="Input CGST" value={formatINR(Math.floor(preview.gst / 2))} />
+                        <Row label="Input SGST" value={formatINR(preview.gst - Math.floor(preview.gst / 2))} />
+                      </>
+                    ) : (
+                      <Row label="Input IGST" value={formatINR(preview.gst)} />
+                    )
+                  ) : null}
                   {priced?.ok && priced.freight ? <Row label="Freight" value={formatINR(priced.freight.taxablePaise)} /> : null}
                   {t && t.supplyType === "INTRA" ? (
                     <>
@@ -309,7 +389,7 @@ export function NewPurchaseScreen() {
                   ) : t && t.supplyType === "INTER" ? (
                     <Row label="Input IGST" value={formatINR(t.igstPaise)} />
                   ) : t ? (
-                    <Row label="GST" value="none (unregistered)" />
+                    <Row label="GST" value={supplier ? "none (unregistered)" : "choose the supplier first"} />
                   ) : null}
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-ink-muted">Round off</span>
@@ -353,6 +433,7 @@ export function NewPurchaseScreen() {
       >
         <div className="@container px-8 pt-6 pb-10">
           <PageHeader back={{ to: "/purchases", label: "Purchases" }} title="New purchase" badge={loading ? <Spinner /> : null} subtitle="Our reference (PB/…) is given on save." />
+          {AI_BILL_READING_ENABLED ? <AiBillBar onRead={applyReading} /> : null}
 
           <table className={clsx(tableClass.table, stackTable)}>
             <thead className={stackHead}>
@@ -360,7 +441,7 @@ export function NewPurchaseScreen() {
                 <th scope="col" className={clsx(lineTh, "text-left")}>
                   Item
                 </th>
-                <th scope="col" className={clsx(lineTh, "w-32 text-left")}>
+                <th scope="col" className={clsx(lineTh, "w-36 text-left")}>
                   Quantity
                 </th>
                 <th scope="col" className={clsx(lineTh, "w-24 text-right")}>
@@ -399,21 +480,31 @@ export function NewPurchaseScreen() {
                       <div className="mt-1 flex flex-wrap gap-x-3 text-caption empty:hidden">
                         {pl && pl.qtyMilli > 0 ? (
                           <span className="num text-ink-subtle">
-                            {formatINR(pl.unitCostPaise)} / {pl.baseUnit === "piece" ? "piece" : pl.baseUnit} before GST
+                            {formatINR(pl.unitCostPaise)} / {pl.baseUnit === "piece" ? "piece" : pl.baseUnit}
+                            {otherUnitPrice(pl.unitCostPaise, pl.baseUnit, l.item?.densityKgPerL) ? ` (${otherUnitPrice(pl.unitCostPaise, pl.baseUnit, l.item?.densityKgPerL)})` : ""} before GST
                           </span>
                         ) : null}
                         {pl ? <span className="num text-ink-subtle @4xl:hidden">GST {formatINR(pl.cgstPaise + pl.sgstPaise + pl.igstPaise)}</span> : null}
                         {err ? <span className="text-danger">{err}</span> : null}
                       </div>
+                      {l.printed ? (
+                        <p className="mt-1 text-caption text-ink-muted">
+                          On the bill: <span className="text-ink">{l.printed}</span>
+                          {l.note ? <span className="text-warning"> · {l.note}</span> : null}
+                        </p>
+                      ) : null}
                     </td>
                     <td className={lineTd}>
                       <span className={stackLabel} aria-hidden>
                         Quantity
                       </span>
-                      <div className="flex items-center gap-1.5">
-                        <Input value={l.qty} onChange={(e) => setLine(l.key, { qty: e.target.value })} inputMode="decimal" className="num min-w-0 flex-1" aria-label={`Line ${idx + 1} quantity`} />
-                        <span className="w-10 shrink-0 text-label text-ink-muted">{l.item?.unitSet ? unitWord(l.item.baseUnit) : ""}</span>
-                      </div>
+                      <UnitQtyInput
+                        value={l.qty}
+                        onChange={(qty) => setLine(l.key, { qty })}
+                        baseUnit={l.item?.unitSet ? l.item.baseUnit : null}
+                        densityKgPerL={l.item?.densityKgPerL ?? null}
+                        ariaLabel={`Line ${idx + 1} quantity`}
+                      />
                     </td>
                     <td className={lineTd}>
                       <span className={stackLabel} aria-hidden>
@@ -470,7 +561,13 @@ export function NewPurchaseScreen() {
         <EntityForm
           entity={null}
           all={allEntities}
-          defaults={{ name: adding.name, kinds: ["supplier"] }}
+          defaults={{
+            name: adding.name,
+            kinds: ["supplier"],
+            ...(adding.details
+              ? { gstin: adding.details.gstin, phone: adding.details.phone, email: adding.details.email, line1: adding.details.line1, city: adding.details.city, pincode: adding.details.pincode, notes: adding.details.notes }
+              : {}),
+          }}
           onClose={(id) => {
             setAdding(null);
             if (id) setSupplierId(id);

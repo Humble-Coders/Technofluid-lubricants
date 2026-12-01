@@ -562,12 +562,16 @@ export function Section({ title, description, action, children, className }: { t
  * A "workspace" screen (New sale, New purchase, Money in & out, Expenses): the list or the lines
  * on the left, and a full-height 384px form panel on the right whose total and main button stay
  * pinned at its foot. Put it directly in the route — it replaces <Page> and fills the sheet.
+ * On a narrow window (sheet under 896px) the panel moves below the lines, full width, and the
+ * whole sheet scrolls — so nothing gets squeezed.
  */
 export function Workspace({ children, panel }: { children: ReactNode; panel: ReactNode }) {
   return (
-    <div className="flex h-full min-h-0">
-      <div className="min-w-0 flex-1 overflow-auto">{children}</div>
-      {panel}
+    <div className="@container/ws h-full min-h-0 overflow-y-auto @4xl/ws:overflow-hidden">
+      <div className="flex min-h-full flex-col @4xl/ws:h-full @4xl/ws:flex-row">
+        <div className="min-w-0 flex-1 @4xl/ws:overflow-auto">{children}</div>
+        {panel}
+      </div>
     </div>
   );
 }
@@ -609,7 +613,7 @@ export function SidePanel({ children, size = "md", label, className, onClose }: 
 /** The right-hand panel of a <Workspace>. `footer` (total + the primary button) is pinned at the bottom. */
 export function WorkspacePanel({ title, subtitle, children, footer, onClose }: { title?: ReactNode; subtitle?: ReactNode; children: ReactNode; footer?: ReactNode; onClose?: () => void }) {
   return (
-    <aside className="flex w-96 shrink-0 flex-col border-l border-line">
+    <aside className="flex w-full shrink-0 flex-col border-t border-line @4xl/ws:w-96 @4xl/ws:border-t-0 @4xl/ws:border-l">
       {title ? (
         <div className="flex shrink-0 items-start gap-2 px-6 pt-6 pb-4">
           <div className="min-w-0 flex-1">
@@ -636,7 +640,7 @@ export function WorkspacePanel({ title, subtitle, children, footer, onClose }: {
  */
 export function FormPanel({ children, footer, className, ...rest }: HTMLAttributes<HTMLElement> & { footer?: ReactNode }) {
   return (
-    <aside className={clsx("flex w-96 shrink-0 flex-col border-l border-line bg-surface", className)} {...rest}>
+    <aside className={clsx("flex w-full shrink-0 flex-col border-t border-line bg-surface @4xl/ws:w-96 @4xl/ws:border-t-0 @4xl/ws:border-l", className)} {...rest}>
       <div className="min-h-0 flex-1 divide-y divide-line-row overflow-y-auto px-6">{children}</div>
       {footer ? <footer className="shrink-0 border-t border-line bg-surface px-6 pt-4 pb-6">{footer}</footer> : null}
     </aside>
