@@ -4,6 +4,8 @@
  * the quantity in that item's own unit (kg ↔ litres by its density when the bill uses the
  * other one), the value before GST and the GST %. Anything it can't place is left for the
  * person to pick, with a note saying why — the draft is always checked before saving.
+ * An item the person picked for a printed description before (saved with the purchase, per
+ * supplier) is used first. A supplier not in the list comes with their details, ready to add.
  */
 
 export interface ReadBillLine {
@@ -19,6 +21,18 @@ export interface ReadBillLine {
 export interface ReadBill {
   supplierName: string | null;
   supplierGstin: string | null;
+  supplierAddress?: string | null;
+  supplierCity?: string | null;
+  supplierPincode?: string | null;
+  supplierPhone?: string | null;
+  supplierEmail?: string | null;
+  supplierBankName?: string | null;
+  supplierBankAccount?: string | null;
+  supplierBankIfsc?: string | null;
+  supplierBankBranch?: string | null;
+  vehicleNumber?: string | null;
+  ewayBillNumber?: string | null;
+  transporter?: string | null;
   billNumber: string | null;
   billDate: string | null;
   lines: ReadBillLine[];
@@ -54,9 +68,34 @@ export interface DraftLine {
   note: string | null;
 }
 
+/** An item picked before for a supplier's printed description (billItemMatches). */
+export interface BillMatch {
+  supplierEntityId: string;
+  /** billTextKey of the printed description. */
+  key: string;
+  itemId: string;
+}
+
+/** A supplier read off the bill, to fill the Add supplier form. */
+export interface BillSupplierDetails {
+  name: string;
+  gstin: string | null;
+  line1: string;
+  city: string;
+  pincode: string;
+  phone: string;
+  email: string;
+  /** Bank details, kept in the supplier's notes. */
+  notes: string;
+}
+
 export interface PurchaseDraft {
   supplierId: string | null;
   supplierNote: string | null;
+  /** Filled when the supplier isn't in the list yet. */
+  newSupplier: BillSupplierDetails | null;
+  /** "Vehicle HR00AB0000 · E-way bill 340000000000" for the purchase note ("" if none). */
+  note: string;
   billNo: string;
   billDate: string | null;
   lines: DraftLine[];
@@ -66,6 +105,8 @@ export interface PurchaseDraft {
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+/** "GEL GREASE (RED)" → "gelgreasered": how a printed description is remembered (same as createPurchase). */
+export const billTextKey = (t: string) => norm(t).slice(0, 120);
 
 /** "LTR", "Litres", "L" → L; "KGS" → kg; "NOS", "PCS" → piece; anything else → null. */
 export function billUnit(u: string | null): "L" | "kg" | "piece" | null {
@@ -106,11 +147,36 @@ export function matchBillSupplier<T extends BillParty>(read: { supplierName: str
 const money = (n: number | null) => (n === null ? "" : String(Math.round(n * 100) / 100));
 const qtyText = (n: number) => String(Math.round(n * 1000) / 1000);
 
-export function billToPurchaseDraft<P extends BillParty, I extends BillItem>(read: ReadBill, parties: readonly P[], items: readonly I[]): PurchaseDraft {
+function supplierDetails(read: ReadBill): BillSupplierDetails | null {
+  if (!read.supplierName) return null;
+  const bank = [
+    read.supplierBankName ? `Bank: ${read.supplierBankName}` : null,
+    read.supplierBankBranch ? `Branch: ${read.supplierBankBranch}` : null,
+    read.supplierBankAccount ? `A/c: ${read.supplierBankAccount}` : null,
+    read.supplierBankIfsc ? `IFSC: ${read.supplierBankIfsc}` : null,
+  ].filter(Boolean);
+  return {
+    name: read.supplierName,
+    gstin: read.supplierGstin ?? null,
+    line1: read.supplierAddress ?? "",
+    city: read.supplierCity ?? "",
+    pincode: read.supplierPincode && /^\d{6}$/.test(read.supplierPincode) ? read.supplierPincode : "",
+    phone: read.supplierPhone ?? "",
+    email: read.supplierEmail ?? "",
+    notes: bank.join(" · "),
+  };
+}
+
+export function billToPurchaseDraft<P extends BillParty, I extends BillItem>(read: ReadBill, parties: readonly P[], items: readonly I[], learned: readonly BillMatch[] = []): PurchaseDraft {
   const supplier = matchBillSupplier(read, parties);
   const lines: DraftLine[] = read.lines.map((l) => {
-    const item = matchBillItem(l.description, items);
+    const key = billTextKey(l.description);
+    // What the person picked last time: this supplier's first, then any supplier's.
+    const remembered = key.length >= 3 ? (learned.find((m) => m.key === key && m.supplierEntityId === supplier?.id) ?? learned.find((m) => m.key === key)) : undefined;
+    const rememberedItem = remembered ? (items.find((i) => i.id === remembered.itemId) ?? null) : null;
+    const item = rememberedItem ?? matchBillItem(l.description, items);
     const notes: string[] = [];
+    if (rememberedItem) notes.push("Same item as picked last time.");
     let qty = l.quantity;
     const unit = billUnit(l.unit);
     if (!item) notes.push("Pick the item — no match in the stock list.");
@@ -138,7 +204,9 @@ export function billToPurchaseDraft<P extends BillParty, I extends BillItem>(rea
   });
   return {
     supplierId: supplier?.id ?? null,
-    supplierNote: supplier ? null : read.supplierName ? `Supplier on the bill: ${read.supplierName}${read.supplierGstin ? ` (GSTIN ${read.supplierGstin})` : ""} — pick or add them.` : "Pick the supplier.",
+    supplierNote: supplier ? null : read.supplierName ? `${read.supplierName}${read.supplierGstin ? ` (GSTIN ${read.supplierGstin})` : ""} isn't in your list yet.` : "Pick the supplier — the bill's seller couldn't be read.",
+    newSupplier: supplier ? null : supplierDetails(read),
+    note: [read.vehicleNumber ? `Vehicle ${read.vehicleNumber}` : null, read.ewayBillNumber ? `E-way bill ${read.ewayBillNumber}` : null, read.transporter ? `Transport ${read.transporter}` : null].filter(Boolean).join(" · "),
     billNo: read.billNumber ?? "",
     billDate: read.billDate,
     lines,

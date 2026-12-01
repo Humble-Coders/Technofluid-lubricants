@@ -548,3 +548,22 @@ describe("Reading a supplier's bill with AI (paid from the client's wallet)", ()
     await denied(getDoc(doc(accounts.db, `aiWalletLedger/${any}`)));
   });
 });
+
+describe("Items matched by hand on a bill photo are remembered (per supplier)", () => {
+  test("saved with the purchase; Admin and Accounts read them; nobody writes them from the app", async () => {
+    const line = { itemId: itemId("oil"), qtyMilli: 500_000, taxablePaise: 4_500_000, gstRateBp: 1800, billText: "BASE OIL SN-150 (Drum)" };
+    await buy(accounts, oilBill(haryana, { billNo: "TP-AI-1", lines: [line] }));
+    const id = `${haryana}_baseoilsn150drum`;
+    const m = await get("billItemMatches", id);
+    assert.equal(m.itemId, itemId("oil"));
+    assert.equal(m.text, "BASE OIL SN-150 (Drum)");
+    assert.equal(m.supplierEntityId, haryana);
+    // Lines typed by hand (no billText) remember nothing.
+    await buy(accounts, oilBill(haryana, { billNo: "TP-AI-2" }));
+    assert.equal((await adminDb.collection("billItemMatches").get()).size, 1);
+    // Rules.
+    assert.equal((await getDoc(doc(accounts.db, `billItemMatches/${id}`))).exists(), true);
+    await denied(getDoc(doc(stock.db, `billItemMatches/${id}`)));
+    await denied(setDoc(doc(admin.db, `billItemMatches/${id}`), { itemId: "x" }));
+  });
+});

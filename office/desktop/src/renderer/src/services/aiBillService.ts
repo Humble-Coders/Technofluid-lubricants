@@ -1,6 +1,6 @@
-import { doc, onSnapshot, type Unsubscribe } from "firebase/firestore";
+import { collection, doc, onSnapshot, type Unsubscribe } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
-import type { ReadBill } from "@technofluid/core";
+import type { BillMatch, ReadBill } from "@technofluid/core";
 import { db, functions } from "@/lib/firebase";
 import { friendlyError } from "./callErrors";
 import { newRequestId } from "./stockService";
@@ -50,6 +50,21 @@ export function watchAiWallet(onChange: (w: AiWallet) => void, onError: (e: Erro
       });
     },
     onError,
+  );
+}
+
+/** Items picked before for suppliers' printed descriptions (saved with each purchase). */
+export function watchBillMatches(onChange: (m: BillMatch[]) => void): Unsubscribe {
+  return onSnapshot(
+    collection(db, "billItemMatches"),
+    (snap) =>
+      onChange(
+        snap.docs.map((d) => {
+          const x = d.data();
+          return { supplierEntityId: String(x.supplierEntityId ?? ""), key: String(x.key ?? ""), itemId: String(x.itemId ?? "") };
+        }),
+      ),
+    () => onChange([]),
   );
 }
 

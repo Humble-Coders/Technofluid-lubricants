@@ -30,6 +30,20 @@ export interface BillLine {
 export interface BillReading {
   supplierName: string | null;
   supplierGstin: string | null;
+  /** The seller's details as printed — to add them as a supplier in one go. */
+  supplierAddress: string | null;
+  supplierCity: string | null;
+  supplierPincode: string | null;
+  supplierPhone: string | null;
+  supplierEmail: string | null;
+  supplierBankName: string | null;
+  supplierBankAccount: string | null;
+  supplierBankIfsc: string | null;
+  supplierBankBranch: string | null;
+  /** Transport details printed on the bill (go into the purchase's note). */
+  vehicleNumber: string | null;
+  ewayBillNumber: string | null;
+  transporter: string | null;
   billNumber: string | null;
   /** YYYY-MM-DD */
   billDate: string | null;
@@ -64,10 +78,22 @@ const nullable = (type: string) => ({type: [type, "null"]});
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["supplierName", "supplierGstin", "billNumber", "billDate", "lines", "freight", "roundOff", "totalAmount"],
+  required: ["supplierName", "supplierGstin", "supplierAddress", "supplierCity", "supplierPincode", "supplierPhone", "supplierEmail", "supplierBankName", "supplierBankAccount", "supplierBankIfsc", "supplierBankBranch", "vehicleNumber", "ewayBillNumber", "transporter", "billNumber", "billDate", "lines", "freight", "roundOff", "totalAmount"],
   properties: {
     supplierName: nullable("string"),
     supplierGstin: nullable("string"),
+    supplierAddress: nullable("string"),
+    supplierCity: nullable("string"),
+    supplierPincode: nullable("string"),
+    supplierPhone: nullable("string"),
+    supplierEmail: nullable("string"),
+    supplierBankName: nullable("string"),
+    supplierBankAccount: nullable("string"),
+    supplierBankIfsc: nullable("string"),
+    supplierBankBranch: nullable("string"),
+    vehicleNumber: nullable("string"),
+    ewayBillNumber: nullable("string"),
+    transporter: nullable("string"),
     billNumber: nullable("string"),
     billDate: {type: ["string", "null"], description: "YYYY-MM-DD"},
     lines: {
@@ -97,6 +123,8 @@ const INSTRUCTIONS = `This is a supplier's tax invoice / bill to Technofluid Lub
 
 Rules:
 - supplierName and supplierGstin: the SELLER (who issued the bill), not Technofluid / Lube Chem Industries (the buyer).
+- The seller's details, all from the SELLER's part of the bill (never the buyer's / "billed to"): supplierAddress = street, plot, area (without city and PIN); supplierCity; supplierPincode (6 digits); supplierPhone (one number, digits as printed); supplierEmail; and their bank details if printed: supplierBankName, supplierBankAccount (account number), supplierBankIfsc, supplierBankBranch.
+- Transport, if printed: vehicleNumber (e.g. HR00AB0000), ewayBillNumber, transporter (name of the transport company).
 - billNumber exactly as printed; billDate as YYYY-MM-DD.
 - One entry in "lines" per goods line. quantity and unit as printed (e.g. 2000 and "LTR", 180 and "KG", 50 and "NOS"). rate = price per unit BEFORE GST, in rupees. taxableAmount = that line's value BEFORE GST, in rupees. gstRatePercent = the GST % for the line (CGST+SGST added together, or IGST), e.g. 18.
 - freight: freight / transport / cartage charged on the bill (before GST), in rupees; roundOff: the round-off line (negative if it reduces the total); totalAmount: the bill's grand total in rupees.
@@ -125,6 +153,18 @@ function clean(raw: unknown): BillReading {
   return {
     supplierName: str(o.supplierName),
     supplierGstin: str(o.supplierGstin, 20)?.replace(/\s+/g, "").toUpperCase() ?? null,
+    supplierAddress: str(o.supplierAddress, 200),
+    supplierCity: str(o.supplierCity, 60),
+    supplierPincode: str(o.supplierPincode, 10)?.replace(/\D/g, "") || null,
+    supplierPhone: str(o.supplierPhone, 30),
+    supplierEmail: str(o.supplierEmail, 120),
+    supplierBankName: str(o.supplierBankName, 80),
+    supplierBankAccount: str(o.supplierBankAccount, 30)?.replace(/\s+/g, "") ?? null,
+    supplierBankIfsc: str(o.supplierBankIfsc, 15)?.replace(/\s+/g, "").toUpperCase() ?? null,
+    supplierBankBranch: str(o.supplierBankBranch, 80),
+    vehicleNumber: str(o.vehicleNumber, 20)?.replace(/\s+/g, "").toUpperCase() ?? null,
+    ewayBillNumber: str(o.ewayBillNumber, 20)?.replace(/\s+/g, "") ?? null,
+    transporter: str(o.transporter, 80),
     billNumber: str(o.billNumber, 60),
     billDate: day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null,
     lines: (Array.isArray(o.lines) ? o.lines : []).slice(0, 60).map((x) => {
@@ -198,6 +238,18 @@ export function practiceReading(): {reading: BillReading; calls: ModelCall[]; re
     reading: {
       supplierName: "Haryana Base Oils Pvt Ltd",
       supplierGstin: "06AACCF5678G1ZH",
+      supplierAddress: "Plot 12, Industrial Area Phase 2",
+      supplierCity: "Panipat",
+      supplierPincode: "132103",
+      supplierPhone: "9812345678",
+      supplierEmail: null,
+      supplierBankName: "Sample Bank",
+      supplierBankAccount: "000111222333",
+      supplierBankIfsc: "SMPL0000123",
+      supplierBankBranch: "Panipat",
+      vehicleNumber: "HR06AB1234",
+      ewayBillNumber: "341000000001",
+      transporter: null,
       billNumber: "HBO/2026/1187",
       billDate: new Intl.DateTimeFormat("en-CA", {timeZone: "Asia/Kolkata"}).format(new Date()),
       lines: [

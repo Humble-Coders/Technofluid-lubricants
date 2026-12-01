@@ -58,4 +58,39 @@ describe("reading a supplier's bill into the purchase form", () => {
     expect(d.supplierId).toBeNull();
     expect(d.supplierNote).toMatch(/New Supplier Co/);
   });
+
+  it("brings the new supplier's details and the transport details off the bill", () => {
+    const d = billToPurchaseDraft(
+      {
+        supplierName: "Sample Oils Pvt Ltd", supplierGstin: "06AAACS1234A1Z5", supplierAddress: "Plot 9, Sample Industrial Area", supplierCity: "Samplepur", supplierPincode: "131000",
+        supplierPhone: "+919800000000", supplierEmail: null, supplierBankName: "Sample Bank", supplierBankAccount: "123", supplierBankIfsc: "SMPL0000001", supplierBankBranch: "Main Branch",
+        vehicleNumber: "HR00AB0000", ewayBillNumber: "340000000000", transporter: null,
+        billNumber: "SOP/0001", billDate: "2026-11-27", lines: [], freight: null, roundOff: null, totalAmount: null,
+      },
+      parties,
+      items,
+    );
+    expect(d.newSupplier).toMatchObject({ name: "Sample Oils Pvt Ltd", gstin: "06AAACS1234A1Z5", line1: "Plot 9, Sample Industrial Area", city: "Samplepur", pincode: "131000", phone: "+919800000000" });
+    expect(d.newSupplier!.notes).toBe("Bank: Sample Bank · Branch: Main Branch · A/c: 123 · IFSC: SMPL0000001");
+    expect(d.note).toBe("Vehicle HR00AB0000 · E-way bill 340000000000");
+    // A known supplier needs no details.
+    expect(billToPurchaseDraft({ supplierName: "x", supplierGstin: "06AACCF5678G1ZH", billNumber: null, billDate: null, lines: [], freight: null, roundOff: null, totalAmount: null }, parties, items).newSupplier).toBeNull();
+  });
+
+  it("uses the item picked last time for the same printed description (this supplier first)", () => {
+    const read: ReadBill = {
+      supplierName: "Haryana Base Oils", supplierGstin: "06AACCF5678G1ZH", billNumber: null, billDate: null, freight: null, roundOff: null, totalAmount: null,
+      lines: [{ description: "GEL GREASE (RED)", hsn: null, quantity: 10, unit: "KGS", rate: null, taxableAmount: 100, gstRatePercent: 18 }],
+    };
+    expect(billToPurchaseDraft(read, parties, items).lines[0]!.itemId).toBeNull();
+    const learned = [
+      { supplierEntityId: "e2", key: "gelgreasered", itemId: "cons-can" },
+      { supplierEntityId: "e1", key: "gelgreasered", itemId: "rm-ep" },
+    ];
+    const d = billToPurchaseDraft(read, parties, items, learned);
+    expect(d.lines[0]).toMatchObject({ itemId: "rm-ep", qty: "10" });
+    expect(d.lines[0]!.note).toMatch(/picked last time/);
+    // Another supplier's pick is used when this one has none.
+    expect(billToPurchaseDraft(read, parties, items, [learned[0]!]).lines[0]!.itemId).toBe("cons-can");
+  });
 });

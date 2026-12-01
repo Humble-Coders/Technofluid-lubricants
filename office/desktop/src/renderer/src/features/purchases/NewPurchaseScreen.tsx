@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { ArrowRight, Check, Plus, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import {
   BUYABLE_KINDS,
@@ -32,7 +32,8 @@ import type { RegisterRow } from "@/services/moneyService";
 import { useStockItems } from "@/hooks/useStock";
 import { createPurchase } from "@/services/purchaseService";
 import { newRequestId, type StockItem } from "@/services/stockService";
-import { billToPurchaseDraft, type ReadBill } from "@technofluid/core";
+import { billToPurchaseDraft, type BillMatch, type BillSupplierDetails, type ReadBill } from "@technofluid/core";
+import { watchBillMatches } from "@/services/aiBillService";
 import { AiBillBar } from "./AiBillBar";
 import { otherUnitPrice } from "@/features/stock/OtherUnitText";
 import { UnitQtyInput } from "@/features/stock/UnitQtyInput";
@@ -102,7 +103,13 @@ export function NewPurchaseScreen() {
 
   const [supplierId, setSupplierId] = useState<string | null>(params.get("supplier"));
   const supplier = suppliers.find((s) => s.id === supplierId) ?? null;
-  const [adding, setAdding] = useState<{ name: string } | null>(null);
+  const [adding, setAdding] = useState<{ name: string; details?: BillSupplierDetails } | null>(null);
+  // Read off a bill photo: a supplier not in the list yet (with their details), and their GSTIN
+  // so GST shows correctly before they're added.
+  const [newSupplier, setNewSupplier] = useState<BillSupplierDetails | null>(null);
+  const [billGstin, setBillGstin] = useState<string | null>(null);
+  const [learned, setLearned] = useState<BillMatch[]>([]);
+  useEffect(() => watchBillMatches(setLearned), []);
   const [tab, setTab] = useState<PanelTab>("bill");
   const [billNo, setBillNo] = useState("");
   const [billDate, setBillDate] = useState(today);
@@ -119,7 +126,8 @@ export function NewPurchaseScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const gstState = supplierGstState(supplier?.gstin ?? null);
+  // Until the supplier is chosen, the GSTIN read off the bill gives a preview of the GST.
+  const gstState = supplierGstState(supplier ? supplier.gstin : billGstin);
   const registered = gstState !== null;
   const defaultRate = registered ? "18" : "0";
   const filled = lines.filter((l) => l.item);
@@ -194,7 +202,7 @@ export function NewPurchaseScreen() {
         supplierEntityId: supplier.id,
         billNo: billNo.trim(),
         billDate,
-        lines: lineInputs,
+        lines: lineInputs.map((l, i) => (filled[i]?.printed ? { ...l, billText: filled[i].printed } : l)),
         freightPaise,
         roundOffPaise,
         supplierBillTotalPaise: supplierTotalPaise,
@@ -213,9 +221,13 @@ export function NewPurchaseScreen() {
   // The AI read a bill: fill the form from it (everything stays editable; notes say what to check).
   const [supplierNote, setSupplierNote] = useState<string | null>(null);
   const applyReading = (reading: ReadBill) => {
-    const d = billToPurchaseDraft(reading, suppliers.map((s) => ({ id: s.id, name: s.name, gstin: s.gstin })), items);
-    if (d.supplierId) setSupplierId(d.supplierId);
+    const d = billToPurchaseDraft(reading, suppliers.map((s) => ({ id: s.id, name: s.name, gstin: s.gstin })), items, learned);
+    setSupplierId(d.supplierId);
     setSupplierNote(d.supplierNote);
+    setNewSupplier(d.newSupplier);
+    setBillGstin(reading.supplierGstin);
+    if (d.note) setNote((n) => (n.trim() ? n : d.note));
+    setTab("bill");
     if (d.billNo) setBillNo(d.billNo);
     if (d.billDate) setBillDate(d.billDate);
     const filled = d.lines.map((l, i) => ({ key: nextKey + i, item: items.find((it) => it.id === l.itemId) ?? null, qty: l.qty, taxable: l.taxable, gst: l.gst, printed: l.description, note: l.note }));
@@ -263,6 +275,16 @@ export function NewPurchaseScreen() {
             />
             {tab === "bill" ? (
               <>
+                {supplierNote && !supplier ? (
+                  <Banner tone="warning" title={newSupplier ? "New supplier on this bill" : undefined}>
+                    <p>{supplierNote}</p>
+                    {newSupplier ? (
+                      <Button size="sm" variant="primary" icon={<Plus />} className="mt-2" onClick={() => setAdding({ name: newSupplier.name, details: newSupplier })}>
+                        Add {newSupplier.name.length > 28 ? "supplier" : newSupplier.name}
+                      </Button>
+                    ) : null}
+                  </Banner>
+                ) : null}
                 <Field label="Supplier" htmlFor="np-supplier">
                   <div className="[&_[role=listbox]]:w-84 [&_[role=listbox]]:max-w-84">
                     <SearchPicker
@@ -329,7 +351,7 @@ export function NewPurchaseScreen() {
                   ) : t && t.supplyType === "INTER" ? (
                     <Row label="Input IGST" value={formatINR(t.igstPaise)} />
                   ) : t ? (
-                    <Row label="GST" value="none (unregistered)" />
+                    <Row label="GST" value={supplier ? "none (unregistered)" : "choose the supplier first"} />
                   ) : null}
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-ink-muted">Round off</span>
@@ -374,7 +396,6 @@ export function NewPurchaseScreen() {
         <div className="@container px-8 pt-6 pb-10">
           <PageHeader back={{ to: "/purchases", label: "Purchases" }} title="New purchase" badge={loading ? <Spinner /> : null} subtitle="Our reference (PB/…) is given on save." />
           <AiBillBar onRead={applyReading} />
-          {supplierNote && !supplier ? <Banner tone="warning" className="mb-4">{supplierNote}</Banner> : null}
 
           <table className={clsx(tableClass.table, stackTable)}>
             <thead className={stackHead}>
@@ -502,7 +523,13 @@ export function NewPurchaseScreen() {
         <EntityForm
           entity={null}
           all={allEntities}
-          defaults={{ name: adding.name, kinds: ["supplier"] }}
+          defaults={{
+            name: adding.name,
+            kinds: ["supplier"],
+            ...(adding.details
+              ? { gstin: adding.details.gstin, phone: adding.details.phone, email: adding.details.email, line1: adding.details.line1, city: adding.details.city, pincode: adding.details.pincode, notes: adding.details.notes }
+              : {}),
+          }}
           onClose={(id) => {
             setAdding(null);
             if (id) setSupplierId(id);

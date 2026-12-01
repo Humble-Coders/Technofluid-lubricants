@@ -254,6 +254,12 @@ service cloud.firestore {
 
     // AI bill reading, paid for by the client: the wallet (balance) is shown on New purchase
     // (Admin, Accounts); its history is Admin's. Only the Cloud Functions write them.
+    // Which stock item each supplier's printed description turned out to be (saved by
+    // createPurchase), so a bill photo fills it in next time. Read on New purchase.
+    match /billItemMatches/{matchId} {
+      allow read:  if isAdmin() || isAccounts();
+      allow write: if false;
+    }
     match /aiWallet/{docId} {
       allow read:  if isAdmin() || isAccounts();
       allow write: if false;
