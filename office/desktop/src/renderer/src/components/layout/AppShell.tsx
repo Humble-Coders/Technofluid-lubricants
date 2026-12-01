@@ -403,7 +403,7 @@ function TopBar({ items, onRefresh, company }: { items: NavItem[]; onRefresh: ()
         !isMac && inDesktopApp && "pr-[150px]",
       )}
     >
-      <h1 className="pointer-events-none absolute left-1/2 max-w-[50%] -translate-x-1/2 truncate text-[15px] font-semibold text-white">{current?.label ?? "Technofluid Office"}</h1>
+      <h1 className="pointer-events-none min-w-0 flex-1 truncate pr-3 pl-5 text-[15px] font-semibold text-white xl:absolute xl:left-1/2 xl:max-w-[34%] xl:flex-none xl:-translate-x-1/2 xl:px-0">{current?.label ?? "Technofluid Office"}</h1>
       {company ? (
         // The company you're working in, gently blinking so it's never missed (Sharnya, 30 Nov 2026).
         <span
