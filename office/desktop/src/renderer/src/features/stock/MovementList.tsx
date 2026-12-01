@@ -1,12 +1,13 @@
 import clsx from "clsx";
 import { Pencil, Undo2 } from "lucide-react";
 import { useState } from "react";
-import { formatQuantity, indiaDate, parseQuantityToMilli } from "@technofluid/core";
+import { formatQuantity, fromMilli, indiaDate, parseQuantityToMilli } from "@technofluid/core";
 import { Badge, Banner, Button, Input, Menu, Spinner } from "@/components/ui";
 import type { LoadState } from "@/hooks/useProducts";
 import { reverseStockMovement, type StockMovement } from "@/services/stockService";
-import { EDITABLE_TYPES, isDocumentLine, signedQuantity, TYPE_LABEL, unitWord } from "./stockFormat";
+import { EDITABLE_TYPES, isDocumentLine, signedQuantity, TYPE_LABEL } from "./stockFormat";
 import { OtherUnitText, useDensities } from "./OtherUnitText";
+import { UnitQtyInput } from "./UnitQtyInput";
 
 const when = (m: StockMovement) =>
   m.createdAt
@@ -105,7 +106,8 @@ function MovementRow({ m, canEdit, showItem, density }: { m: StockMovement; canE
 }
 
 export function UndoForm({ m, edit, onDone }: { m: StockMovement; edit: boolean; onDone: () => void }) {
-  const [qty, setQty] = useState(edit ? formatQuantity(Math.abs(m.qtyMilli), m.baseUnit).replace(/[^\d.,]/g, "") : "");
+  const [qty, setQty] = useState(edit ? String(fromMilli(Math.abs(m.qtyMilli))) : "");
+  const densities = useDensities();
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -143,15 +145,15 @@ export function UndoForm({ m, edit, onDone }: { m: StockMovement; edit: boolean;
     >
       {edit ? (
         <div className="flex items-center gap-1.5">
-          <Input
-            aria-label="Correct quantity"
+          <UnitQtyInput
+            ariaLabel="Correct quantity"
             value={qty}
-            onChange={(e) => setQty(e.target.value)}
-            inputMode="decimal"
-            className="num w-24"
+            onChange={setQty}
+            baseUnit={m.baseUnit}
+            densityKgPerL={densities.get(m.itemId) ?? null}
+            className="w-36"
             autoFocus
           />
-          <span className="text-label text-ink-muted">{unitWord(m.baseUnit)}</span>
         </div>
       ) : null}
       <Input

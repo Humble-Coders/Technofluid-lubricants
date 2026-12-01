@@ -10,7 +10,7 @@ import { usePurchase, usePurchasesPaid } from "@/hooks/usePurchases";
 import { recordMoneyEntry } from "@/services/moneyService";
 import { newRequestId } from "@/services/stockService";
 import { cancelPurchase, type PurchaseRow } from "@/services/purchaseService";
-import { OtherUnitText, useDensities } from "@/features/stock/OtherUnitText";
+import { OtherUnitText, otherUnitPrice, useDensities } from "@/features/stock/OtherUnitText";
 import { PurchaseBooksStatus } from "./purchaseBadges";
 
 const perUnit = (u: string) => (u === "piece" ? "piece" : u);
@@ -134,6 +134,7 @@ export function PurchaseDetail() {
                     {formatINR(l.taxablePaise)}
                     <span className="block text-caption text-ink-muted">
                       {formatINR(l.unitCostPaise)} / {perUnit(l.baseUnit)}
+                      {otherUnitPrice(l.unitCostPaise, l.baseUnit, densities.get(l.itemId)) ? ` (${otherUnitPrice(l.unitCostPaise, l.baseUnit, densities.get(l.itemId))})` : ""}
                     </span>
                   </Td>
                   <Td num>

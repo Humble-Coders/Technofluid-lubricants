@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { useMemo } from "react";
-import { formatQuantity, inOtherUnit, type BaseUnit } from "@technofluid/core";
+import { formatINR, formatQuantity, inOtherUnit, otherUnit, parseQuantityToMilli, type BaseUnit } from "@technofluid/core";
 import { useStockItems } from "@/hooks/useStock";
 
 /**
@@ -44,4 +44,26 @@ export function OtherUnitText({
   ) : (
     <span className={clsx("num block text-caption text-ink-subtle", className)}>{text}</span>
   );
+}
+
+/** "₹109.52 / kg" for a price per litre (or the other way round) — null without a density. */
+export function otherUnitPrice(paisePerUnit: number, unit: BaseUnit | string, density: number | null | undefined): string | null {
+  const alt = unit === "L" || unit === "kg" ? otherUnit(unit) : null;
+  if (!alt || !density || density <= 0) return null;
+  // ₹ per kg = ₹ per L ÷ density; ₹ per L = ₹ per kg × density.
+  const paise = Math.round(unit === "L" ? paisePerUnit / density : paisePerUnit * density);
+  return `${formatINR(paise)} / ${alt}`;
+}
+
+/** "= 840 kg" under a quantity box typed in the item's own unit. */
+export function TypedOtherUnit({ text, unit, density }: { text: string; unit: BaseUnit | string; density: number | null | undefined }) {
+  let milli: number | null = null;
+  try {
+    milli = text.trim() ? parseQuantityToMilli(text) : null;
+  } catch {
+    milli = null;
+  }
+  if (milli === null || milli === 0 || (unit !== "L" && unit !== "kg")) return null;
+  const o = inOtherUnit(milli, unit, density ?? null);
+  return o ? <span className="num mt-0.5 block text-caption text-ink-subtle">= {formatQuantity(o.milli, o.unit)}</span> : null;
 }

@@ -1,8 +1,45 @@
 import clsx from "clsx";
-import { ArrowDownToLine, ArrowUpFromLine, Check, Factory, Flag, FlaskConical, Pencil, Plus, X } from "lucide-react";
-import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { formatQuantity, parseQuantityToMilli, parseRecipe, recipeTotalBp, formatBothUnits } from "@technofluid/core";
-import { Badge, Banner, Button, Field, IconButton, Input, Section, Select, Table, Td, Th, Tr } from "@/components/ui";
+import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  Check,
+  Factory,
+  Flag,
+  FlaskConical,
+  Pencil,
+  Plus,
+  X,
+} from "lucide-react";
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  formatQuantity,
+  parseQuantityToMilli,
+  parseRecipe,
+  recipeTotalBp,
+  formatBothUnits,
+} from "@technofluid/core";
+import {
+  Badge,
+  Banner,
+  Button,
+  Field,
+  IconButton,
+  Input,
+  Section,
+  Select,
+  Table,
+  Td,
+  Th,
+  Tr,
+} from "@/components/ui";
 import { useStaff } from "@/features/auth/session";
 import { RecipeChangeDialog } from "@/features/recipes/RecipeChangeDialog";
 import { canChangeRecipe } from "@/lib/access";
@@ -32,22 +69,67 @@ import {
   type UseLine,
 } from "./reviewModel";
 import { KIND_LABEL, signedQuantity, unitWord } from "./stockFormat";
-import { OtherUnitText } from "./OtherUnitText";
+import { OtherUnitText, TypedOtherUnit } from "./OtherUnitText";
 
-const KIND_TEXT: Record<string, string> = { IN: "Stock in", OUT: "Stock out", COUNT: "Counted", OPENING: "Opening stock" };
-const KIND_ICON: Record<string, typeof Factory> = { IN: ArrowDownToLine, OUT: ArrowUpFromLine, COUNT: Flag, OPENING: Flag };
+const KIND_TEXT: Record<string, string> = {
+  IN: "Stock in",
+  OUT: "Stock out",
+  COUNT: "Counted",
+  OPENING: "Opening stock",
+};
+const KIND_ICON: Record<string, typeof Factory> = {
+  IN: ArrowDownToLine,
+  OUT: ArrowUpFromLine,
+  COUNT: Flag,
+  OPENING: Flag,
+};
 
 /** Short status tag + the longer explanation shown on hover. */
-const STATUS: Record<UseLine["status"], { tag: string; help: string; warn: boolean }> = {
-  ok: { tag: "From recipe", help: "Worked out from the recipe (by volume). Change it if more or less was used.", warn: false },
-  no_percent: { tag: "No %: enter amount", help: "The recipe gives no percent. Type how much was used, or leave it empty if it wasn't.", warn: true },
-  not_in_stock: { tag: "Not in stock", help: "No stock item has this recipe code. Pick the matching item, or leave the amount empty to skip it.", warn: true },
-  needs_density: { tag: "Enter amount", help: "Litres ↔ kg needs a density that isn't known. Type how much was used.", warn: true },
-  unit_mismatch: { tag: "Enter amount", help: "This can't be worked out from a percent. Type how much was used.", warn: true },
+const STATUS: Record<
+  UseLine["status"],
+  { tag: string; help: string; warn: boolean }
+> = {
+  ok: {
+    tag: "From recipe",
+    help: "Worked out from the recipe (by volume). Change it if more or less was used.",
+    warn: false,
+  },
+  no_percent: {
+    tag: "No %: enter amount",
+    help: "The recipe gives no percent. Type how much was used, or leave it empty if it wasn't.",
+    warn: true,
+  },
+  not_in_stock: {
+    tag: "Not in stock",
+    help: "No stock item has this recipe code. Pick the matching item, or leave the amount empty to skip it.",
+    warn: true,
+  },
+  needs_density: {
+    tag: "Enter amount",
+    help: "Litres ↔ kg needs a density that isn't known. Type how much was used.",
+    warn: true,
+  },
+  unit_mismatch: {
+    tag: "Enter amount",
+    help: "This can't be worked out from a percent. Type how much was used.",
+    warn: true,
+  },
   added: { tag: "Added", help: "Added by you.", warn: false },
-  cycle: { tag: "Loop in recipes", help: "This recipe leads back to itself (A → B → A). Type how much was used, or leave it empty.", warn: true },
-  too_deep: { tag: "Enter amount", help: "Too many levels of premixes/blends to follow. Type how much was used.", warn: true },
-  no_unit: { tag: "Unit not set", help: "This material has no unit yet. An Admin sets it on Live stock (Edit). Until then it can't be deducted.", warn: true },
+  cycle: {
+    tag: "Loop in recipes",
+    help: "This recipe leads back to itself (A → B → A). Type how much was used, or leave it empty.",
+    warn: true,
+  },
+  too_deep: {
+    tag: "Enter amount",
+    help: "Too many levels of premixes/blends to follow. Type how much was used.",
+    warn: true,
+  },
+  no_unit: {
+    tag: "Unit not set",
+    help: "This material has no unit yet. An Admin sets it on Live stock (Edit). Until then it can't be deducted.",
+    warn: true,
+  },
 };
 
 /** Sent with "Send for review" / "Save recipe and confirm" when a recipe was changed. */
@@ -56,24 +138,42 @@ export interface RecipeConfirm {
   reason: string;
 }
 
-const pctText = (bp: number | null | undefined) => (bp == null ? "no %" : `${bp / 100}%`);
+const pctText = (bp: number | null | undefined) =>
+  bp == null ? "no %" : `${bp / 100}%`;
 
 type Tone = "ok" | "warn" | "danger" | "info";
-const TONE: Record<Tone, "success" | "warning" | "danger" | "info"> = { ok: "success", warn: "warning", danger: "danger", info: "info" };
+const TONE: Record<Tone, "success" | "warning" | "danger" | "info"> = {
+  ok: "success",
+  warn: "warning",
+  danger: "danger",
+  info: "info",
+};
 
 /** The Status chip of a material line. */
-function statusOf(u: UseLine, after: number | null): { tag: string; tone: Tone } {
+function statusOf(
+  u: UseLine,
+  after: number | null,
+): { tag: string; tone: Tone } {
   const s = STATUS[u.status];
   const ing = effectiveIngredient(u);
   if (u.parts) return { tag: "Mixed on the spot", tone: "info" };
   if (!ing?.code) return { tag: "New", tone: "warn" };
-  if (!u.item) return { tag: u.status === "not_in_stock" ? s.tag : "Pick item", tone: "warn" };
-  if (s.warn && u.status !== "not_in_stock" && !u.qty.trim()) return { tag: s.tag, tone: "warn" };
+  if (!u.item)
+    return {
+      tag: u.status === "not_in_stock" ? s.tag : "Pick item",
+      tone: "warn",
+    };
+  if (s.warn && u.status !== "not_in_stock" && !u.qty.trim())
+    return { tag: s.tag, tone: "warn" };
   if (after !== null && after < 0) return { tag: "Short", tone: "danger" };
   return { tag: "Available", tone: "ok" };
 }
 
-const MADE_LABEL: Record<string, string> = { product_pool: "Output product", premix: "Premix", blend: "Blend" };
+const MADE_LABEL: Record<string, string> = {
+  product_pool: "Output product",
+  premix: "Premix",
+  blend: "Blend",
+};
 
 /**
  * The review dialog: every change the save will make — products made, the raw materials
@@ -113,34 +213,60 @@ export function JournalReview({
   const confirm = () => {
     setReasonError(null);
     if (!changed) return onConfirm(null);
-    if (!isAdmin && !reason.trim()) return setReasonError("Say why the recipe should change.");
+    if (!isAdmin && !reason.trim())
+      return setReasonError("Say why the recipe should change.");
     onConfirm({ recipeChanges: changes, reason });
   };
-  const materials = useMemo(() => items.filter((i) => i.kind !== "product_pool"), [items]);
-  const problemFor = (key: string) => problems.find((p) => p.key === key)?.message;
-  const summary = useMemo(() => netChanges(readReview(groups).lines, items), [groups, items]);
-  const afterOf = useMemo(() => new Map(summary.map((c) => [c.item.id, c.afterMilli])), [summary]);
-  const updateGroup = (key: string, next: ReviewGroup) => onChange(groups.map((g) => (g.key === key ? next : g)));
+  const materials = useMemo(
+    () => items.filter((i) => i.kind !== "product_pool"),
+    [items],
+  );
+  const problemFor = (key: string) =>
+    problems.find((p) => p.key === key)?.message;
+  const summary = useMemo(
+    () => netChanges(readReview(groups).lines, items),
+    [groups, items],
+  );
+  const afterOf = useMemo(
+    () => new Map(summary.map((c) => [c.item.id, c.afterMilli])),
+    [summary],
+  );
+  const updateGroup = (key: string, next: ReviewGroup) =>
+    onChange(groups.map((g) => (g.key === key ? next : g)));
   const [recipeOpen, setRecipeOpen] = useState(false);
   const reasonId = useId();
 
   // Materials already shown (with what's left) in a recipe table aren't repeated below.
-  const inTables = new Set(groups.flatMap((g) => (g.type === "production" ? leafLines(g.uses).map((l) => l.use.item?.id) : [])));
+  const inTables = new Set(
+    groups.flatMap((g) =>
+      g.type === "production"
+        ? leafLines(g.uses).map((l) => l.use.item?.id)
+        : [],
+    ),
+  );
   const totals = summary.filter((c) => !inTables.has(c.item.id));
 
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && !busy && !recipeOpen && onBack();
+    const esc = (e: KeyboardEvent) =>
+      e.key === "Escape" && !busy && !recipeOpen && onBack();
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [busy, recipeOpen, onBack]);
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-ink/35 p-6" role="dialog" aria-modal="true" aria-label="Review and confirm">
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center bg-ink/35 p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Review and confirm"
+    >
       <div className="flex max-h-full w-full max-w-[1024px] flex-col overflow-hidden rounded-dialog bg-surface shadow-modal">
         <header className="flex shrink-0 items-start gap-3 bg-linear-to-r from-band-from to-band-to py-3.5 pr-3 pl-6 text-white">
           <div className="min-w-0 flex-1">
             <h2 className="text-title font-semibold">Review and confirm</h2>
-            <p className="mt-0.5 text-label text-white/85">Check the stock used and what's left after this entry.</p>
+            <p className="mt-0.5 text-label text-white/85">
+              Check the stock used and what's left after this entry.
+            </p>
           </div>
           <button
             type="button"
@@ -181,6 +307,7 @@ export function JournalReview({
                     id={`review-qty-${g.key}`}
                     line={g.line}
                     unit={g.line.item?.baseUnit ?? "L"}
+                    density={g.line.item?.densityKgPerL}
                     onChange={(line) => updateGroup(g.key, { ...g, line })}
                     big
                   />
@@ -219,9 +346,17 @@ export function JournalReview({
           {changed ? (
             <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
               <Banner tone="info" className="min-w-60 flex-1">
-                {isAdmin ? "The new recipe is saved with this entry." : "Recipe changed. The Admin approves it before anything is saved."}
+                {isAdmin
+                  ? "The new recipe is saved with this entry."
+                  : "Recipe changed. The Admin approves it before anything is saved."}
               </Banner>
-              <Field label="Why change the recipe?" htmlFor={reasonId} optional={isAdmin} error={reasonError ?? undefined} className="w-96">
+              <Field
+                label="Why change the recipe?"
+                htmlFor={reasonId}
+                optional={isAdmin}
+                error={reasonError ?? undefined}
+                className="w-96"
+              >
                 <Input
                   id={reasonId}
                   aria-label="Why change the recipe"
@@ -232,7 +367,9 @@ export function JournalReview({
                   }}
                   maxLength={300}
                   invalid={Boolean(reasonError)}
-                  placeholder={isAdmin ? "Reason (optional)" : "Why change the recipe?"}
+                  placeholder={
+                    isAdmin ? "Reason (optional)" : "Why change the recipe?"
+                  }
                 />
               </Field>
             </div>
@@ -249,7 +386,11 @@ export function JournalReview({
               {backLabel}
             </Button>
             <Button variant="primary" onClick={confirm} loading={busy}>
-              {!changed ? "Confirm and save" : isAdmin ? "Save recipe and confirm" : "Send for review"}
+              {!changed
+                ? "Confirm and save"
+                : isAdmin
+                  ? "Save recipe and confirm"
+                  : "Send for review"}
             </Button>
           </div>
         </footer>
@@ -291,12 +432,16 @@ function ItemHeader({
           </h3>
           <p className="mt-0.5 text-label text-ink-muted">{sub}</p>
         </div>
-        {extra ? <div className="flex h-8 items-center gap-2">{extra}</div> : null}
+        {extra ? (
+          <div className="flex h-8 items-center gap-2">{extra}</div>
+        ) : null}
         <Field label={label} htmlFor={htmlFor} className="w-44">
           {children}
         </Field>
       </div>
-      {problem ? <p className="mt-2 text-caption text-danger">{problem}</p> : null}
+      {problem ? (
+        <p className="mt-2 text-caption text-danger">{problem}</p>
+      ) : null}
       {note ? <p className="mt-2 text-caption text-ink-muted">{note}</p> : null}
     </div>
   );
@@ -310,19 +455,40 @@ function StockAfterRow({ change: c }: { change: NetChange }) {
     <Tr>
       <Td>
         <p className="font-medium">{c.item.name}</p>
-        <p className="text-caption text-ink-muted">{c.item.kind === "product_pool" ? "Output product" : KIND_LABEL[c.item.kind]}</p>
+        <p className="text-caption text-ink-muted">
+          {c.item.kind === "product_pool"
+            ? "Output product"
+            : KIND_LABEL[c.item.kind]}
+        </p>
       </Td>
       <Td num muted>
         {formatQuantity(before, unit)}
-        <OtherUnitText milli={before} unit={unit} density={c.item.densityKgPerL} />
+        <OtherUnitText
+          milli={before}
+          unit={unit}
+          density={c.item.densityKgPerL}
+        />
       </Td>
       <Td num>
         {c.changeMilli === 0 ? "-" : signedQuantity(c.changeMilli, unit)}
-        <OtherUnitText milli={c.changeMilli} unit={unit} density={c.item.densityKgPerL} signed />
+        <OtherUnitText
+          milli={c.changeMilli}
+          unit={unit}
+          density={c.item.densityKgPerL}
+          signed
+        />
       </Td>
       <Td num>
-        <span className={clsx("font-semibold", c.afterMilli < 0 && "text-danger")}>{formatQuantity(c.afterMilli, unit)}</span>
-        <OtherUnitText milli={c.afterMilli} unit={unit} density={c.item.densityKgPerL} />
+        <span
+          className={clsx("font-semibold", c.afterMilli < 0 && "text-danger")}
+        >
+          {formatQuantity(c.afterMilli, unit)}
+        </span>
+        <OtherUnitText
+          milli={c.afterMilli}
+          unit={unit}
+          density={c.item.densityKgPerL}
+        />
       </Td>
     </Tr>
   );
@@ -357,13 +523,23 @@ function ProductionCard({
   const [editError, setEditError] = useState<string | null>(null);
   const tableRef = useRef<HTMLTableSectionElement>(null);
   const mix = isMix(pool.kind);
-  const owner = mix ? null : products.find((p) => p.productKey === pool.productKey && p.recipe.length > 0);
+  const owner = mix
+    ? null
+    : products.find(
+        (p) => p.productKey === pool.productKey && p.recipe.length > 0,
+      );
   const currentRecipe = mix ? pool.recipe : (owner?.recipe ?? []);
-  const currentAlternates = mix ? pool.recipeAlternates : (owner?.recipeAlternates ?? []);
+  const currentAlternates = mix
+    ? pool.recipeAlternates
+    : (owner?.recipeAlternates ?? []);
   const canChange = canChangeRecipe(role) && (mix || Boolean(pool.productKey));
   const changed = recipeChanged(g);
   const total = recipeTotalBp(recipeOf(g));
-  const codes = useMemo(() => [...new Set(materials.flatMap((m) => (m.code ? [m.code] : [])))].sort(), [materials]);
+  const codes = useMemo(
+    () =>
+      [...new Set(materials.flatMap((m) => (m.code ? [m.code] : [])))].sort(),
+    [materials],
+  );
   const madeMilliOf = (qty: string): number | null => {
     try {
       return qty.trim() ? parseQuantityToMilli(qty) : null;
@@ -380,35 +556,63 @@ function ProductionCard({
   // Changing the amount made re-works the lines whose amount the person hasn't typed.
   const setMade = (made: ReviewLine) => {
     const milli = madeMilliOf(made.qty);
-    onChange({ ...g, made, uses: milli === null ? g.uses : reworkUses(pool, milli, g.uses, items) });
+    onChange({
+      ...g,
+      made,
+      uses: milli === null ? g.uses : reworkUses(pool, milli, g.uses, items),
+    });
   };
   const setUse = (key: string, patch: Partial<UseLine>) =>
-    onChange({ ...g, uses: updateUse(g.uses, key, (u) => ({ ...u, ...patch, touched: true })) });
-  const replaceUse = (key: string, next: UseLine) => onChange({ ...g, uses: g.uses.map((u) => (u.key === key ? next : u)) });
+    onChange({
+      ...g,
+      uses: updateUse(g.uses, key, (u) => ({ ...u, ...patch, touched: true })),
+    });
+  const replaceUse = (key: string, next: UseLine) =>
+    onChange({ ...g, uses: g.uses.map((u) => (u.key === key ? next : u)) });
 
   const startEdit = (u: UseLine) => {
     setEditing(u.key);
     setEditError(null);
-    setDraft({ code: u.ingredient?.code ?? "", percent: u.ingredient?.percentBp != null ? String(u.ingredient.percentBp / 100) : "" });
+    setDraft({
+      code: u.ingredient?.code ?? "",
+      percent:
+        u.ingredient?.percentBp != null
+          ? String(u.ingredient.percentBp / 100)
+          : "",
+    });
   };
   const cancelEdit = (u: UseLine) => {
     setEditing(null);
     setEditError(null);
     // A new line left empty goes away.
-    if (!u.ingredient?.code) onChange({ ...g, uses: g.uses.filter((x) => x.key !== u.key) });
+    if (!u.ingredient?.code)
+      onChange({ ...g, uses: g.uses.filter((x) => x.key !== u.key) });
   };
   const saveEdit = (u: UseLine) => {
     const code = draft.code.trim().toLowerCase().replace(/\s+/g, " ");
     if (!code) return setEditError("Enter the material code, e.g. w150.");
-    if (g.uses.some((x) => x.key !== u.key && x.ingredient?.code === code)) return setEditError(`"${code}" is already in the recipe.`);
+    if (g.uses.some((x) => x.key !== u.key && x.ingredient?.code === code))
+      return setEditError(`"${code}" is already in the recipe.`);
     let percentBp: number | null = null;
     if (draft.percent.trim()) {
       const p = Number(draft.percent);
-      if (!Number.isFinite(p) || p <= 0 || p > 100) return setEditError("The % must be above 0 and at most 100.");
-      if (Math.round(p * 100) !== p * 100) return setEditError("At most 2 decimals in the %.");
+      if (!Number.isFinite(p) || p <= 0 || p > 100)
+        return setEditError("The % must be above 0 and at most 100.");
+      if (Math.round(p * 100) !== p * 100)
+        return setEditError("At most 2 decimals in the %.");
       percentBp = Math.round(p * 100);
     }
-    replaceUse(u.key, changeUse(pool, madeMilli, u, { ingredient: { code, percentBp } }, items, g.alternates));
+    replaceUse(
+      u.key,
+      changeUse(
+        pool,
+        madeMilli,
+        u,
+        { ingredient: { code, percentBp } },
+        items,
+        g.alternates,
+      ),
+    );
     setEditing(null);
     setEditError(null);
   };
@@ -417,9 +621,16 @@ function ProductionCard({
     onChange({ ...g, uses: [...g.uses, u] });
     startEdit(u);
   };
-  const focusAmount = (key: string) => tableRef.current?.querySelector<HTMLInputElement>(`[data-use="${key}"] input`)?.focus();
+  const focusAmount = (key: string) =>
+    tableRef.current
+      ?.querySelector<HTMLInputElement>(`[data-use="${key}"] input`)
+      ?.focus();
 
-  const recipeBadge = changed ? <Badge tone="brand">Recipe changed</Badge> : g.hasRecipe ? null : <Badge tone="warning">No recipe</Badge>;
+  const recipeBadge = changed ? (
+    <Badge tone="brand">Recipe changed</Badge>
+  ) : g.hasRecipe ? null : (
+    <Badge tone="warning">No recipe</Badge>
+  );
 
   return (
     <Section>
@@ -435,7 +646,12 @@ function ProductionCard({
           canChange && !changed ? (
             <>
               {recipeBadge}
-              <Button size="sm" icon={<FlaskConical />} onClick={() => openRecipe(true)} title="Change the recipe">
+              <Button
+                size="sm"
+                icon={<FlaskConical />}
+                onClick={() => openRecipe(true)}
+                title="Change the recipe"
+              >
                 Change recipe
               </Button>
             </>
@@ -444,7 +660,15 @@ function ProductionCard({
           )
         }
       >
-        <QtyInput id={`review-made-${g.key}`} line={g.made} unit={pool.baseUnit} onChange={setMade} label="Quantity made" big />
+        <QtyInput
+          id={`review-made-${g.key}`}
+          line={g.made}
+          unit={pool.baseUnit}
+          density={pool.densityKgPerL}
+          onChange={setMade}
+          label="Quantity made"
+          big
+        />
       </ItemHeader>
 
       <div className="mt-6">
@@ -474,7 +698,8 @@ function ProductionCard({
               <Th>Material</Th>
               <Th align="right">Recipe %</Th>
               <Th className="whitespace-normal!">
-                Required for {g.made.qty.trim() || "0"} {unitWord(pool.baseUnit)}
+                Required for {g.made.qty.trim() || "0"}{" "}
+                {unitWord(pool.baseUnit)}
               </Th>
               <Th align="right">Current stock</Th>
               <Th align="right">Remaining after</Th>
@@ -487,8 +712,12 @@ function ProductionCard({
               const s = STATUS[u.status];
               const ing = effectiveIngredient(u);
               const isEditing = editing === u.key;
-              const pickable = Boolean(ing?.code) && (!u.item || u.status === "not_in_stock");
-              const after = u.item && !u.parts ? (afterOf.get(u.item.id) ?? u.item.onHandMilli) : null;
+              const pickable =
+                Boolean(ing?.code) && (!u.item || u.status === "not_in_stock");
+              const after =
+                u.item && !u.parts
+                  ? (afterOf.get(u.item.id) ?? u.item.onHandMilli)
+                  : null;
               const status = statusOf(u, after);
               const problem = problemFor(u.key);
               const keys = (e: React.KeyboardEvent) => {
@@ -508,7 +737,9 @@ function ProductionCard({
                         <Input
                           aria-label="Material code"
                           value={draft.code}
-                          onChange={(e) => setDraft((d) => ({ ...d, code: e.target.value }))}
+                          onChange={(e) =>
+                            setDraft((d) => ({ ...d, code: e.target.value }))
+                          }
                           onKeyDown={keys}
                           list={listId}
                           placeholder="Code, e.g. w150"
@@ -517,16 +748,31 @@ function ProductionCard({
                         />
                       ) : (
                         <>
-                          <p className="font-mono text-label font-semibold text-ink">{u.ingredient?.code || "-"}</p>
+                          <p className="font-mono text-label font-semibold text-ink">
+                            {u.ingredient?.code || "-"}
+                          </p>
                           {u.alternates.length > 0 ? (
                             <Select
                               aria-label={`Material used for ${u.ingredient?.code}`}
                               value={u.useCode ?? ""}
-                              onChange={(e) => replaceUse(u.key, changeUse(pool, madeMilli, u, { useCode: e.target.value || null }, items, g.alternates))}
+                              onChange={(e) =>
+                                replaceUse(
+                                  u.key,
+                                  changeUse(
+                                    pool,
+                                    madeMilli,
+                                    u,
+                                    { useCode: e.target.value || null },
+                                    items,
+                                    g.alternates,
+                                  ),
+                                )
+                              }
                               className="mt-1 [&_select]:text-label"
                             >
                               <option value="">
-                                {u.ingredient?.code} ({pctText(u.ingredient?.percentBp)})
+                                {u.ingredient?.code} (
+                                {pctText(u.ingredient?.percentBp)})
                               </option>
                               {u.alternates.map((a) => (
                                 <option key={a.code} value={a.code}>
@@ -537,15 +783,30 @@ function ProductionCard({
                           ) : null}
                           {pickable ? (
                             <div className="mt-1">
-                              <ItemPicker items={materials} value={u.item} onChange={(item) => setUse(u.key, { item })} />
+                              <ItemPicker
+                                items={materials}
+                                value={u.item}
+                                onChange={(item) => setUse(u.key, { item })}
+                              />
                             </div>
-                          ) : u.item && u.item.name.toLowerCase() !== ing?.code ? (
-                            <p className="truncate text-caption text-ink-muted">{u.item.name}</p>
+                          ) : u.item &&
+                            u.item.name.toLowerCase() !== ing?.code ? (
+                            <p className="truncate text-caption text-ink-muted">
+                              {u.item.name}
+                            </p>
                           ) : null}
                         </>
                       )}
-                      {isEditing && editError ? <p className="mt-1 text-caption text-danger">{editError}</p> : null}
-                      {problem ? <p className="mt-1 text-caption text-danger">{problem}</p> : null}
+                      {isEditing && editError ? (
+                        <p className="mt-1 text-caption text-danger">
+                          {editError}
+                        </p>
+                      ) : null}
+                      {problem ? (
+                        <p className="mt-1 text-caption text-danger">
+                          {problem}
+                        </p>
+                      ) : null}
                     </Td>
                     <Td num muted>
                       {isEditing ? (
@@ -553,13 +814,20 @@ function ProductionCard({
                           <Input
                             aria-label="Recipe percent"
                             value={draft.percent}
-                            onChange={(e) => setDraft((d) => ({ ...d, percent: e.target.value }))}
+                            onChange={(e) =>
+                              setDraft((d) => ({
+                                ...d,
+                                percent: e.target.value,
+                              }))
+                            }
                             onKeyDown={keys}
                             inputMode="decimal"
                             placeholder="%"
                             className="num [&_input]:pr-6"
                           />
-                          <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-caption text-ink-subtle">%</span>
+                          <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-caption text-ink-subtle">
+                            %
+                          </span>
                         </div>
                       ) : ing?.code ? (
                         pctText(ing.percentBp)
@@ -569,16 +837,29 @@ function ProductionCard({
                     </Td>
                     <Td>
                       {u.parts ? (
-                        <span className="num text-ink-muted" title="Made from its own recipe. The lines below are deducted instead.">
-                          {u.qty ? `${u.qty} ${unitWord(u.item?.baseUnit ?? "L")}` : "-"}
+                        <span
+                          className="num text-ink-muted"
+                          title="Made from its own recipe. The lines below are deducted instead."
+                        >
+                          {u.qty
+                            ? `${u.qty} ${unitWord(u.item?.baseUnit ?? "L")}`
+                            : "-"}
+                          <TypedOtherUnit
+                            text={u.qty}
+                            unit={u.item?.baseUnit ?? ""}
+                            density={u.item?.densityKgPerL}
+                          />
                         </span>
                       ) : (
                         <div data-use={u.key}>
                           <QtyInput
                             line={u}
                             unit={u.item?.baseUnit ?? "L"}
+                            density={u.item?.densityKgPerL}
                             showUnit={Boolean(u.item)}
-                            onChange={(line) => setUse(u.key, { qty: line.qty })}
+                            onChange={(line) =>
+                              setUse(u.key, { qty: line.qty })
+                            }
                             placeholder={s.warn ? "Amount" : "0"}
                             label={`Amount of ${ing?.code || "material"} used`}
                           />
@@ -586,31 +867,62 @@ function ProductionCard({
                       )}
                     </Td>
                     <Td num muted>
-                      {u.item ? formatBothUnits(u.item.onHandMilli, u.item.baseUnit, u.item.densityKgPerL) : "-"}
+                      {u.item
+                        ? formatBothUnits(
+                            u.item.onHandMilli,
+                            u.item.baseUnit,
+                            u.item.densityKgPerL,
+                          )
+                        : "-"}
                     </Td>
                     <Td num>
                       <RemainingAfter item={u.item} after={after} />
                     </Td>
                     <Td>
-                      <StatusTag status={status} title={u.parts ? "Not taken from stock. Its recipe's materials below are taken instead." : s.help} />
+                      <StatusTag
+                        status={status}
+                        title={
+                          u.parts
+                            ? "Not taken from stock. Its recipe's materials below are taken instead."
+                            : s.help
+                        }
+                      />
                     </Td>
                     <Td>
                       <div className="flex justify-center gap-1">
                         {isEditing ? (
                           <>
-                            <IconButton size="sm" variant="secondary" label="Save this line" onClick={() => saveEdit(u)}>
+                            <IconButton
+                              size="sm"
+                              variant="secondary"
+                              label="Save this line"
+                              onClick={() => saveEdit(u)}
+                            >
                               <Check />
                             </IconButton>
-                            <IconButton size="sm" label="Cancel" onClick={() => cancelEdit(u)}>
+                            <IconButton
+                              size="sm"
+                              label="Cancel"
+                              onClick={() => cancelEdit(u)}
+                            >
                               <X />
                             </IconButton>
                           </>
                         ) : canChange ? (
-                          <IconButton size="sm" label="Change this recipe line (material and %)" onClick={() => startEdit(u)} disabled={editing !== null}>
+                          <IconButton
+                            size="sm"
+                            label="Change this recipe line (material and %)"
+                            onClick={() => startEdit(u)}
+                            disabled={editing !== null}
+                          >
                             <Pencil />
                           </IconButton>
                         ) : (
-                          <IconButton size="sm" label="Change the amount" onClick={() => focusAmount(u.key)}>
+                          <IconButton
+                            size="sm"
+                            label="Change the amount"
+                            onClick={() => focusAmount(u.key)}
+                          >
                             <Pencil />
                           </IconButton>
                         )}
@@ -618,7 +930,15 @@ function ProductionCard({
                     </Td>
                   </Tr>
                   {u.parts ? (
-                    <PartRows parts={u.parts} depth={1} via={u.ingredient?.code ?? ""} materials={materials} afterOf={afterOf} problemFor={problemFor} setUse={setUse} />
+                    <PartRows
+                      parts={u.parts}
+                      depth={1}
+                      via={u.ingredient?.code ?? ""}
+                      materials={materials}
+                      afterOf={afterOf}
+                      problemFor={problemFor}
+                      setUse={setUse}
+                    />
                   ) : null}
                 </Fragment>
               );
@@ -627,20 +947,35 @@ function ProductionCard({
               <td colSpan={7} className="py-2">
                 <div className="flex min-h-7 flex-wrap items-center gap-3">
                   {canChange ? (
-                    <Button variant="ghost" size="sm" className="-ml-2.5" icon={<Plus />} onClick={addUse} disabled={editing !== null}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="-ml-2.5"
+                      icon={<Plus />}
+                      onClick={addUse}
+                      disabled={editing !== null}
+                    >
                       Add material
                     </Button>
                   ) : null}
                   <span className="flex-1" />
                   <span
-                    className={clsx("num text-label font-medium", changed && total !== 10_000 ? "text-danger" : "text-ink-muted")}
+                    className={clsx(
+                      "num text-label font-medium",
+                      changed && total !== 10_000
+                        ? "text-danger"
+                        : "text-ink-muted",
+                    )}
                     title="A changed recipe's percents must add up to exactly 100%."
                   >
-                    Recipe total {total / 100}%{changed && total !== 10_000 ? " (must be 100%)" : ""}
+                    Recipe total {total / 100}%
+                    {changed && total !== 10_000 ? " (must be 100%)" : ""}
                   </span>
                 </div>
                 {problemFor(recipeProblemKey(g.key)) ? (
-                  <p className="mt-1 text-caption text-danger">{problemFor(recipeProblemKey(g.key))}</p>
+                  <p className="mt-1 text-caption text-danger">
+                    {problemFor(recipeProblemKey(g.key))}
+                  </p>
                 ) : null}
               </td>
             </tr>
@@ -654,7 +989,11 @@ function ProductionCard({
           productName={pool.name}
           currentRecipe={currentRecipe}
           currentAlternates={currentAlternates}
-          onSent={() => setRecipeNote("Recipe change sent for approval. This run still uses the current recipe.")}
+          onSent={() =>
+            setRecipeNote(
+              "Recipe change sent for approval. This run still uses the current recipe.",
+            )
+          }
           onClose={(applied) => {
             openRecipe(false);
             if (applied) {
@@ -666,7 +1005,14 @@ function ProductionCard({
                 hasRecipe: applied.length > 0,
                 originalRecipe: recipe,
                 alternates,
-                uses: proposeUses(pool, madeMilli, recipe, items, `${g.key}-r${Date.now()}-`, alternates),
+                uses: proposeUses(
+                  pool,
+                  madeMilli,
+                  recipe,
+                  items,
+                  `${g.key}-r${Date.now()}-`,
+                  alternates,
+                ),
               });
               setRecipeNote("New recipe saved and used for this run.");
             }
@@ -700,9 +1046,15 @@ function PartRows({
       {parts.map((u) => {
         const s = STATUS[u.status];
         const code = u.ingredient?.code ?? "-";
-        const after = u.item && !u.parts ? (afterOf.get(u.item.id) ?? u.item.onHandMilli) : null;
+        const after =
+          u.item && !u.parts
+            ? (afterOf.get(u.item.id) ?? u.item.onHandMilli)
+            : null;
         const status = statusOf(u, after);
-        const pickable = !u.parts && (!u.item || u.status === "not_in_stock") && u.status !== "no_percent";
+        const pickable =
+          !u.parts &&
+          (!u.item || u.status === "not_in_stock") &&
+          u.status !== "no_percent";
         const problem = problemFor(u.key);
         return (
           <Fragment key={u.key}>
@@ -712,28 +1064,50 @@ function PartRows({
                   <span className="text-ink-faint" aria-hidden>
                     ↳
                   </span>
-                  <span className="font-mono font-semibold text-ink">{code}</span>
-                  <span className="truncate text-caption text-ink-subtle">via {via}</span>
+                  <span className="font-mono font-semibold text-ink">
+                    {code}
+                  </span>
+                  <span className="truncate text-caption text-ink-subtle">
+                    via {via}
+                  </span>
                 </p>
                 {pickable ? (
                   <div className="mt-1">
-                    <ItemPicker items={materials} value={u.item} onChange={(item) => setUse(u.key, { item })} />
+                    <ItemPicker
+                      items={materials}
+                      value={u.item}
+                      onChange={(item) => setUse(u.key, { item })}
+                    />
                   </div>
                 ) : u.item && u.item.name.toLowerCase() !== code ? (
-                  <p className="truncate pl-4 text-caption text-ink-muted">{u.item.name}</p>
+                  <p className="truncate pl-4 text-caption text-ink-muted">
+                    {u.item.name}
+                  </p>
                 ) : null}
-                {problem ? <p className="mt-1 text-caption text-danger">{problem}</p> : null}
+                {problem ? (
+                  <p className="mt-1 text-caption text-danger">{problem}</p>
+                ) : null}
               </Td>
               <Td num muted>
                 {pctText(u.ingredient?.percentBp)}
               </Td>
               <Td>
                 {u.parts ? (
-                  <span className="num text-ink-muted">{u.qty ? `${u.qty} ${unitWord(u.item?.baseUnit ?? "L")}` : "-"}</span>
+                  <span className="num text-ink-muted">
+                    {u.qty
+                      ? `${u.qty} ${unitWord(u.item?.baseUnit ?? "L")}`
+                      : "-"}
+                    <TypedOtherUnit
+                      text={u.qty}
+                      unit={u.item?.baseUnit ?? ""}
+                      density={u.item?.densityKgPerL}
+                    />
+                  </span>
                 ) : (
                   <QtyInput
                     line={u}
                     unit={u.item?.baseUnit ?? "L"}
+                    density={u.item?.densityKgPerL}
                     showUnit={Boolean(u.item)}
                     onChange={(line) => setUse(u.key, { qty: line.qty })}
                     placeholder={s.warn ? "Amount" : "0"}
@@ -742,8 +1116,16 @@ function PartRows({
                 )}
               </Td>
               <Td num muted>
-                {u.item ? formatQuantity(u.item.onHandMilli, u.item.baseUnit) : "-"}
-                {u.item ? <OtherUnitText milli={u.item.onHandMilli} unit={u.item.baseUnit} density={u.item.densityKgPerL} /> : null}
+                {u.item
+                  ? formatQuantity(u.item.onHandMilli, u.item.baseUnit)
+                  : "-"}
+                {u.item ? (
+                  <OtherUnitText
+                    milli={u.item.onHandMilli}
+                    unit={u.item.baseUnit}
+                    density={u.item.densityKgPerL}
+                  />
+                ) : null}
               </Td>
               <Td num>
                 <RemainingAfter item={u.item} after={after} />
@@ -754,7 +1136,15 @@ function PartRows({
               <Td />
             </Tr>
             {u.parts ? (
-              <PartRows parts={u.parts} depth={depth + 1} via={`${via} → ${code}`} materials={materials} afterOf={afterOf} problemFor={problemFor} setUse={setUse} />
+              <PartRows
+                parts={u.parts}
+                depth={depth + 1}
+                via={`${via} → ${code}`}
+                materials={materials}
+                afterOf={afterOf}
+                problemFor={problemFor}
+                setUse={setUse}
+              />
             ) : null}
           </Fragment>
         );
@@ -764,18 +1154,36 @@ function PartRows({
 }
 
 /** What's left of a material after this entry — red only when it goes below zero. */
-function RemainingAfter({ item, after }: { item: StockItem | null; after: number | null }) {
+function RemainingAfter({
+  item,
+  after,
+}: {
+  item: StockItem | null;
+  after: number | null;
+}) {
   if (!item || after === null) return <span className="text-ink-faint">-</span>;
   return (
     <>
-      <span className={clsx("font-semibold", after < 0 && "text-danger")}>{formatQuantity(after, item.baseUnit)}</span>
-      <OtherUnitText milli={after} unit={item.baseUnit} density={item.densityKgPerL} />
+      <span className={clsx("font-semibold", after < 0 && "text-danger")}>
+        {formatQuantity(after, item.baseUnit)}
+      </span>
+      <OtherUnitText
+        milli={after}
+        unit={item.baseUnit}
+        density={item.densityKgPerL}
+      />
     </>
   );
 }
 
 /** A material line's status: plain words when all is well, a badge for anything that needs a look. */
-function StatusTag({ status, title }: { status: { tag: string; tone: Tone }; title: string }) {
+function StatusTag({
+  status,
+  title,
+}: {
+  status: { tag: string; tone: Tone };
+  title: string;
+}) {
   if (status.tone === "ok") {
     return (
       <span title={title} className="text-label text-ink-muted">
@@ -784,7 +1192,11 @@ function StatusTag({ status, title }: { status: { tag: string; tone: Tone }; tit
     );
   }
   return (
-    <Badge tone={TONE[status.tone]} title={title} className="h-auto! min-h-[22px] py-0.5 whitespace-normal!">
+    <Badge
+      tone={TONE[status.tone]}
+      title={title}
+      className="h-auto! min-h-[22px] py-0.5 whitespace-normal!"
+    >
       {status.tag}
     </Badge>
   );
@@ -800,6 +1212,7 @@ function QtyInput({
   placeholder = "0",
   showUnit = true,
   big = false,
+  density,
 }: {
   id?: string;
   line: ReviewLine;
@@ -810,22 +1223,33 @@ function QtyInput({
   showUnit?: boolean;
   /** The bolder figure used for the amount made. */
   big?: boolean;
+  /** kg per litre: shows the amount in the other unit underneath. */
+  density?: number | null;
 }) {
   return (
-    <div className="flex">
-      <Input
-        id={id}
-        aria-label={label}
-        value={line.qty}
-        onChange={(e) => onChange({ ...line, qty: e.target.value })}
-        inputMode="decimal"
-        placeholder={placeholder}
-        className={clsx("num min-w-0 flex-1", showUnit && "[&_input]:rounded-r-none", big && "[&_input]:font-semibold")}
-      />
+    <div>
+      <div className="flex">
+        <Input
+          id={id}
+          aria-label={label}
+          value={line.qty}
+          onChange={(e) => onChange({ ...line, qty: e.target.value })}
+          inputMode="decimal"
+          placeholder={placeholder}
+          className={clsx(
+            "num min-w-0 flex-1",
+            showUnit && "[&_input]:rounded-r-none",
+            big && "[&_input]:font-semibold",
+          )}
+        />
+        {showUnit ? (
+          <span className="inline-flex h-8 min-w-10 items-center justify-center rounded-r-control border border-l-0 border-line-strong bg-surface-alt px-2.5 text-label text-ink-muted">
+            {unitWord(unit)}
+          </span>
+        ) : null}
+      </div>
       {showUnit ? (
-        <span className="inline-flex h-8 min-w-10 items-center justify-center rounded-r-control border border-l-0 border-line-strong bg-surface-alt px-2.5 text-label text-ink-muted">
-          {unitWord(unit)}
-        </span>
+        <TypedOtherUnit text={line.qty} unit={unit} density={density} />
       ) : null}
     </div>
   );

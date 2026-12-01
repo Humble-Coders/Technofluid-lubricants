@@ -34,6 +34,7 @@ import { createPurchase } from "@/services/purchaseService";
 import { newRequestId, type StockItem } from "@/services/stockService";
 import { billToPurchaseDraft, type ReadBill } from "@technofluid/core";
 import { AiBillBar } from "./AiBillBar";
+import { otherUnitPrice } from "@/features/stock/OtherUnitText";
 import { UnitQtyInput } from "@/features/stock/UnitQtyInput";
 
 type Line = { key: number; item: StockItem | null; qty: string; taxable: string; gst: string; printed?: string; note?: string | null };
@@ -420,7 +421,8 @@ export function NewPurchaseScreen() {
                       <div className="mt-1 flex flex-wrap gap-x-3 text-caption empty:hidden">
                         {pl && pl.qtyMilli > 0 ? (
                           <span className="num text-ink-subtle">
-                            {formatINR(pl.unitCostPaise)} / {pl.baseUnit === "piece" ? "piece" : pl.baseUnit} before GST
+                            {formatINR(pl.unitCostPaise)} / {pl.baseUnit === "piece" ? "piece" : pl.baseUnit}
+                            {otherUnitPrice(pl.unitCostPaise, pl.baseUnit, l.item?.densityKgPerL) ? ` (${otherUnitPrice(pl.unitCostPaise, pl.baseUnit, l.item?.densityKgPerL)})` : ""} before GST
                           </span>
                         ) : null}
                         {pl ? <span className="num text-ink-subtle @4xl:hidden">GST {formatINR(pl.cgstPaise + pl.sgstPaise + pl.igstPaise)}</span> : null}
