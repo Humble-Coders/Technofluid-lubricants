@@ -74,28 +74,30 @@ export function costMicroUsd(model: string, inputTokens: number, outputTokens: n
   return Math.ceil(inputTokens * p.input + outputTokens * p.output);
 }
 
+// Only numbers are "number or null": a schema may have just a few fields with two types
+// (Anthropic refuses the request otherwise), so text that isn't printed comes back as "".
 const nullable = (type: string) => ({type: [type, "null"]});
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
   required: ["supplierName", "supplierGstin", "supplierAddress", "supplierCity", "supplierPincode", "supplierPhone", "supplierEmail", "supplierBankName", "supplierBankAccount", "supplierBankIfsc", "supplierBankBranch", "vehicleNumber", "ewayBillNumber", "transporter", "billNumber", "billDate", "lines", "freight", "roundOff", "totalAmount"],
   properties: {
-    supplierName: nullable("string"),
-    supplierGstin: nullable("string"),
-    supplierAddress: nullable("string"),
-    supplierCity: nullable("string"),
-    supplierPincode: nullable("string"),
-    supplierPhone: nullable("string"),
-    supplierEmail: nullable("string"),
-    supplierBankName: nullable("string"),
-    supplierBankAccount: nullable("string"),
-    supplierBankIfsc: nullable("string"),
-    supplierBankBranch: nullable("string"),
-    vehicleNumber: nullable("string"),
-    ewayBillNumber: nullable("string"),
-    transporter: nullable("string"),
-    billNumber: nullable("string"),
-    billDate: {type: ["string", "null"], description: "YYYY-MM-DD"},
+    supplierName: {type: "string"},
+    supplierGstin: {type: "string"},
+    supplierAddress: {type: "string"},
+    supplierCity: {type: "string"},
+    supplierPincode: {type: "string"},
+    supplierPhone: {type: "string"},
+    supplierEmail: {type: "string"},
+    supplierBankName: {type: "string"},
+    supplierBankAccount: {type: "string"},
+    supplierBankIfsc: {type: "string"},
+    supplierBankBranch: {type: "string"},
+    vehicleNumber: {type: "string"},
+    ewayBillNumber: {type: "string"},
+    transporter: {type: "string"},
+    billNumber: {type: "string"},
+    billDate: {type: "string", description: "YYYY-MM-DD, or empty"},
     lines: {
       type: "array",
       items: {
@@ -104,9 +106,9 @@ const SCHEMA = {
         required: ["description", "hsn", "quantity", "unit", "rate", "taxableAmount", "gstRatePercent"],
         properties: {
           description: {type: "string"},
-          hsn: nullable("string"),
+          hsn: {type: "string"},
           quantity: nullable("number"),
-          unit: nullable("string"),
+          unit: {type: "string"},
           rate: nullable("number"),
           taxableAmount: nullable("number"),
           gstRatePercent: nullable("number"),
@@ -128,7 +130,7 @@ Rules:
 - billNumber exactly as printed; billDate as YYYY-MM-DD.
 - One entry in "lines" per goods line. quantity and unit as printed (e.g. 2000 and "LTR", 180 and "KG", 50 and "NOS"). rate = price per unit BEFORE GST, in rupees. taxableAmount = that line's value BEFORE GST, in rupees. gstRatePercent = the GST % for the line (CGST+SGST added together, or IGST), e.g. 18.
 - freight: freight / transport / cartage charged on the bill (before GST), in rupees; roundOff: the round-off line (negative if it reduces the total); totalAmount: the bill's grand total in rupees.
-- Use plain numbers (no commas or ₹). If something isn't printed or can't be read, use null — never guess.`;
+- Use plain numbers (no commas or ₹). If a number isn't printed or can't be read, use null; if a text isn't printed, use an empty string "" — never guess.`;
 
 /** Does what was read hang together? (The reason when not, for the retry.) */
 export function readingProblem(r: BillReading): string | null {

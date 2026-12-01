@@ -81,7 +81,7 @@ export const readPurchaseDocument = onCall({region: "us-central1", timeoutSecond
     out = practiceOnly() ? practiceReading() : await readBill(apiKey, mediaType, data);
   } catch (e) {
     if (e instanceof Anthropic.APIError) {
-      logger.warn("Bill reading failed", {status: e.status, type: e.type});
+      logger.warn("Bill reading failed", {status: e.status, type: e.type, detail: e.message.slice(0, 300)});
       if (e.status === 402 || e.type === "billing_error") {
         throw new HttpsError("failed-precondition", "Anthropic says the AI credit has run out. Recharge it on Anthropic's billing page (AI credits → Recharge), then record the amount here.", {code: "AI_CREDITS_FINISHED"});
       }
