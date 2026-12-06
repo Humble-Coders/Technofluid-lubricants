@@ -32,20 +32,33 @@ import {
   TableFooter,
   tableClass,
 } from "@/components/ui";
-import { canEditProducts, canSeePrices } from "@/lib/access";
+import { canEditProducts, canEditStock, canSeePrices } from "@/lib/access";
 import { useStaff } from "@/features/auth/session";
 import { useProducts } from "@/hooks/useProducts";
+import { useStockItems } from "@/hooks/useStock";
+import { ItemPanel } from "@/features/stock/LiveStock";
 import type { Product } from "@/services/productService";
 import { setProductDeleted } from "@/services/productEditService";
 import { BulkTaxDialog } from "./BulkTaxDialog";
 import { ProductEditor } from "./ProductEditor";
 import { RecipeSection } from "./RecipeSection";
 import { ProductHistory } from "./ProductHistory";
+import { filterMaterials, MaterialsList, type MaterialKind } from "./MaterialsList";
 
 type CategoryFilter = "all" | "bulk_oil" | "grease" | "retail";
 /** Selling = on sale now; Not selling = switched off (not deleted). */
 type StatusFilter = "selling" | "off" | "all";
 type SegmentFilter = "all" | "Automotive" | "Industrial";
+/** Products, or Gaurav's Sheet1–3 items: raw materials, premixes, blends, packing — or all four. */
+type ShowFilter = "products" | MaterialKind | "materials";
+const SHOW_OPTIONS: Array<[ShowFilter, string]> = [
+  ["products", "Products"],
+  ["raw_material", "Raw materials"],
+  ["premix", "Premixes"],
+  ["blend", "Blends"],
+  ["consumable", "Packing"],
+  ["materials", "All materials"],
+];
 
 const CATEGORY_LABEL: Record<string, string> = { bulk_oil: "Bulk oil", grease: "Grease", retail: "Retail pack" };
 const ROW_HEIGHT = 44;
@@ -55,10 +68,15 @@ export function ProductsScreen() {
   const showPrices = canSeePrices(role);
   const state = useProducts({ withPrices: showPrices });
   const canEdit = canEditProducts(role);
+  const stockItems = useStockItems();
 
   // "To fill in" opens a product here with ?sku=…
   const [params] = useSearchParams();
   const [search, setSearch] = useState("");
+  // ?show=blend (etc.) opens on that list.
+  const [show, setShow] = useState<ShowFilter>(() => SHOW_OPTIONS.find(([v]) => v === params.get("show"))?.[0] ?? "products");
+  const showingProducts = show === "products";
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [category, setCategory] = useState<CategoryFilter>("all");
   const [segment, setSegment] = useState<SegmentFilter>("all");
   const [missingPriceOnly, setMissingPriceOnly] = useState(false);
@@ -96,6 +114,17 @@ export function ProductsScreen() {
   };
 
   const products = state.status === "ready" ? state.data : [];
+  const allItems = useMemo(() => (stockItems.status === "ready" ? stockItems.data : []), [stockItems]);
+  const materials = useMemo(() => (show === "products" ? [] : filterMaterials(allItems, show, search)), [allItems, show, search]);
+  const materialsTotal = useMemo(() => (show === "products" ? 0 : filterMaterials(allItems, show, "").length), [allItems, show]);
+  const selectedItem = showingProducts ? null : (allItems.find((i) => i.id === selectedItemId) ?? null);
+  const changeShow = (v: ShowFilter) => {
+    if (!leaveForm()) return;
+    setAdding(null);
+    setSelectedSku(null);
+    setSelectedItemId(null);
+    setShow(v);
+  };
 
   const filtered = useMemo(() => {
     const text = search.trim().toLowerCase();
@@ -170,7 +199,11 @@ export function ProductsScreen() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const panel = adding ? (
+  const panel = !showingProducts ? (
+    selectedItem ? (
+      <ItemPanel key={selectedItem.id} item={selectedItem} products={products} canEdit={canEditStock(role)} onClose={() => setSelectedItemId(null)} />
+    ) : null
+  ) : adding ? (
     <SidePanel label={adding.from ? `Copy of ${adding.from.name}` : "New product"} onClose={() => select(null)}>
       <div className="flex shrink-0 items-start gap-2 px-6 pt-6 pb-4">
         <h2 className="min-w-0 flex-1 truncate text-title font-semibold text-ink">
@@ -212,18 +245,20 @@ export function ProductsScreen() {
         <PageHeader
           title="Products"
           actions={
-            <>
-              {canEdit && filtered.length > 0 ? (
-                <Button onClick={() => setBulkTax(true)} title="Set the GST % or HSN code on every product shown">
-                  Change GST / HSN
-                </Button>
-              ) : null}
-              {canEdit ? (
-                <Button variant={adding ? "secondary" : "primary"} onClick={() => startAdding()} icon={<Plus />}>
-                  Add product
-                </Button>
-              ) : null}
-            </>
+            showingProducts ? (
+              <>
+                {canEdit && filtered.length > 0 ? (
+                  <Button onClick={() => setBulkTax(true)} title="Set the GST % or HSN code on every product shown">
+                    Change GST / HSN
+                  </Button>
+                ) : null}
+                {canEdit ? (
+                  <Button variant={adding ? "secondary" : "primary"} onClick={() => startAdding()} icon={<Plus />}>
+                    Add product
+                  </Button>
+                ) : null}
+              </>
+            ) : null
           }
           toolbar={
             <>
@@ -233,55 +268,60 @@ export function ProductsScreen() {
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={(e) => e.key === "Escape" && setSearch("")}
                 onClear={() => setSearch("")}
-                placeholder="Search name, grade, pack or SKU"
-                aria-label="Search products"
+                placeholder={showingProducts ? "Search name, grade, pack or SKU" : "Search name, code or other name"}
+                aria-label={showingProducts ? "Search products" : "Search materials"}
               />
-              <FilterSelect
-                label="Category"
-                value={category}
-                onChange={(v) => setCategory(v as CategoryFilter)}
-                options={[
-                  ["all", "All"],
-                  ["bulk_oil", "Bulk oil"],
-                  ["grease", "Grease"],
-                  ["retail", "Retail"],
-                ]}
-              />
-              <FilterSelect
-                label="Sold to"
-                value={segment}
-                onChange={(v) => setSegment(v as SegmentFilter)}
-                options={[
-                  ["all", "All buyers"],
-                  ["Automotive", "Automotive"],
-                  ["Industrial", "Industrial"],
-                ]}
-              />
-              <FilterSelect
-                label="Status"
-                value={status}
-                onChange={(v) => setStatus(v as StatusFilter)}
-                options={[
-                  ["selling", "Selling"],
-                  ["off", "Not selling"],
-                  ["all", "All"],
-                ]}
-              />
-              {showPrices ? (
-                <FilterPill active={missingPriceOnly} onClick={() => setMissingPriceOnly((v) => !v)} icon={<AlertTriangle />}>
-                  No price ({missingCount})
-                </FilterPill>
-              ) : null}
-              {oldCount > 0 ? (
-                <FilterPill active={showOld} onClick={() => setShowOld((v) => !v)} icon={<Archive />}>
-                  Show old products ({oldCount})
-                </FilterPill>
+              <FilterSelect label="Show" value={show} onChange={(v) => changeShow(v as ShowFilter)} options={SHOW_OPTIONS} />
+              {showingProducts ? (
+                <>
+                  <FilterSelect
+                    label="Category"
+                    value={category}
+                    onChange={(v) => setCategory(v as CategoryFilter)}
+                    options={[
+                      ["all", "All"],
+                      ["bulk_oil", "Bulk oil"],
+                      ["grease", "Grease"],
+                      ["retail", "Retail"],
+                    ]}
+                  />
+                  <FilterSelect
+                    label="Sold to"
+                    value={segment}
+                    onChange={(v) => setSegment(v as SegmentFilter)}
+                    options={[
+                      ["all", "All buyers"],
+                      ["Automotive", "Automotive"],
+                      ["Industrial", "Industrial"],
+                    ]}
+                  />
+                  <FilterSelect
+                    label="Status"
+                    value={status}
+                    onChange={(v) => setStatus(v as StatusFilter)}
+                    options={[
+                      ["selling", "Selling"],
+                      ["off", "Not selling"],
+                      ["all", "All"],
+                    ]}
+                  />
+                  {showPrices ? (
+                    <FilterPill active={missingPriceOnly} onClick={() => setMissingPriceOnly((v) => !v)} icon={<AlertTriangle />}>
+                      No price ({missingCount})
+                    </FilterPill>
+                  ) : null}
+                  {oldCount > 0 ? (
+                    <FilterPill active={showOld} onClick={() => setShowOld((v) => !v)} icon={<Archive />}>
+                      Show old products ({oldCount})
+                    </FilterPill>
+                  ) : null}
+                </>
               ) : null}
             </>
           }
         />
 
-        {deletedNote ? (
+        {deletedNote && showingProducts ? (
           <Banner
             tone={deletedNote.restored ? "success" : "info"}
             className="mb-3 shrink-0 items-center!"
@@ -305,7 +345,16 @@ export function ProductsScreen() {
         ) : null}
 
         {/* List */}
-        {state.status === "loading" ? (
+        {!showingProducts ? (
+          <MaterialsList
+            state={stockItems}
+            rows={materials}
+            total={materialsTotal}
+            showKind={show === "materials"}
+            selectedId={selectedItemId}
+            onSelect={setSelectedItemId}
+          />
+        ) : state.status === "loading" ? (
           <LoadingState className="flex-1" />
         ) : state.status === "error" ? (
           <div className="min-h-0 flex-1">

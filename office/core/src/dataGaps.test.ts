@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dataGaps, GAP_QUESTIONS, gapCode, openGapCounts, type GapProduct, type GapStockItem } from "./dataGaps";
+import { caseTotal, dataGaps, GAP_QUESTIONS, gapCode, gapQuestion, openGapCounts, WEIGHT_QUESTIONS, type GapProduct, type GapStockItem } from "./dataGaps";
 
 const product = (over: Partial<GapProduct>): GapProduct => ({
   sku: "X-26L",
@@ -29,7 +29,7 @@ const item = (over: Partial<GapStockItem>): GapStockItem => ({
   ...over,
 });
 const w150 = item({ id: "rm-w150", kind: "raw_material", name: "w150", code: "w150", recipe: [] });
-const ids = (gaps: ReturnType<typeof dataGaps>) => gaps.filter((g) => g.section !== "question").map((g) => g.id);
+const ids = (gaps: ReturnType<typeof dataGaps>) => gaps.filter((g) => !g.id.startsWith("question:")).map((g) => g.id);
 
 describe("data gaps (To fill in)", () => {
   it("a complete product and its materials leave only the questions", () => {
@@ -113,5 +113,32 @@ describe("data gaps (To fill in)", () => {
     expect(ids(dataGaps({ products: [withToy], items: [], decisions: [] }))).toContain("code:toy");
     const toyStock = item({ id: "pool_toy", kind: "product_pool", name: "TOY", code: null, aliases: ["toy"], recipe: [] });
     expect(ids(dataGaps({ products: [withToy], items: [toyStock], decisions: [] }))).not.toContain("code:toy");
+  });
+
+  it("For gross weight: its questions sit in their own section", () => {
+    const gaps = dataGaps({ products: [product({})], items: [], decisions: [] });
+    expect(gaps.filter((g) => g.section === "weight").map((g) => g.id)).toEqual(WEIGHT_QUESTIONS.map((q) => `question:${q.key}`));
+    expect(gapQuestion("question:weight-wad")?.question).toMatch(/wad/);
+    expect(gapQuestion("question:recipe-basis")).not.toBeNull();
+  });
+
+  it("reads what a case label adds up to", () => {
+    expect(caseTotal("5 liter (4x5 liter case)")).toMatchObject({ qty: 20, unit: "L", count: 4 });
+    expect(caseTotal("500 ml (35x500 ml case)")).toMatchObject({ qty: 17.5, unit: "L" });
+    expect(caseTotal("24 x 500 g (12 kg)")).toMatchObject({ qty: 12, unit: "kg" });
+    expect(caseTotal("6 liter Bucket (2x6 liter case)")).toMatchObject({ qty: 12, unit: "L" });
+    expect(caseTotal("26L cane")).toBeNull();
+    expect(caseTotal("210L barrel")).toBeNull();
+  });
+
+  it("flags a case whose label doesn't add up to its pack size", () => {
+    const ok = product({ sku: "A", packLabel: "4x3.5 liter case", packQty: 14 });
+    const wrong = product({ sku: "B", packLabel: "4x3.5 liter case", packQty: 12 });
+    const single = product({ sku: "C", packLabel: "26L cane", packQty: 26 });
+    const gaps = dataGaps({ products: [ok, wrong, single], items: [item({}), w150], decisions: [] });
+    const flagged = gaps.filter((g) => g.id.startsWith("packSize:"));
+    expect(flagged.map((g) => g.id)).toEqual(["packSize:B"]);
+    expect(flagged[0]!.section).toBe("weight");
+    expect(flagged[0]!.detail).toContain("= 14 L");
   });
 });

@@ -23,8 +23,24 @@ import {requireRole} from "../auth/requireRole";
 export const DATA_GAPS = "dataGaps";
 
 /** Same shapes as office/core dataGaps.ts. */
-const GAP_ID = /^(price|hsn|density|unit|itemDensity|code|recipe|question|old):([^/\s]{1,150})$/;
-const QUESTIONS = new Set(["blank-percent", "recipe-basis", "brake-fluid"]);
+const GAP_ID = /^(price|hsn|density|unit|itemDensity|code|recipe|question|old|packSize):([^/\s]{1,150})$/;
+const QUESTIONS = new Set([
+  "blank-percent",
+  "recipe-basis",
+  "brake-fluid",
+  // "For gross weight" (client, 6 Dec 2026).
+  "weight-wad",
+  "weight-caps",
+  "weight-cans",
+  "weight-buckets",
+  "weight-grease-jars",
+  "weight-grease-drums",
+  "weight-bucket-cartons",
+  "weight-starter-cartons",
+  "weight-barrel",
+  "weight-grease-rule",
+  "weight-starter-oil",
+]);
 const ACTIONS = ["notNeeded", "answer", "keep", "remove", "reopen"] as const;
 type Action = (typeof ACTIONS)[number];
 

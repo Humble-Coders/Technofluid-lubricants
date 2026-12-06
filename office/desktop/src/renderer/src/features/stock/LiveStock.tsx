@@ -274,7 +274,7 @@ function Panel({ title, subtitle, onClose, actions, children }: {
   );
 }
 
-function ItemPanel({ item, products, canEdit, onClose }: {
+export function ItemPanel({ item, products, canEdit, onClose }: {
   item: StockItem;
   products: Product[];
   canEdit: boolean;
