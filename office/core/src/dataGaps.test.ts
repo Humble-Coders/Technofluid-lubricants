@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { caseTotal, dataGaps, GAP_QUESTIONS, gapCode, gapQuestion, openGapCounts, WEIGHT_QUESTIONS, type GapProduct, type GapStockItem } from "./dataGaps";
+import { dataGaps, GAP_QUESTIONS, gapCode, gapQuestion, openGapCounts, WEIGHT_QUESTIONS, type GapProduct, type GapStockItem } from "./dataGaps";
+import { caseTotal } from "./grossWeight";
 
 const product = (over: Partial<GapProduct>): GapProduct => ({
   sku: "X-26L",
@@ -118,7 +119,7 @@ describe("data gaps (To fill in)", () => {
   it("For gross weight: its questions sit in their own section", () => {
     const gaps = dataGaps({ products: [product({})], items: [], decisions: [] });
     expect(gaps.filter((g) => g.section === "weight").map((g) => g.id)).toEqual(WEIGHT_QUESTIONS.map((q) => `question:${q.key}`));
-    expect(gapQuestion("question:weight-wad")?.question).toMatch(/wad/);
+    expect(gapQuestion("question:weight-caps")?.question).toMatch(/cap/);
     expect(gapQuestion("question:recipe-basis")).not.toBeNull();
   });
 

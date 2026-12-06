@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { Boxes, Search } from "lucide-react";
-import { formatQuantity } from "@technofluid/core";
+import { formatGrams, formatQuantity, PACKING_PARTS, partItem } from "@technofluid/core";
 import { Badge, EmptyState, ErrorState, LoadingState, TableFooter, tableClass } from "@/components/ui";
 import type { LoadState } from "@/hooks/useProducts";
 import type { ItemKind, StockItem } from "@/services/stockService";
@@ -24,6 +24,13 @@ export function filterMaterials(items: StockItem[], kind: MaterialKind | "materi
  * listed with what they are (code, other names, unit, density, recipe); clicking one opens
  * its details, recipe and stock.
  */
+/** A packing item's empty weight: set in the app, else Gaurav's Sheet1 value, else not known. */
+function emptyWeight(item: StockItem): { grams: number; sheet: boolean } | null {
+  if (item.emptyWeightGrams !== null) return { grams: item.emptyWeightGrams, sheet: false };
+  const sheet = PACKING_PARTS.find((p) => partItem(p, [item])?.id === item.id)?.sheetGrams ?? null;
+  return sheet === null ? null : { grams: sheet, sheet: true };
+}
+
 export function MaterialsList({
   state,
   rows,
@@ -39,6 +46,7 @@ export function MaterialsList({
   selectedId: string | null;
   onSelect: (id: string | null) => void;
 }) {
+  const packing = rows.some((i) => i.kind === "consumable");
   if (state.status === "loading") return <LoadingState className="flex-1" />;
   if (state.status === "error")
     return (
@@ -72,6 +80,7 @@ export function MaterialsList({
               <th className={clsx(tableClass.th, "text-left")}>Also called</th>
               <th className={clsx(tableClass.th, "text-left")}>Unit</th>
               <th className={clsx(tableClass.th, tableClass.right)}>Density</th>
+              {packing ? <th className={clsx(tableClass.th, tableClass.right)}>Empty weight</th> : null}
               <th className={clsx(tableClass.th, tableClass.right)}>On hand</th>
               <th className={clsx(tableClass.th, "text-left")}>Recipe</th>
             </tr>
@@ -101,6 +110,7 @@ export function MaterialsList({
                   <td className={clsx(tableClass.td, tableClass.num)}>
                     {i.densityKgPerL ? `${i.densityKgPerL} kg/L` : wantsDensity ? <span className="text-label text-warning">Missing</span> : "-"}
                   </td>
+                  {packing ? <EmptyWeightCell item={i} /> : null}
                   <td className={clsx(tableClass.td, tableClass.num, i.onHandMilli < 0 ? "text-danger" : "text-ink")}>
                     {i.unitSet ? (
                       <>
@@ -122,5 +132,22 @@ export function MaterialsList({
       </div>
       <TableFooter shown={rows.length} total={total} noun={total === 1 ? "item" : "items"} />
     </>
+  );
+}
+
+function EmptyWeightCell({ item }: { item: StockItem }) {
+  if (item.kind !== "consumable") return <td className={clsx(tableClass.td, tableClass.num, "text-ink-muted")}>-</td>;
+  const w = emptyWeight(item);
+  return (
+    <td className={clsx(tableClass.td, tableClass.num)} title={w?.sheet ? "From Sheet1" : undefined}>
+      {w ? (
+        <>
+          {formatGrams(w.grams)}
+          {w.sheet ? <span className="ml-1 text-caption text-ink-subtle">Sheet1</span> : null}
+        </>
+      ) : (
+        <span className="text-label text-warning">Not known</span>
+      )}
+    </td>
   );
 }

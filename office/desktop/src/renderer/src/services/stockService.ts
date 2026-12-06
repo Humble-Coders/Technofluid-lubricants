@@ -49,6 +49,8 @@ export interface StockItem {
   /** Premixes / blends only; "breakDown" (mixed on the spot) unless an Admin changed it. */
   stockMode: StockMode | null;
   densityKgPerL: number | null;
+  /** Consumables: empty weight in grams, set in the app (gross weight). null = not set here. */
+  emptyWeightGrams: number | null;
   aliases: string[];
   onHandMilli: number;
   lastMovementAt: Date | null;
@@ -112,6 +114,7 @@ export function toStockItem(id: string, d: DocumentData): StockItem {
       : [],
     stockMode: d.kind === "premix" || d.kind === "blend" ? (d.stockMode === "stocked" ? "stocked" : "breakDown") : null,
     densityKgPerL: typeof d.densityKgPerL === "number" ? d.densityKgPerL : null,
+    emptyWeightGrams: typeof d.emptyWeightGrams === "number" ? d.emptyWeightGrams : null,
     aliases: Array.isArray(d.aliases) ? d.aliases.filter((a: unknown): a is string => typeof a === "string") : [],
     onHandMilli: typeof d.onHandMilli === "number" ? d.onHandMilli : 0,
     lastMovementAt: date(d.lastMovementAt),
@@ -250,6 +253,8 @@ export interface StockItemInput {
   baseUnit: BaseUnit | null;
   densityKgPerL?: number | null;
   aliases?: string[];
+  /** Consumables only; left as it is when not sent. */
+  emptyWeightGrams?: number | null;
 }
 
 export function saveStockItem(input: StockItemInput): Promise<{ itemId: string }> {

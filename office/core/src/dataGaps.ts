@@ -12,11 +12,13 @@
  * Gap ids are stable, and the Cloud Function checks the same shapes:
  *   price:<sku>  hsn:<productKey>  density:<productKey>  recipe:<productKey>
  *   unit:<itemId>  itemDensity:<itemId>  code:<code, no spaces>  question:<key>  old:<sku>
- *   packSize:<sku>
+ *   packSize:<sku>  packWeight:<packing part key>
  *
  * "For gross weight" (client, 6 Dec 2026): questions about packing weights (ids
  * question:weight-…) and packs whose label doesn't match their pack size (packSize:<sku>).
  */
+
+import { caseTotal, missingPackingWeights } from "./grossWeight";
 
 export type GapSection = "price" | "hsn" | "density" | "unit" | "itemDensity" | "code" | "recipe" | "question" | "weight" | "old";
 
@@ -43,6 +45,8 @@ export interface GapProduct {
 
 export interface GapStockItem {
   id: string;
+  /** Consumables: empty weight in grams once set in the app (gross weight). */
+  emptyWeightGrams?: number | null;
   kind: "product_pool" | "raw_material" | "consumable" | "premix" | "blend";
   name: string;
   code: string | null;
@@ -113,99 +117,33 @@ export const GAP_QUESTIONS: readonly { key: string; question: string; why: strin
  */
 export const WEIGHT_QUESTIONS: readonly { key: string; question: string; why: string; choices: readonly string[] }[] = [
   {
-    key: "weight-wad",
-    question: "How much does one wad weigh (grams)? Is it the same for every can size?",
-    why: "Oil packs add one wad per can. There's no wad in Sheet1.",
-    choices: [],
-  },
-  {
     key: "weight-caps",
     question: "Is the 4 g beri cap used on every can, including 26 L and 50 L? Do buckets have a separate lid, or is it in the bucket weight? Should the 26 L cane have a cap and wad?",
-    why: "Decides which caps and wads are added to each pack.",
-    choices: [],
-  },
-  {
-    key: "weight-cans",
-    question: "Empty weight (grams) of the cans for 800 ml, 900 ml, 3.5 L, 4 L and 4.5 L?",
-    why: "Not in Sheet1.",
-    choices: ["800 / 900 ml use the 1 L can; 3.5 / 4 / 4.5 L use the 5 L can"],
-  },
-  {
-    key: "weight-buckets",
-    question: "Empty weight (grams) of the 15 L bucket and the 18 kg bucket?",
-    why: "Not in Sheet1.",
-    choices: [],
-  },
-  {
-    key: "weight-grease-jars",
-    question: "Empty weight (grams) of the grease jars for 500 g, 1 kg, 2 kg, 3 kg and 5 kg?",
-    why: "Not in Sheet1. Needed for the grease cases (24 × 500 g, 12 × 1 kg, 6 × 2 kg, 4 × 3 kg, 4 × 5 kg).",
-    choices: [],
-  },
-  {
-    key: "weight-grease-drums",
-    question: "Empty weight (kg) of the grease drums for 170 kg, 180 kg and 205 kg?",
-    why: "Not in Sheet1.",
-    choices: [],
-  },
-  {
-    key: "weight-bucket-cartons",
-    question: "Empty weight (grams) of the cartons for 2 × 6 L and 2 × 7.5 L buckets?",
-    why: "Not in Sheet1.",
-    choices: [],
-  },
-  {
-    key: "weight-starter-cartons",
-    question: "Empty weight (grams) of the starter-oil cartons for 4 × 3.5 L, 4 × 4 L, 4 × 4.5 L and 4 × 5 L?",
-    why: "Sheet1 has \"______\" for these four.",
-    choices: [],
+    why: "For now the app adds one cap and one wad to every can and cane (500 ml to 50 L), and none to buckets and the barrel (their lid counted in their weight).",
+    choices: ["That's right"],
   },
   {
     key: "weight-barrel",
     question: "Is the 210 L barrel always the plastic one (7.925 kg), or are steel drums used too?",
-    why: "Sheet1 has only the plastic barrel.",
+    why: "Sheet1 has only the plastic barrel, so the app uses it for every 210 L pack.",
     choices: ["Always the plastic barrel (7.925 kg)"],
   },
   {
     key: "weight-grease-rule",
     question: "Grease adds no caps or wads. For a 12 × 1 kg case, is it the grease + 12 jars + the carton?",
-    why: "Decides how grease cases are weighed.",
+    why: "That's how the app works it out for now.",
     choices: ["Yes: grease + jars + carton, no caps or wads"],
   },
   {
     key: "weight-starter-oil",
-    question: "Which products use the starter-oil cartons? All products named \"starter oil\"?",
-    why: "Starter oil has its own cartons in Sheet1.",
-    choices: ["Yes, all products named starter oil"],
+    question: "Which products use the starter-oil cartons?",
+    why: "Starter oil has its own cartons in Sheet1. For now the app uses them for Electrical insulating oil (submersible motor starter oil).",
+    choices: ["Only Electrical insulating oil"],
   },
 ];
 
 /** Every question To fill in asks (Questions + For gross weight), by gap id. */
 export const gapQuestion = (gapId: string) => [...GAP_QUESTIONS, ...WEIGHT_QUESTIONS].find((q) => `question:${q.key}` === gapId) ?? null;
-
-const UNIT_MILLI: Record<string, { unit: "L" | "kg"; milli: number }> = {
-  ml: { unit: "L", milli: 1 },
-  l: { unit: "L", milli: 1000 },
-  liter: { unit: "L", milli: 1000 },
-  litre: { unit: "L", milli: 1000 },
-  ltr: { unit: "L", milli: 1000 },
-  g: { unit: "kg", milli: 1 },
-  gm: { unit: "kg", milli: 1 },
-  kg: { unit: "kg", milli: 1000 },
-};
-
-/**
- * What a case label adds up to: "5 liter (4x5 liter case)" → 20 L, "24 x 500 g (12 kg)" → 12 kg.
- * Null when the label has no "N x size" part (a single cane, bucket or barrel).
- */
-export function caseTotal(label: string): { qty: number; unit: "L" | "kg"; count: number; each: string } | null {
-  const m = /(\d+)\s*[x×]\s*(\d+(?:\.\d+)?)\s*(ml|liter|litre|ltr|l|kg|gm|g)\b/i.exec(label);
-  if (!m) return null;
-  const u = UNIT_MILLI[m[3]!.toLowerCase()];
-  if (!u) return null;
-  const count = Number(m[1]);
-  return { qty: Math.round(count * Number(m[2]) * u.milli) / 1000, unit: u.unit, count, each: `${m[2]} ${m[3]}` };
-}
 
 /** Ignoring case and spaces: "EP Additive" = "ep additive" = "epadditive" (same as the stock screens). */
 export const gapCode = (code: string) => code.toLowerCase().replace(/\s+/g, "");
@@ -284,6 +222,20 @@ export function dataGaps(input: { products: readonly GapProduct[]; items: readon
 
   // 8b. For gross weight: packing questions, then packs whose case label doesn't add up to their pack size.
   for (const q of WEIGHT_QUESTIONS) add({ id: `question:${q.key}`, section: "weight", title: q.question, detail: q.why, skus: [], itemId: null, usedBy: [] });
+  // Packing weights not known yet (counted as 0 until filled in); typed in, they're saved on the stock item.
+  const weighed = master.filter((p): p is GapProduct & { packQty: number } => p.packQty !== undefined);
+  const weightItems = input.items.map((i) => ({ id: i.id, kind: i.kind, name: i.name, emptyWeightGrams: i.emptyWeightGrams ?? null }));
+  for (const { part, packs } of missingPackingWeights(weighed, weightItems)) {
+    add({
+      id: `packWeight:${part.key}`,
+      section: "weight",
+      title: `Empty weight: ${part.label}`,
+      detail: `Counted as 0 until it's filled in. Used in: ${packs.join(", ")}.`,
+      skus: [],
+      itemId: null,
+      usedBy: [],
+    });
+  }
   for (const p of master) {
     const c = p.packQty === undefined ? null : caseTotal(p.packLabel);
     if (!c || c.unit !== p.baseUnit || Math.abs(c.qty - p.packQty!) < 0.0005) continue;
