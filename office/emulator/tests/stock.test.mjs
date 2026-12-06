@@ -140,6 +140,21 @@ describe("raw materials and consumables", () => {
     assert.equal((await item(itemId)).onHandMilli, 120_000);
   });
 
+  test("a packing item keeps its empty weight (gross weight); left alone when not sent", async () => {
+    const { itemId } = await admin.call("saveStockItem", { kind: "consumable", name: "Test wad", baseUnit: "piece", emptyWeightGrams: 2.25 });
+    assert.equal((await item(itemId)).emptyWeightGrams, 2.3, "grams, to 1 decimal");
+    await admin.call("saveStockItem", { itemId, name: "Test wad", baseUnit: "piece", aliases: ["liner"] });
+    assert.equal((await item(itemId)).emptyWeightGrams, 2.3, "an edit that doesn't send it keeps it");
+    await admin.call("saveStockItem", { itemId, name: "Test wad", baseUnit: "piece", emptyWeightGrams: null });
+    assert.equal((await item(itemId)).emptyWeightGrams, null);
+    await rejectsWith(admin.call("saveStockItem", { itemId, name: "Test wad", baseUnit: "piece", emptyWeightGrams: -1 }), "invalid-argument", /Empty weight/);
+    await rejectsWith(
+      admin.call("saveStockItem", { kind: "raw_material", name: "Test heavy oil", baseUnit: "L", emptyWeightGrams: 5 }),
+      "invalid-argument",
+      /packing/,
+    );
+  });
+
   test("unit can't change after stock history; delete only at zero", async () => {
     await record(stock, [{ itemId: rawId, kind: "OPENING", qtyMilli: 500_000 }]);
     await rejectsWith(

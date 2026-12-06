@@ -1,7 +1,7 @@
 import { ClipboardCheck, TriangleAlert, Undo2 } from "lucide-react";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
-import { Link } from "react-router";
-import { formatINR, gapQuestion, rupeesToPaise, type DataGap, type GapAction, type GapSection } from "@technofluid/core";
+import { Link, useSearchParams } from "react-router";
+import { formatINR, gapQuestion, PACKING_PARTS, partItem, rupeesToPaise, type DataGap, type GapAction, type GapSection } from "@technofluid/core";
 import { Badge, Banner, Button, EmptyState, ErrorState, Input, LoadingState, MoneyInput, Page, PageHeader, SearchInput, Segmented, Select, Tabs } from "@/components/ui";
 import { useDataGaps } from "@/hooks/useDataGaps";
 import { resolveDataGap } from "@/services/dataGapService";
@@ -42,7 +42,9 @@ const when = (d: Date | null) => (d ? d.toLocaleDateString("en-IN", { day: "nume
  */
 export function ToFillScreen() {
   const state = useDataGaps();
-  const [section, setSection] = useState<GapSection>("price");
+  // ?section=weight (from a product's gross weight) opens that tab.
+  const [params] = useSearchParams();
+  const [section, setSection] = useState<GapSection>(() => SECTIONS.find((s) => s.key === params.get("section"))?.key ?? "price");
   const [show, setShow] = useState<"todo" | "done">("todo");
   const [search, setSearch] = useState("");
 
@@ -157,7 +159,9 @@ function GapRow({ gap, bySku, byId, materials, productStocks }: { gap: DataGap; 
     case "question":
       return <QuestionRow gap={gap} head={head} />;
     case "weight":
-      return isQuestion(gap) ? <QuestionRow gap={gap} head={head} /> : products[0] ? <PackSizeRow gap={gap} product={products[0]} head={head} /> : head;
+      if (isQuestion(gap)) return <QuestionRow gap={gap} head={head} />;
+      if (gap.id.startsWith("packWeight:")) return <PackWeightRow gap={gap} materials={materials} head={head} />;
+      return products[0] ? <PackSizeRow gap={gap} product={products[0]} head={head} /> : head;
     case "old":
       return <OldRow gap={gap} product={products[0] ?? null} head={head} />;
   }
@@ -240,7 +244,7 @@ function noDensityWarning(unit: string, d: number | null): string | null {
 
 function NotNeededButton({ gap, save }: { gap: DataGap; save: ReturnType<typeof useSave> }) {
   const ok = useContext(DecisionsOk);
-  if (isQuestion(gap) || gap.section === "old") return null;
+  if (isQuestion(gap) || gap.section === "old" || gap.id.startsWith("packWeight:")) return null;
   return (
     <Button size="sm" variant="ghost" disabled={save.busy || !ok} onClick={() => void save.run(() => resolveDataGap(gap.id, "notNeeded"))} title="Leave it empty; it won't be asked again">
       {NOT_NEEDED_LABEL[gap.section] ?? "Not needed"}
@@ -574,6 +578,54 @@ function QuestionRow({ gap, head }: { gap: DataGap; head: ReactNode }) {
       </div>
       {save.error ? <p className="mt-1.5 text-label text-danger">{save.error}</p> : null}
     </div>
+  );
+}
+
+/**
+ * A packing part's empty weight, not known yet (counted as 0 meanwhile). Saved on its stock
+ * item — added as a consumable the first time if it isn't in the stock list — and every
+ * product's gross weight updates straight away.
+ */
+function PackWeightRow({ gap, materials, head }: { gap: DataGap; materials: StockItem[]; head: ReactNode }) {
+  const save = useSave();
+  const [text, setText] = useState("");
+  const part = PACKING_PARTS.find((p) => `packWeight:${p.key}` === gap.id);
+  const grams = text.trim() ? Number(text) : null;
+  const valid = grams !== null && Number.isFinite(grams) && grams >= 0 && grams <= 1_000_000;
+  const item = part ? partItem(part, materials) : null;
+  return (
+    <RowLayout
+      head={
+        <>
+          {head}
+          {item ? null : <p className="mt-0.5 text-caption text-ink-subtle">Saving adds "{part?.itemName ?? ""}" to the stock list as packing.</p>}
+        </>
+      }
+      gap={gap}
+      save={save}
+      fields={
+        <div className="flex items-center gap-1.5">
+          <Input value={text} onChange={(e) => setText(e.target.value)} inputMode="decimal" placeholder="Grams" aria-label="Empty weight in grams" className="num w-28" />
+          <span className="text-label text-ink-muted">g</span>
+        </div>
+      }
+      saveDisabled={!valid || !part}
+      onSave={() =>
+        void save.run(() =>
+          item
+            ? saveStockItem({
+                itemId: item.id,
+                name: item.name,
+                code: item.code,
+                baseUnit: item.unitSet ? item.baseUnit : null,
+                densityKgPerL: item.densityKgPerL,
+                aliases: item.aliases,
+                emptyWeightGrams: grams,
+              })
+            : saveStockItem({ kind: "consumable", name: part!.itemName, baseUnit: "piece", emptyWeightGrams: grams }),
+        )
+      }
+    />
   );
 }
 

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PACKING_PARTS, partItem } from "@technofluid/core";
 import { Banner, Button, Field, Input, Select } from "@/components/ui";
 import { useStaff } from "@/features/auth/session";
 import { saveStockItem, type StockItem } from "@/services/stockService";
@@ -29,6 +30,9 @@ export function StockItemForm({
   const [baseUnit, setBaseUnit] = useState<"" | StockItem["baseUnit"]>(unitless ? "" : (item?.baseUnit ?? "L"));
   const [density, setDensity] = useState(item?.densityKgPerL != null ? String(item.densityKgPerL) : "");
   const [aliases, setAliases] = useState((item?.aliases ?? []).join(", "));
+  // Packing items: empty weight for gross weight. Blank = Gaurav's Sheet1 value (if any), else 0.
+  const [weight, setWeight] = useState(item?.emptyWeightGrams != null ? String(item.emptyWeightGrams) : "");
+  const sheetGrams = item ? (PACKING_PARTS.find((p) => partItem(p, [{ ...item }])?.id === item.id)?.sheetGrams ?? null) : null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const hasHistory = Boolean(item?.lastMovementAt) || (item?.onHandMilli ?? 0) !== 0;
@@ -38,6 +42,8 @@ export function StockItemForm({
     if (!name.trim()) return setError("Enter a name.");
     const d = density.trim() ? Number(density) : null;
     if (d !== null && (!Number.isFinite(d) || d < 0.3 || d > 3)) return setError("Density is between 0.3 and 3 kg per litre.");
+    const w = kind === "consumable" && weight.trim() ? Number(weight) : null;
+    if (w !== null && (!Number.isFinite(w) || w < 0 || w > 1_000_000)) return setError("Empty weight is in grams, 0 or more.");
     setBusy(true);
     try {
       const { itemId } = await saveStockItem({
@@ -50,6 +56,7 @@ export function StockItemForm({
           .split(",")
           .map((a) => a.trim())
           .filter(Boolean),
+        ...(kind === "consumable" ? { emptyWeightGrams: w } : {}),
       });
       onDone(itemId);
     } catch (err) {
@@ -118,6 +125,16 @@ export function StockItemForm({
             <Input id="si-density" value={density} onChange={(e) => setDensity(e.target.value)} inputMode="decimal" placeholder="0.87" className="num" />
           </Field>
         </div>
+        {kind === "consumable" ? (
+          <Field
+            label="Empty weight (grams)"
+            htmlFor="si-weight"
+            optional
+            help={sheetGrams !== null ? `Used for the gross weight of packs. Blank = Sheet1's ${sheetGrams} g.` : "Used for the gross weight of packs. Blank counts as 0."}
+          >
+            <Input id="si-weight" value={weight} onChange={(e) => setWeight(e.target.value)} inputMode="decimal" placeholder={sheetGrams !== null ? String(sheetGrams) : "e.g. 250"} className="num w-40" />
+          </Field>
+        ) : null}
         <Field label="Other names" htmlFor="si-aliases" help="Comma-separated, e.g. W 150, 150N.">
           <Input id="si-aliases" value={aliases} onChange={(e) => setAliases(e.target.value)} />
         </Field>

@@ -5,7 +5,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import {
   formatINR,
+  formatKg,
   formatQuantity,
+  grossWeight,
+  type GrossWeight,
   packPricePaise,
   piecesPerPackFromLabel,
   priceBasisFromLabel,
@@ -42,6 +45,7 @@ import { setProductDeleted } from "@/services/productEditService";
 import { BulkTaxDialog } from "./BulkTaxDialog";
 import { ProductEditor } from "./ProductEditor";
 import { RecipeSection } from "./RecipeSection";
+import { GrossWeightSection } from "./GrossWeightSection";
 import { ProductHistory } from "./ProductHistory";
 import { filterMaterials, MaterialsList, type MaterialKind } from "./MaterialsList";
 
@@ -117,6 +121,8 @@ export function ProductsScreen() {
   const allItems = useMemo(() => (stockItems.status === "ready" ? stockItems.data : []), [stockItems]);
   const materials = useMemo(() => (show === "products" ? [] : filterMaterials(allItems, show, search)), [allItems, show, search]);
   const materialsTotal = useMemo(() => (show === "products" ? 0 : filterMaterials(allItems, show, "").length), [allItems, show]);
+  // Gross weight of one pack (client, 6 Dec 2026) — updates as packing weights are filled in.
+  const weights = useMemo(() => new Map(products.map((p) => [p.sku, grossWeight(p, allItems)])), [products, allItems]);
   const selectedItem = showingProducts ? null : (allItems.find((i) => i.id === selectedItemId) ?? null);
   const changeShow = (v: ShowFilter) => {
     if (!leaveForm()) return;
@@ -227,6 +233,7 @@ export function ProductsScreen() {
     <ProductPanel
       key={selected.sku}
       product={selected}
+      weight={weights.get(selected.sku) ?? null}
       showPrices={showPrices}
       canEdit={canEdit}
       onDirtyChange={onDirtyChange}
@@ -374,7 +381,7 @@ export function ProductsScreen() {
           </div>
         ) : (
           <>
-            <ProductTable rows={filtered} showPrices={showPrices} selectedSku={selectedSku} onSelect={select} />
+            <ProductTable rows={filtered} weights={weights} showPrices={showPrices} selectedSku={selectedSku} onSelect={select} />
             <TableFooter shown={filtered.length} total={products.length} noun={products.length === 1 ? "item" : "items"}>
               <span className="num">
                 · {pools.toLocaleString("en-IN")} {pools === 1 ? "stock pool" : "stock pools"}
@@ -393,11 +400,13 @@ export function ProductsScreen() {
 
 function ProductTable({
   rows,
+  weights,
   showPrices,
   selectedSku,
   onSelect,
 }: {
   rows: Product[];
+  weights: Map<string, GrossWeight>;
   showPrices: boolean;
   selectedSku: string | null;
   onSelect: (sku: string | null) => void;
@@ -418,7 +427,7 @@ function ProductTable({
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const minFull = showPrices ? 880 : 640;
+    const minFull = showPrices ? 980 : 740;
     const observer = new ResizeObserver(([entry]) => setCompact((entry?.contentRect.width ?? 1200) < minFull));
     observer.observe(el);
     return () => observer.disconnect();
@@ -429,8 +438,8 @@ function ProductTable({
       ? "grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_96px_96px]"
       : "grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_76px_90px]"
     : showPrices
-      ? "grid-cols-[minmax(180px,2.2fr)_minmax(140px,1.6fr)_84px_108px_108px_56px_100px_minmax(0,1.2fr)]"
-      : "grid-cols-[minmax(180px,2.2fr)_minmax(140px,1.6fr)_84px_56px_100px_minmax(0,1.2fr)]";
+      ? "grid-cols-[minmax(180px,2.2fr)_minmax(140px,1.6fr)_84px_92px_108px_108px_56px_100px_minmax(0,1.2fr)]"
+      : "grid-cols-[minmax(180px,2.2fr)_minmax(140px,1.6fr)_84px_92px_56px_100px_minmax(0,1.2fr)]";
 
   const selectedIndex = rows.findIndex((r) => r.sku === selectedSku);
 
@@ -467,6 +476,7 @@ function ProductTable({
         <span>Product</span>
         <span>Pack</span>
         {compact && showPrices ? null : <span className="text-right">Pack size</span>}
+        {compact ? null : <span className="text-right" title="Gross weight of one pack: contents + cans, caps, wads, carton">Gross wt</span>}
         {showPrices ? (
           <>
             <span className="text-right">Dealer</span>
@@ -518,6 +528,7 @@ function ProductTable({
                 </span>
                 <span className="truncate text-ink-muted">{p.packLabel}</span>
                 {compact && showPrices ? null : <span className="num text-right text-ink-muted">{formatQuantity(toMilli(p.packQty), p.baseUnit)}</span>}
+                {compact ? null : <WeightCell weight={weights.get(p.sku) ?? null} />}
                 {showPrices ? (
                   <>
                     <PriceCell paise={p.dealerPricePaise} per={p.pricePer} />
@@ -538,6 +549,15 @@ function ProductTable({
   );
 }
 
+function WeightCell({ weight: w }: { weight: GrossWeight | null }) {
+  if (!w) return <span className="text-right text-ink-subtle">-</span>;
+  return (
+    <span className={clsx("num truncate text-right font-semibold", w.warnings.length ? "text-warning" : "text-ink")} title={w.warnings.join(" ") || undefined}>
+      {formatKg(w.grossGrams)}
+    </span>
+  );
+}
+
 function PriceCell({ paise, per }: { paise: number | null; per: string | null }) {
   if (paise === null) return <span className="text-right text-label text-warning">No price</span>;
   return (
@@ -552,6 +572,7 @@ function PriceCell({ paise, per }: { paise: number | null; per: string | null })
 
 function ProductPanel({
   product: p,
+  weight,
   showPrices,
   canEdit,
   onDirtyChange,
@@ -560,6 +581,7 @@ function ProductPanel({
   onClose,
 }: {
   product: Product;
+  weight: GrossWeight | null;
   showPrices: boolean;
   canEdit: boolean;
   onDirtyChange: (dirty: boolean) => void;
@@ -697,6 +719,8 @@ function ProductPanel({
               )}
             </section>
           ) : null}
+
+          {weight ? <GrossWeightSection weight={weight} /> : null}
 
           <RecipeSection product={p} />
 

@@ -20,6 +20,8 @@ import {bad, BASE_UNITS, isMixKind, ITEMS, STOCK_MODES, type BaseUnit, type Stoc
  *  - Premixes / blends: `stockMode` "breakDown" (mixed on the spot, the default) or
  *    "stocked" (kept in stock); only an Admin changes it. Their recipe is changed
  *    through requestRecipeChange, never here.
+ *  - Consumables: `emptyWeightGrams` (gross weight of packs, client 6 Dec 2026) — left as it is
+ *    when not sent, cleared with null.
  */
 
 const KINDS = ["raw_material", "consumable", "premix", "blend"] as const;
@@ -111,6 +113,17 @@ export const saveStockItem = onCall({region: "us-central1"}, async (request) => 
       [...new Set(data.aliases.filter((a: unknown) => typeof a === "string" && a.trim()).map((a: string) => a.trim().slice(0, 40)))].slice(0, 20) :
       [];
 
+    // Empty weight of a packing item (cans, caps, wads, cartons…), grams, up to 1 decimal.
+    let emptyWeight: {emptyWeightGrams: number | null} | Record<string, never> = {};
+    if (data.emptyWeightGrams !== undefined) {
+      if (kind !== "consumable") bad("Only packing items (consumables) have an empty weight.");
+      const w = data.emptyWeightGrams;
+      if (w !== null && (typeof w !== "number" || !Number.isFinite(w) || w < 0 || w > 1_000_000)) {
+        bad("Empty weight must be between 0 and 1,000,000 grams.");
+      }
+      emptyWeight = {emptyWeightGrams: w === null ? null : Math.round(w * 10) / 10};
+    }
+
     let stockMode: StockMode | null = null;
     if (isMixKind(kind)) {
       const current = (existing?.stockMode as StockMode | undefined) ?? "breakDown";
@@ -137,6 +150,7 @@ export const saveStockItem = onCall({region: "us-central1"}, async (request) => 
       densityKgPerL: density,
       aliases,
       ...(stockMode ? {stockMode} : {}),
+      ...emptyWeight,
       updatedAt: now,
       updatedBy: by,
     };

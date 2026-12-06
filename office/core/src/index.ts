@@ -11,5 +11,6 @@ export * from "./invoice-bill";
 export * from "./purchase";
 export * from "./reports";
 export * from "./dataGaps";
+export * from "./grossWeight";
 export * from "./company";
 export * from "./bill-reading";
