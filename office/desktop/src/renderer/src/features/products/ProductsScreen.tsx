@@ -552,7 +552,7 @@ function ProductTable({
 function WeightCell({ weight: w }: { weight: GrossWeight | null }) {
   if (!w) return <span className="text-right text-ink-subtle">-</span>;
   return (
-    <span className={clsx("num truncate text-right", w.warnings.length ? "text-warning" : "text-ink")} title={w.warnings.join(" ") || undefined}>
+    <span className={clsx("num truncate text-right font-semibold", w.warnings.length ? "text-warning" : "text-ink")} title={w.warnings.join(" ") || undefined}>
       {formatKg(w.grossGrams)}
     </span>
   );
