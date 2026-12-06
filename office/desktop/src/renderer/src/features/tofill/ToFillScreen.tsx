@@ -1,7 +1,7 @@
 import { ClipboardCheck, TriangleAlert, Undo2 } from "lucide-react";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { formatINR, GAP_QUESTIONS, rupeesToPaise, type DataGap, type GapAction, type GapSection } from "@technofluid/core";
+import { formatINR, gapQuestion, rupeesToPaise, type DataGap, type GapAction, type GapSection } from "@technofluid/core";
 import { Badge, Banner, Button, EmptyState, ErrorState, Input, LoadingState, MoneyInput, Page, PageHeader, SearchInput, Segmented, Select, Tabs } from "@/components/ui";
 import { useDataGaps } from "@/hooks/useDataGaps";
 import { resolveDataGap } from "@/services/dataGapService";
@@ -19,13 +19,19 @@ const SECTIONS: { key: GapSection; label: string; help: string }[] = [
   { key: "code", label: "Recipe codes", help: "Ingredients written in recipes that aren't in the stock list. Add each as a raw material, or say which existing item it is." },
   { key: "recipe", label: "No recipe", help: "Products without a recipe. Add it on the product, or mark \"Not needed for now\" if it's bought in ready-made — you can still add a recipe any time later (Products → the product → Recipe), or undo the mark under Done." },
   { key: "question", label: "Questions", help: "Things only you can answer. The answers decide how the app works out stock for production." },
+  {
+    key: "weight",
+    label: "For gross weight",
+    help: "Gross weight of a pack = the oil or grease + its cans or jars, caps, wads and carton. These packing details aren't in Sheet1 yet, and some pack labels don't match their pack size.",
+  },
   { key: "old", label: "Old products", help: "Products from the old list that aren't in the cleaned product master. Say whether to keep or remove each; removal is done later, after a check of the website." },
 ];
 
 /** False until the server can store decisions (not needed / answers / keep-remove). */
 const DecisionsOk = createContext(true);
 
-const NOT_NEEDED_LABEL: Partial<Record<GapSection, string>> = { recipe: "Not needed for now (bought in)" };
+const NOT_NEEDED_LABEL: Partial<Record<GapSection, string>> = { recipe: "Not needed for now (bought in)", weight: "The pack size is right" };
+const isQuestion = (gap: DataGap) => gap.id.startsWith("question:");
 const when = (d: Date | null) => (d ? d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "");
 
 /**
@@ -87,6 +93,20 @@ export function ToFillScreen() {
         <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch("")} placeholder="Search" className="w-52" aria-label="Search" />
       </div>
 
+      {section === "weight" && counts.density.todo > 0 ? (
+        <Banner
+          tone="warning"
+          className="mt-4"
+          action={
+            <Button size="sm" onClick={() => setSection("density")}>
+              Open Density
+            </Button>
+          }
+        >
+          {counts.density.todo} {counts.density.todo === 1 ? "product has" : "products have"} no density yet, so their gross weight can't be worked out until it's filled in.
+        </Banner>
+      ) : null}
+
       <div className="mt-4">
         {shown.length === 0 ? (
           <EmptyState icon={<ClipboardCheck />} title={words.length ? "Nothing matches" : show === "todo" ? "Nothing to fill in here" : "Nothing marked done yet"}>
@@ -136,6 +156,8 @@ function GapRow({ gap, bySku, byId, materials, productStocks }: { gap: DataGap; 
       return <RecipeRow gap={gap} sku={gap.skus[0] ?? ""} head={head} />;
     case "question":
       return <QuestionRow gap={gap} head={head} />;
+    case "weight":
+      return isQuestion(gap) ? <QuestionRow gap={gap} head={head} /> : products[0] ? <PackSizeRow gap={gap} product={products[0]} head={head} /> : head;
     case "old":
       return <OldRow gap={gap} product={products[0] ?? null} head={head} />;
   }
@@ -218,7 +240,7 @@ function noDensityWarning(unit: string, d: number | null): string | null {
 
 function NotNeededButton({ gap, save }: { gap: DataGap; save: ReturnType<typeof useSave> }) {
   const ok = useContext(DecisionsOk);
-  if (gap.section === "question" || gap.section === "old") return null;
+  if (isQuestion(gap) || gap.section === "old") return null;
   return (
     <Button size="sm" variant="ghost" disabled={save.busy || !ok} onClick={() => void save.run(() => resolveDataGap(gap.id, "notNeeded"))} title="Leave it empty; it won't be asked again">
       {NOT_NEEDED_LABEL[gap.section] ?? "Not needed"}
@@ -245,7 +267,7 @@ function DoneRow({ gap, children }: { gap: DataGap; children: ReactNode }) {
             {d.at ? `, ${when(d.at)}` : ""}
           </span>
           <Button size="sm" variant="ghost" icon={<Undo2 />} loading={save.busy} onClick={() => void save.run(() => resolveDataGap(gap.id, "reopen"))}>
-            {gap.section === "question" ? "Change" : "Undo"}
+            {isQuestion(gap) ? "Change" : "Undo"}
           </Button>
         </div>
       </div>
@@ -525,15 +547,19 @@ function RecipeRow({ gap, sku, head }: { gap: DataGap; sku: string; head: ReactN
 function QuestionRow({ gap, head }: { gap: DataGap; head: ReactNode }) {
   const save = useSave();
   const ok = useContext(DecisionsOk);
-  const q = GAP_QUESTIONS.find((x) => `question:${x.key}` === gap.id);
+  const q = gapQuestion(gap.id);
+  const choices = q?.choices ?? [];
   const [choice, setChoice] = useState("");
   const [other, setOther] = useState("");
-  const answer = choice === "other" ? other.trim() : choice;
+  const answer = choice === "other" || choices.length === 0 ? other.trim() : choice;
   return (
     <div>
       {head}
       <div className="mt-2 flex flex-col gap-1.5">
-        {[...(q?.choices ?? []), "other"].map((c) => (
+        {choices.length === 0 ? (
+          <Input value={other} onChange={(e) => setOther(e.target.value)} placeholder="Write the answer" aria-label="Answer" className="max-w-xl" maxLength={500} />
+        ) : null}
+        {(choices.length ? [...choices, "other"] : []).map((c) => (
           <label key={c} className="flex items-center gap-2 text-body text-ink">
             <input type="radio" name={gap.id} value={c} checked={choice === c} onChange={() => setChoice(c)} className="accent-accent" />
             {c === "other" ? "Something else:" : c}
@@ -548,6 +574,34 @@ function QuestionRow({ gap, head }: { gap: DataGap; head: ReactNode }) {
       </div>
       {save.error ? <p className="mt-1.5 text-label text-danger">{save.error}</p> : null}
     </div>
+  );
+}
+
+/**
+ * A case whose label doesn't add up to its pack size ("4x3.5 liter case" set to 12 L). The label
+ * can be corrected here; the pack size itself is fixed once stock exists (Products → Copy as a
+ * new product to change it), or mark the pack size as right.
+ */
+function PackSizeRow({ gap, product, head }: { gap: DataGap; product: Product; head: ReactNode }) {
+  const save = useSave();
+  const [label, setLabel] = useState(product.packLabel);
+  const changed = label.trim() !== product.packLabel && label.trim().length > 0;
+  return (
+    <RowLayout
+      head={
+        <>
+          {head}
+          <Link to={`/products?sku=${encodeURIComponent(product.sku)}`} className="text-label font-medium text-accent hover:underline">
+            Open the product
+          </Link>
+        </>
+      }
+      gap={gap}
+      save={save}
+      fields={<Input value={label} onChange={(e) => setLabel(e.target.value)} aria-label="Pack label" className="w-72" maxLength={80} />}
+      onSave={() => void save.run(() => editProduct(product.sku, { orderableUnit: label.trim() }, "To fill in: pack label didn't match the pack size"))}
+      saveDisabled={!changed}
+    />
   );
 }
 

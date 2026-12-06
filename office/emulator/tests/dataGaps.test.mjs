@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { adminDb, as, closeClients, denied, rejectsWith, seedStaff, signedOut } from "./helpers.mjs";
 
-const IDS = ["price:TEST-GAP-26L", "question:recipe-basis", "old:TEST-OLD-1", "code:testcode(kg)"];
+const IDS = ["price:TEST-GAP-26L", "question:recipe-basis", "old:TEST-OLD-1", "code:testcode(kg)", "question:weight-wad", "packSize:TEST-GAP-4X3"];
 let admin, accounts, stock, distributor, anon;
 const gap = async (id) => (await adminDb.doc(`dataGaps/${id}`).get()).data();
 const resolve = (who, data) => who.call("resolveDataGap", data);
@@ -55,6 +55,17 @@ describe("recording decisions", () => {
     await rejectsWith(resolve(admin, { gapId: "question:recipe-basis", action: "answer", value: "  " }), "invalid-argument", /answer/);
     await resolve(admin, { gapId: "question:recipe-basis", action: "answer", value: "By litre" });
     assert.equal((await gap("question:recipe-basis")).value, "By litre");
+  });
+
+  test("For gross weight: its questions take an answer; a pack size can be marked right", async () => {
+    await resolve(admin, { gapId: "question:weight-wad", action: "answer", value: "2 g, same for every can" });
+    assert.equal((await gap("question:weight-wad")).value, "2 g, same for every can");
+    await rejectsWith(resolve(admin, { gapId: "question:weight-wad", action: "notNeeded" }), "invalid-argument");
+    await resolve(admin, { gapId: "packSize:TEST-GAP-4X3", action: "notNeeded" });
+    const g = await gap("packSize:TEST-GAP-4X3");
+    assert.equal(g.section, "packSize");
+    assert.equal(g.action, "notNeeded");
+    await rejectsWith(resolve(admin, { gapId: "packSize:TEST-GAP-4X3", action: "answer", value: "x" }), "invalid-argument");
   });
 
   test("an old product takes keep or remove (recorded only; the product isn't touched)", async () => {
