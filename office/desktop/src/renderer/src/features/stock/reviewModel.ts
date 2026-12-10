@@ -4,10 +4,12 @@ import {
   parseAlternates,
   parseQuantityToMilli,
   parseRecipe,
+  recipeDensity,
   recipeTotalBp,
   type ExplodedLine,
   type ExplodeStatus,
   type RecipeAlternate,
+  type BaseUnit,
   type RecipeIngredient,
 } from "@technofluid/core";
 import type { RecipeChangeInput } from "@/services/productionService";
@@ -20,7 +22,8 @@ import { isMix, type JournalLine, type StockItem } from "@/services/stockService
  * database — the person edits, then confirms.
  *
  * Decisions (Sharnya, 16 Oct 2026): every product "In" in the journal is production;
- * one recipe level (mixes like r5 are deducted as themselves); recipe % by volume;
+ * one recipe level (mixes like r5 are deducted as themselves); recipe % by volume
+ * (superseded 10 Dec: the % split the batch in the unit it was typed in — see below);
  * ingredients with no % are asked about, never deducted on their own.
  *
  * Recipe edits in the review (Sharnya, 22 Oct 2026): the pencil changes a line's
@@ -33,7 +36,17 @@ import { isMix, type JournalLine, type StockItem } from "@/services/stockService
  * is deducted; one kept in stock is deducted as itself. Premixes and blends are made
  * in the journal like products. Only the top level's recipe is edited in the review —
  * a premix/blend's own recipe is changed from its panel.
+ *
+ * Split unit (Gaurav, 10 Dec 2026): the recipe % split the batch in the unit it was typed
+ * in. 100 kg of Warping Oil 22 (w150 44 / w70 44 / wbt100 12) uses 44 kg + 44 kg + 12 kg;
+ * 100 L uses 44 L + 44 L + 12 L. Stock is still kept in each item's own unit.
  */
+
+export type SplitUnit = "L" | "kg";
+
+/** The unit the recipe % split a batch in: the unit it was typed in, else the item's own. */
+export const splitUnitOf = (item: StockItem, typed?: BaseUnit | null): SplitUnit =>
+  typed === "L" || typed === "kg" ? typed : item.baseUnit === "kg" ? "kg" : "L";
 
 export type DraftKind = "IN" | "OUT" | "COUNT" | "OPENING";
 
@@ -42,6 +55,8 @@ export interface DraftLine {
   kind: DraftKind;
   qtyMilli: number;
   note: string;
+  /** The unit the quantity was typed in (L or kg), when the item can be typed in both. */
+  typedUnit?: BaseUnit;
 }
 
 /** One editable line in the review. Quantities are kept as typed text until confirm. */
@@ -71,6 +86,8 @@ export type ReviewGroup =
       key: string;
       type: "production";
       made: ReviewLine;
+      /** The unit the recipe % split the batch in. */
+      splitIn: SplitUnit;
       uses: UseLine[];
       hasRecipe: boolean;
       /** The recipe as it was when the review opened — to tell whether it was changed. */
@@ -112,6 +129,17 @@ export function recipeFor(made: StockItem, products: Product[]): RecipeIngredien
   return product ? parseRecipe(product.recipe) : [];
 }
 
+/**
+ * What is made, with a density to go between kg and litres: its own, else the one its recipe
+ * works out (Gaurav, 10 Dec: Warping Oil 22 = 44×0.816 + 44×0.822 + 12×0.956 → 0.83544).
+ */
+export function withRecipeDensity(made: StockItem, products: Product[], items: StockItem[]): StockItem {
+  if (made.densityKgPerL || made.baseUnit === "piece" || !isMade(made)) return made;
+  const recipe = isMix(made.kind) ? made.recipe : (products.find((p) => p.productKey === made.productKey && p.recipe.length > 0)?.recipe ?? []);
+  const fromRecipe = recipeDensity(recipe, items);
+  return fromRecipe ? { ...made, densityKgPerL: fromRecipe.densityKgPerL } : made;
+}
+
 /** Admin-set alternates of what is made's recipe lines. */
 export function alternatesFor(made: StockItem, products: Product[]): RecipeAlternate[] {
   if (isMix(made.kind)) return parseAlternates(made.recipeAlternates);
@@ -134,9 +162,10 @@ function toUse(line: ExplodedLine<StockItem>, key: string, previous: UseLine | u
 }
 
 /** Works out lines for `madeMilli` of `made` — all together, so each level adds up to what was made. */
-function workOutAll(made: StockItem, madeMilli: number | null, ingredients: RecipeIngredient[], items: StockItem[]) {
+function workOutAll(made: StockItem, madeMilli: number | null, ingredients: RecipeIngredient[], items: StockItem[], splitIn: SplitUnit) {
   return explodeRecipe<StockItem>({
     madeMilli,
+    splitIn,
     unit: made.baseUnit,
     densityKgPerL: made.densityKgPerL,
     ingredients,
@@ -159,8 +188,9 @@ export function proposeUses(
   items: StockItem[],
   keyPrefix = "",
   alternates: RecipeAlternate[] = [],
+  splitIn: SplitUnit = splitUnitOf(made),
 ): UseLine[] {
-  const worked = workOutAll(made, madeMilli, ingredients, items);
+  const worked = workOutAll(made, madeMilli, ingredients, items, splitIn);
   return ingredients.map((ingredient, i): UseLine => ({
     ingredient,
     alternates: alternates.filter((a) => a.main === ingredient.code).map((a) => a.ingredient),
@@ -170,9 +200,15 @@ export function proposeUses(
 }
 
 /** Re-works the lines whose amount the person hasn't typed (e.g. the amount made changed). */
-export function reworkUses(made: StockItem, madeMilli: number | null, uses: UseLine[], items: StockItem[]): UseLine[] {
+export function reworkUses(
+  made: StockItem,
+  madeMilli: number | null,
+  uses: UseLine[],
+  items: StockItem[],
+  splitIn: SplitUnit = splitUnitOf(made),
+): UseLine[] {
   const live = uses.filter((u) => effectiveIngredient(u)?.code);
-  const worked = workOutAll(made, madeMilli, live.map((u) => effectiveIngredient(u)!), items);
+  const worked = workOutAll(made, madeMilli, live.map((u) => effectiveIngredient(u)!), items, splitIn);
   return uses.map((u) => {
     const i = live.indexOf(u);
     if (i < 0 || u.touched) return u;
@@ -199,6 +235,7 @@ export function changeUse(
   change: { ingredient: RecipeIngredient } | { useCode: string | null },
   items: StockItem[],
   alternates: RecipeAlternate[],
+  splitIn: SplitUnit = splitUnitOf(pool),
 ): UseLine {
   const next: UseLine =
     "ingredient" in change
@@ -211,7 +248,7 @@ export function changeUse(
       : { ...u, useCode: change.useCode };
   const ing = effectiveIngredient(next);
   if (!ing?.code) return { ...next, item: null, qty: "", status: "added", touched: false, parts: null };
-  return { ...next, ...toUse(workOutAll(pool, madeMilli, [ing], items)[0]!, u.key, undefined) };
+  return { ...next, ...toUse(workOutAll(pool, madeMilli, [ing], items, splitIn)[0]!, u.key, undefined) };
 }
 
 /** A new, empty recipe line (filled in with the pencil). */
@@ -267,11 +304,13 @@ export function buildReview(drafts: DraftLine[], items: StockItem[], products: P
     const key = `g${i}`;
     if (isMade(d.item) && d.kind === "IN") {
       const ingredients = recipeFor(d.item, products);
+      const splitIn = splitUnitOf(d.item, d.typedUnit);
       return {
         key,
         type: "production",
         made: { key: `${key}-made`, item: d.item, qty: text(d.qtyMilli), note: d.note },
-        uses: proposeUses(d.item, d.qtyMilli, ingredients, items, `${key}-`, alternatesFor(d.item, products)),
+        splitIn,
+        uses: proposeUses(d.item, d.qtyMilli, ingredients, items, `${key}-`, alternatesFor(d.item, products), splitIn),
         hasRecipe: ingredients.length > 0,
         originalRecipe: ingredients,
         alternates: alternatesFor(d.item, products),
@@ -354,7 +393,7 @@ export function readReview(groups: ReviewGroup[]): { lines: JournalLine[]; probl
           forLine: madeIndex,
           note:
             u.note.trim() ||
-            `Used to make ${g.made.qty.trim()} ${unitLabel(g.made.item!)} ${madeName}${via.length ? ` (via ${via.join(" → ")})` : ""}${recipeNote}`,
+            `Used to make ${g.made.qty.trim()} ${unitLabel(g.made.item!)} ${madeName}${via.length ? ` (via ${via.join(" → ")})` : ""}${recipeNote}${g.splitIn !== g.made.item!.baseUnit ? ` (recipe % by ${g.splitIn})` : ""}`,
         });
       }
     } else {

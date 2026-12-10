@@ -99,7 +99,7 @@ export const GAP_QUESTIONS: readonly { key: string; question: string; why: strin
   {
     key: "recipe-basis",
     question: "Are recipe percentages by litre (volume) or by kg (weight)?",
-    why: "Decides how much of each raw material production takes from stock.",
+    why: "Production now splits a batch in the unit it's typed in (Gaurav, 10 Dec): 100 kg → 44 kg, 44 kg, 12 kg. But the density worked out from a recipe adds up litres (Warping Oil 22: 0.83544); by kg it would be 0.83332.",
     choices: ["By litre", "By kg", "Oils by litre, greases by kg"],
   },
   {
@@ -116,24 +116,8 @@ export const GAP_QUESTIONS: readonly { key: string; question: string; why: strin
  * Same shape as GAP_QUESTIONS (ids question:<key>); the function knows these keys too.
  */
 export const WEIGHT_QUESTIONS: readonly { key: string; question: string; why: string; choices: readonly string[] }[] = [
-  {
-    key: "weight-caps",
-    question: "Is the 4 g beri cap used on every can, including 26 L and 50 L? Do buckets have a separate lid, or is it in the bucket weight? Should the 26 L cane have a cap and wad?",
-    why: "For now the app adds one cap and one wad to every can and cane (500 ml to 50 L), and none to buckets and the barrel (their lid counted in their weight).",
-    choices: ["That's right"],
-  },
-  {
-    key: "weight-barrel",
-    question: "Is the 210 L barrel always the plastic one (7.925 kg), or are steel drums used too?",
-    why: "Sheet1 has only the plastic barrel, so the app uses it for every 210 L pack.",
-    choices: ["Always the plastic barrel (7.925 kg)"],
-  },
-  {
-    key: "weight-grease-rule",
-    question: "Grease adds no caps or wads. For a 12 × 1 kg case, is it the grease + 12 jars + the carton?",
-    why: "That's how the app works it out for now.",
-    choices: ["Yes: grease + jars + carton, no caps or wads"],
-  },
+  // weight-caps and weight-grease-rule were answered by Gaurav on 8 Dec 2026 (see grossWeight.ts).
+  // weight-barrel answered 10 Dec 2026: use the barrel in the stock list (the 210 L plastic one).
   {
     key: "weight-starter-oil",
     question: "Which products use the starter-oil cartons?",

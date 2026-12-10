@@ -10,11 +10,15 @@ import { canOpen } from "@/lib/access";
  * Products → a product → Gross weight (one pack), with how it was worked out (client, 6 Dec
  * 2026): the oil or grease, then each packing part × its empty weight. A weight not known yet
  * counts as 0 and says so; it updates as soon as it's filled in (To fill in → For gross weight).
+ * Grease packs (not drums): the pack size is the filled jars or bucket, so the grease inside is
+ * the pack size less the empty jars/bucket, and a case's carton comes on top (Gaurav, 8 + 11 Dec).
  * Shown as a highlighted card: the gross weight big on top, the working underneath.
  */
 export function GrossWeightSection({ weight: g }: { weight: GrossWeight }) {
   const { role } = useStaff();
   const partial = g.warnings.length > 0;
+  const net = g.greaseFilledGrams !== null ? "Grease inside" : g.noDensity ? "Oil" : "Contents";
+  const fillIn = partial || g.notes.length > 0;
   return (
     <section className="rounded-sheet border border-accent/30 bg-accent-50 p-4">
       {/* The answer first. */}
@@ -26,7 +30,8 @@ export function GrossWeightSection({ weight: g }: { weight: GrossWeight }) {
           <p className="text-label font-semibold text-accent">Gross weight of one pack</p>
           <p className="num text-stat font-semibold text-ink">{formatKg(g.grossGrams)}</p>
           <p className="num mt-0.5 text-label text-ink-muted">
-            {g.noDensity ? "Oil" : "Contents"} {formatKg(g.netGrams)} + packing {formatKg(g.packingGrams)}
+            {`${net} ${formatKg(g.netGrams)} + packing ${formatKg(g.packingGrams)}`}
+            {g.greaseFilledGrams !== null ? ` · the ${formatKg(g.greaseFilledGrams)} pack size is the filled ${g.lines.some((l) => l.key.startsWith("jar-")) ? "jars" : "bucket"}` : ""}
           </p>
         </div>
         {partial ? (
@@ -41,7 +46,7 @@ export function GrossWeightSection({ weight: g }: { weight: GrossWeight }) {
       {/* How it's worked out. */}
       <div className="mt-4 overflow-hidden rounded-control border border-line bg-surface">
         <Row
-          label={g.noDensity ? "Oil" : "Contents"}
+          label={net}
           detail={g.netText}
           value={formatKg(g.netGrams)}
           warn={g.noDensity}
@@ -51,7 +56,7 @@ export function GrossWeightSection({ weight: g }: { weight: GrossWeight }) {
           <Row
             key={l.key}
             label={`${l.count} × ${l.label}`}
-            detail={`${formatGrams(l.eachGrams)}${l.count > 1 ? " each" : ""}${l.source === "sheet" ? " · from Sheet1" : l.source === "missing" ? " · not known yet, counted as 0" : ""}`}
+            detail={`${formatGrams(l.eachGrams)}${l.count > 1 ? " each" : ""}${l.source === "sheet" ? ` · from ${l.from}` : l.source === "missing" ? " · not known yet, counted as 0" : ""}`}
             value={formatKg(l.totalGrams)}
             warn={l.source === "missing"}
           />
@@ -62,12 +67,17 @@ export function GrossWeightSection({ weight: g }: { weight: GrossWeight }) {
         </div>
       </div>
 
-      {partial ? (
+      {fillIn ? (
         <div className="mt-3 space-y-1">
           {g.warnings.map((w) => (
             <p key={w} className="flex items-start gap-1.5 text-label text-warning">
               <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
               {w}
+            </p>
+          ))}
+          {g.notes.map((n) => (
+            <p key={n} className="text-label text-ink-muted">
+              {n}
             </p>
           ))}
           {canOpen(role, "/to-fill") ? (

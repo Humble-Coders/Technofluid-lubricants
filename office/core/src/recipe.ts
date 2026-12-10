@@ -6,9 +6,9 @@
  * with no percent ("w70/") isn't confirmed yet (it looks like an alternative), so it is
  * never deducted automatically — the person says how much was used.
  *
- * Basis (Sharnya, 16 Oct 2026, unconfirmed by Gaurav): percentages are BY VOLUME. The
- * amount made is turned into litres, the percentage applied, and the result converted to
- * kg with the ingredient's density when that ingredient is counted in kg.
+ * Basis: proposeConsumption below is the old one-level, by-volume version, kept for its
+ * tests only. Production uses explodeRecipe (explode.ts), where the % split the batch in
+ * the unit it is made in (Gaurav, 10 Dec 2026).
  *
  * One level only for now: an ingredient that is itself a mix (r5, g90, w150vi10kg…) is
  * deducted as that mix. Breaking mixes down needs Gaurav's Sheet2/Sheet3 (step 2 import).

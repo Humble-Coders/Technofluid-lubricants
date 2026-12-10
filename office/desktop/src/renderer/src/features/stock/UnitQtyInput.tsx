@@ -32,6 +32,8 @@ export function UnitQtyInput({
   className,
   autoFocus,
   hint = true,
+  onUnitChange,
+  initialUnit,
 }: {
   /** The quantity in the item's own unit, as text. */
   value: string;
@@ -46,12 +48,21 @@ export function UnitQtyInput({
   autoFocus?: boolean;
   /** Show "= 860 kg" under the box. */
   hint?: boolean;
+  /** Told when the person switches the unit they type in (production splits its recipe in it). */
+  onUnitChange?: (unit: BaseUnit) => void;
+  /** Start typing in this unit (when it is the other one and a density links them). */
+  initialUnit?: BaseUnit | null;
 }) {
   const alt = baseUnit ? otherUnit(baseUnit) : null;
   const canSwitch = Boolean(alt && densityKgPerL && densityKgPerL > 0);
   const noDensity = Boolean(alt && !canSwitch);
-  const [inOther, setInOther] = useState(false);
-  const [otherText, setOtherText] = useState("");
+  const startOther = canSwitch && Boolean(initialUnit) && initialUnit === alt;
+  const [inOther, setInOther] = useState(startOther);
+  const [otherText, setOtherText] = useState(() => {
+    const m = startOther ? milliOf(value) : null;
+    const o = m !== null && baseUnit ? inOtherUnit(m, baseUnit, densityKgPerL) : null;
+    return o ? textOf(o.milli) : "";
+  });
   const typingOther = canSwitch && inOther;
   const shownUnit = typingOther ? (alt as BaseUnit) : baseUnit;
 
@@ -69,7 +80,9 @@ export function UnitQtyInput({
   const toggle = () => {
     if (!canSwitch) return;
     if (!inOther) setOtherText(other ? textOf(other.milli) : "");
-    setInOther((v) => !v);
+    const next = !inOther;
+    setInOther(next);
+    onUnitChange?.((next ? alt : baseUnit) as BaseUnit);
   };
 
   return (

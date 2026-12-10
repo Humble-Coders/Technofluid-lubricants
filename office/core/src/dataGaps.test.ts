@@ -119,7 +119,7 @@ describe("data gaps (To fill in)", () => {
   it("For gross weight: its questions sit in their own section", () => {
     const gaps = dataGaps({ products: [product({})], items: [], decisions: [] });
     expect(gaps.filter((g) => g.section === "weight").map((g) => g.id)).toEqual(WEIGHT_QUESTIONS.map((q) => `question:${q.key}`));
-    expect(gapQuestion("question:weight-caps")?.question).toMatch(/cap/);
+    expect(gapQuestion("question:weight-starter-oil")?.question).toMatch(/starter/);
     expect(gapQuestion("question:recipe-basis")).not.toBeNull();
   });
 
