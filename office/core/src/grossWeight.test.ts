@@ -86,28 +86,25 @@ describe("gross weight of one pack", () => {
 
   const grease = (sku: string, packLabel: string, packQty: number) => oil({ sku, name: "CALCIUM BASE GREASE", grade: "C Red Gel", baseUnit: "kg", densityKgPerL: null, packLabel, packQty });
 
-  it("grease packs: the pack size is the gross weight; the grease inside is the master's net weight", () => {
+  it("grease packs: the pack size is the filled jars or bucket; a case's carton comes on top (Gaurav, 11 Dec)", () => {
     expect(keys(grease("x", "12 x 1 Kg (12 kg)", 12))).toEqual(["12×jar-1kg", "1×carton-12x1kg"]);
     expect(keys(grease("x", "24 x 500 g (12 kg)", 12))).toEqual(["24×jar-500g", "1×carton-35x500ml"]);
     expect(keys(grease("x", "18 kg Bucket (18 kg)", 18))).toEqual(["1×bucket-18kg"]);
-    // Gaurav's example: a 10 kg bucket weighs 10 kg in all, 9.45 kg of it grease (column R).
+    // 10 kg bucket: 10 − 0.53 = 9.47 kg grease (the master's 9.45 was a mistake), gross 10 kg.
     const bucket = grossWeight(grease("10KGBUC-10KG-6", "10 kg Bucket (10 kg)", 10), []);
-    expect(bucket).toMatchObject({ grossGrams: 10_000, netGrams: 9_450, grossIsPackSize: true, warnings: [], notes: [] });
-    expect(bucket.netText).toContain("master");
-    // A missing jar weight doesn't change the gross weight: a note, not a warning.
-    const jars = grossWeight(grease("12X1-12KG-4", "12 x 1 Kg (12 kg)", 12), []);
-    expect(jars).toMatchObject({ grossGrams: 12_000, netGrams: 11_400, warnings: [] });
-    expect(jars.notes.join(" ")).toContain("Grease jar 1 kg");
-    // No net weight in the master: worked out as pack size − packing, and missing packing is a warning.
-    const unknown = grossWeight(grease("NEW", "10 kg Bucket (10 kg)", 10), []);
-    expect(unknown).toMatchObject({ grossGrams: 10_000, netGrams: 9_470 });
-    expect(grossWeight(grease("NEW", "12 x 1 Kg (12 kg)", 12), []).warnings.join(" ")).toContain("counted as 0");
+    expect(bucket).toMatchObject({ grossGrams: 10_000, netGrams: 9_470, greaseFilledGrams: 10_000, warnings: [] });
+    expect(bucket.notes.join(" ")).toContain("9.45");
+    // 24 × 500 g: 12 − 24 × 27 g = 11.352 kg grease (column R 11.35, no note); + the 640 g carton.
+    const jars = grossWeight(grease("24X500-12KG-4", "24 x 500 g (12 kg)", 12), []);
+    expect(jars).toMatchObject({ netGrams: 11_352, packingGrams: 1_288, grossGrams: 12_640, warnings: [], notes: [] });
+    // 18 kg bucket: 18 − 0.92 = 17.08.
+    expect(grossWeight(grease("x", "18 kg Bucket (18 kg)", 18), []).netGrams).toBe(17_080);
   });
 
   it("grease drums are net: + the 18 kg drum, whether 170 or 180 kg (Gaurav, 8 Dec)", () => {
     expect(keys(grease("x", "180 kg", 180))).toEqual(["1×drum-180kg"]);
     const d170 = grossWeight(grease("GRECRED-170KG", "170 kg", 170), []);
-    expect(d170).toMatchObject({ netGrams: 170_000, grossGrams: 188_000, grossIsPackSize: false, warnings: [] });
+    expect(d170).toMatchObject({ netGrams: 170_000, grossGrams: 188_000, greaseFilledGrams: null, warnings: [] });
     expect(grossWeight(grease("GREHIGTEM-180KG", "180 kg", 180), []).grossGrams).toBe(198_000);
   });
 

@@ -10,15 +10,14 @@ import { canOpen } from "@/lib/access";
  * Products → a product → Gross weight (one pack), with how it was worked out (client, 6 Dec
  * 2026): the oil or grease, then each packing part × its empty weight. A weight not known yet
  * counts as 0 and says so; it updates as soon as it's filled in (To fill in → For gross weight).
- * Grease packs (not drums) are sold by gross weight, so there the pack size is the answer and the
- * working shows what's inside it (Gaurav, 8 Dec).
+ * Grease packs (not drums): the pack size is the filled jars or bucket, so the grease inside is
+ * the pack size less the empty jars/bucket, and a case's carton comes on top (Gaurav, 8 + 11 Dec).
  * Shown as a highlighted card: the gross weight big on top, the working underneath.
  */
 export function GrossWeightSection({ weight: g }: { weight: GrossWeight }) {
   const { role } = useStaff();
   const partial = g.warnings.length > 0;
-  const net = g.grossIsPackSize ? "Grease inside" : g.noDensity ? "Oil" : "Contents";
-  const listed = g.netGrams + g.packingGrams;
+  const net = g.greaseFilledGrams !== null ? "Grease inside" : g.noDensity ? "Oil" : "Contents";
   const fillIn = partial || g.notes.length > 0;
   return (
     <section className="rounded-sheet border border-accent/30 bg-accent-50 p-4">
@@ -31,9 +30,8 @@ export function GrossWeightSection({ weight: g }: { weight: GrossWeight }) {
           <p className="text-label font-semibold text-accent">Gross weight of one pack</p>
           <p className="num text-stat font-semibold text-ink">{formatKg(g.grossGrams)}</p>
           <p className="num mt-0.5 text-label text-ink-muted">
-            {g.grossIsPackSize
-              ? "The pack size: grease packs are sold by gross weight"
-              : `${net} ${formatKg(g.netGrams)} + packing ${formatKg(g.packingGrams)}`}
+            {`${net} ${formatKg(g.netGrams)} + packing ${formatKg(g.packingGrams)}`}
+            {g.greaseFilledGrams !== null ? ` · the ${formatKg(g.greaseFilledGrams)} pack size is the filled ${g.lines.some((l) => l.key.startsWith("jar-")) ? "jars" : "bucket"}` : ""}
           </p>
         </div>
         {partial ? (
@@ -64,16 +62,10 @@ export function GrossWeightSection({ weight: g }: { weight: GrossWeight }) {
           />
         ))}
         <div className="flex items-center justify-between gap-3 border-t-2 border-line bg-surface-alt px-3 py-2">
-          <span className="text-body font-semibold text-ink">{g.grossIsPackSize ? "Gross weight (pack size)" : "Gross weight"}</span>
+          <span className="text-body font-semibold text-ink">Gross weight</span>
           <span className="num text-title font-semibold whitespace-nowrap text-ink">{formatKg(g.grossGrams)}</span>
         </div>
       </div>
-      {g.grossIsPackSize && Math.round(listed) !== g.grossGrams ? (
-        <p className="num mt-2 text-label text-ink-muted">
-          Grease {formatKg(g.netGrams)} + packing {formatKg(g.packingGrams)} = {formatKg(listed)}, {formatKg(Math.abs(g.grossGrams - listed))}{" "}
-          {listed < g.grossGrams ? "less" : "more"} than the pack size.
-        </p>
-      ) : null}
 
       {fillIn ? (
         <div className="mt-3 space-y-1">
@@ -85,7 +77,7 @@ export function GrossWeightSection({ weight: g }: { weight: GrossWeight }) {
           ))}
           {g.notes.map((n) => (
             <p key={n} className="text-label text-ink-muted">
-              {n} The gross weight doesn't change.
+              {n}
             </p>
           ))}
           {canOpen(role, "/to-fill") ? (

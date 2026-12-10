@@ -2,9 +2,12 @@
  * Gross weight of one pack (client, 6 Dec 2026):
  *
  *   oils:   oil (pack size × density) + cans + caps + wads + carton
- *   grease: the pack size IS the gross weight (Gaurav, 8 Dec) — a 10 kg bucket weighs 10 kg in
- *           all, 9.45 kg of it grease (master column R). Only the 170 / 180 kg drums are net:
- *           drum gross = grease + the 18 kg drum.
+ *   grease: the pack size is the FILLED jars or bucket — grease + container (Gaurav, 8 + 11 Dec).
+ *           Grease inside = pack size − the empty jars/bucket; a case's carton comes on top.
+ *           10 kg bucket: 10 − 0.53 = 9.47 kg grease, gross 10 kg. 24 × 500 g: 12 − 24 × 27 g
+ *           = 11.352 kg grease, gross 12 kg + the 640 g carton. (Master column R is the same
+ *           sum and is only used as a cross-check.) The 170 / 180 kg drums are net: drum
+ *           gross = grease + the 18 kg drum.
  *
  * e.g. AIR 220, 4×5 L case: 20 L × 0.88 = 17.6 kg + 4 cans of 5 L + 4 caps + 4 wads + the 4×5 L
  * carton. A single 26 L cane: 26 × 0.88 + the cane only (26 L and 50 L canes carry no cap or
@@ -90,14 +93,14 @@ export const PACKING_PARTS: readonly PackingPart[] = [
   part("bucket-7.5l", "Empty bucket 7.5 L", "empty bucket 7.5 liter", 440, "cons-empty-bucket-7-5-liter"),
   part("bucket-10l", "Empty bucket 10 L / 10 kg", "empty bucket 10 liter", 530, "cons-empty-bucket-10-liter"),
   part("bucket-15l", "Empty bucket 15 L", "empty bucket 15 liter", null),
-  part("bucket-18kg", "Empty bucket 18 kg", "empty bucket 18 kg", null),
+  part("bucket-18kg", "Empty bucket 18 kg", "empty bucket 18 kg", 920, null, "Gaurav, 11 Dec"),
   part("bucket-20l", "Empty bucket 20 L", "empty bucket 20 liter", 920, "cons-empty-bucket-20-liter"),
   part("barrel-210l", "Empty plastic barrel 210 L", "empty plastic barrel 210 liter", 7925, "cons-empty-plastic-barrel-210-liter"),
-  part("jar-500g", "Grease jar 500 g", "grease jar 500 g", null),
-  part("jar-1kg", "Grease jar 1 kg", "grease jar 1 kg", null),
-  part("jar-2kg", "Grease jar 2 kg", "grease jar 2 kg", null),
-  part("jar-3kg", "Grease jar 3 kg", "grease jar 3 kg", null),
-  part("jar-5kg", "Grease jar 5 kg", "grease jar 5 kg", null),
+  part("jar-500g", "Grease jar 500 g", "grease jar 500 g", 27, null, "Gaurav, 11 Dec"),
+  part("jar-1kg", "Grease jar 1 kg", "grease jar 1 kg", 50, null, "Gaurav, 11 Dec"),
+  part("jar-2kg", "Grease jar 2 kg", "grease jar 2 kg", 117, null, "Gaurav, 11 Dec"),
+  part("jar-3kg", "Grease jar 3 kg", "grease jar 3 kg", 163, null, "Gaurav, 11 Dec"),
+  part("jar-5kg", "Grease jar 5 kg", "grease jar 5 kg", 223, null, "Gaurav, 11 Dec"),
   // Gaurav, 8 Dec: the drum weighs 18 kg whether it holds 170 or 180 kg (170 kg → 188 kg gross).
   part("drum-170kg", "Grease drum 170 kg", "grease drum 170 kg", 18_000, null, "Gaurav, 8 Dec"),
   part("drum-180kg", "Grease drum 180 kg", "grease drum 180 kg", 18_000, null, "Gaurav, 8 Dec"),
@@ -361,14 +364,11 @@ export interface GrossWeight {
   lines: WeightLine[];
   packingGrams: number;
   grossGrams: number;
-  /**
-   * Grease (not drums): the pack size is the gross weight, so the gross doesn't depend on the
-   * packing weights; the grease inside is the master's net weight.
-   */
-  grossIsPackSize: boolean;
+  /** Grease (not drums): the pack size, i.e. the filled jars or bucket (grease + container), in grams. */
+  greaseFilledGrams: number | null;
   /** Anything that makes the gross weight less than complete: no density, weights still 0, unknown packing. */
   warnings: string[];
-  /** Worth knowing but doesn't change the gross weight (e.g. a packing weight still missing on a grease pack). */
+  /** Worth knowing but doesn't change the gross weight (e.g. the master's column R differs from the worked-out grease). */
   notes: string[];
   /** An oil with no density of its own: the one worked out from its recipe, if it could be. */
   recipeDensity: { densityKgPerL: number; text: string } | null;
@@ -392,17 +392,21 @@ export function grossWeight(p: WeightProduct, items: readonly WeightItem[]): Gro
   const packingGrams = round2(lines.reduce((s, l) => s + l.totalGrams, 0));
   const missing = lines.filter((l) => l.source === "missing").map((l) => l.label);
 
-  // Grease, not a drum: the pack size is the gross weight (Gaurav, 8 Dec).
+  // Grease, not a drum (Gaurav, 8 + 11 Dec): the pack size is the filled jars or bucket.
   const drum = plan.parts.some((x) => x.key.startsWith("drum-"));
   if (p.baseUnit === "kg" && !drum) {
-    const grossGrams = Math.round(p.packQty * 1000);
+    const filled = Math.round(p.packQty * 1000);
+    const containers = lines.filter((l) => !l.key.startsWith("carton-"));
+    const containerGrams = round2(containers.reduce((s, l) => s + l.totalGrams, 0));
+    const netGrams = Math.max(0, round2(filled - containerGrams));
+    const what = containers.map((l) => `${l.count} empty ${l.count > 1 ? "jars" : l.label.replace(/^Empty /, "").toLowerCase()}`).join(" + ");
+    const netText = containers.length ? `${trim(p.packQty)} kg filled − ${what} (${formatGrams(containerGrams)})` : `${trim(p.packQty)} kg`;
+    if (missing.length) warnings.push(`Not known yet, counted as 0: ${missing.join(", ")}.`);
     const masterNet = GREASE_NET_KG[p.sku];
-    const netGrams = masterNet !== undefined ? Math.round(masterNet * 1000) : Math.max(0, round2(grossGrams - packingGrams));
-    const netText = masterNet !== undefined ? "from the master (net weight)" : "pack size − packing (no net weight in the master)";
-    if (missing.length) {
-      (masterNet === undefined ? warnings : notes).push(`Packing weight not known yet${masterNet === undefined ? ", counted as 0" : ""}: ${missing.join(", ")}.`);
+    if (masterNet !== undefined && !missing.length && Math.abs(masterNet * 1000 - netGrams) >= 5) {
+      notes.push(`The master (column R) says ${trim(masterNet)} kg of grease; the empty weights give ${formatKg(netGrams)}.`);
     }
-    return { netGrams, netText, noDensity: false, lines, packingGrams, grossGrams, grossIsPackSize: true, warnings, notes, recipeDensity: null };
+    return { netGrams, netText, noDensity: false, lines, packingGrams, grossGrams: round2(filled + packingGrams - containerGrams), greaseFilledGrams: filled, warnings, notes, recipeDensity: null };
   }
 
   let netGrams = 0;
@@ -425,7 +429,7 @@ export function grossWeight(p: WeightProduct, items: readonly WeightItem[]): Gro
     netText = `${trim(p.packQty)} kg`;
   }
   if (missing.length) warnings.push(`Not known yet, counted as 0: ${missing.join(", ")}.`);
-  return { netGrams, netText, noDensity, lines, packingGrams, grossGrams: round2(netGrams + packingGrams), grossIsPackSize: false, warnings, notes, recipeDensity: fromRecipe };
+  return { netGrams, netText, noDensity, lines, packingGrams, grossGrams: round2(netGrams + packingGrams), greaseFilledGrams: null, warnings, notes, recipeDensity: fromRecipe };
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
