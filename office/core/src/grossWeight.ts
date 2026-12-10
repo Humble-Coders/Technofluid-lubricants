@@ -73,7 +73,7 @@ const part = (key: string, label: string, itemName: string, sheetGrams: number |
 /** Every packing part a pack can use. Sheet1 names and weights as Gaurav wrote them. */
 export const PACKING_PARTS: readonly PackingPart[] = [
   part("cap", "Cap (beri cap)", "beri cap", 4, "cons-beri-cap"),
-  part("wad", "Wad", "wad", 0.42, null, "Gaurav, 8 Dec"),
+  part("wad", "Wad", "wad", 0.42, "cons-wad", "Gaurav, 8 Dec"),
   part("can-500ml", "Empty can 500 ml", "empty cane 500 ml", 50, "cons-empty-cane-500-ml"),
   part("can-800ml", "Empty can 800 ml", "empty cane 800 ml", null),
   part("can-900ml", "Empty can 900 ml", "empty cane 900 ml", null),
