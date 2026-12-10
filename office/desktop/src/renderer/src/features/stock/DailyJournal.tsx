@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import { ArrowDownToLine, ArrowUpFromLine, Check, Flag, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { indiaDate, parseQuantityToMilli } from "@technofluid/core";
+import { indiaDate, parseQuantityToMilli, type BaseUnit } from "@technofluid/core";
 import { Banner, Button, IconButton, Input, Section, Select } from "@/components/ui";
 import { useMovements } from "@/hooks/useStock";
 import type { Product } from "@/services/productService";
@@ -14,7 +14,7 @@ import {
 import { ItemPicker } from "./ItemPicker";
 import { requestProduction } from "@/services/productionService";
 import { JournalReview, type RecipeConfirm } from "./JournalReview";
-import { buildReview, isMade, readReview, type DraftLine, type ReviewGroup, type ReviewProblem } from "./reviewModel";
+import { buildReview, isMade, readReview, withRecipeDensity, type DraftLine, type ReviewGroup, type ReviewProblem } from "./reviewModel";
 import { MovementTable } from "./MovementTable";
 import { unitWord } from "./stockFormat";
 import { UnitQtyInput } from "./UnitQtyInput";
@@ -27,6 +27,8 @@ interface Draft {
   kind: LineKind;
   qty: string;
   note: string;
+  /** The unit the quantity is typed in, when it isn't the item's own (production splits its recipe in it). */
+  typedUnit?: BaseUnit;
 }
 
 /** "2026-10-15" → "15 Oct 2026". */
@@ -106,7 +108,7 @@ export function DailyJournal({ items, products, canEdit }: { items: StockItem[];
         found[l.key] = "Say why.";
         continue;
       }
-      out.push({ item: l.item, kind: l.kind, qtyMilli: milli, note: l.note.trim() });
+      out.push({ item: withRecipeDensity(l.item, products, items), kind: l.kind, qtyMilli: milli, note: l.note.trim(), typedUnit: l.typedUnit });
     }
     setErrors(found);
     if (Object.keys(found).length > 0) {
@@ -215,7 +217,7 @@ export function DailyJournal({ items, products, canEdit }: { items: StockItem[];
                       <ItemPicker
                         items={items}
                         value={l.item}
-                        onChange={(item) => update(l.key, { item })}
+                        onChange={(item) => update(l.key, { item, typedUnit: undefined })}
                         autoFocus={i > 0 && i === lines.length - 1}
                         chevron
                       />
@@ -235,10 +237,12 @@ export function DailyJournal({ items, products, canEdit }: { items: StockItem[];
                         <KindIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-ink-subtle" aria-hidden />
                       </div>
                       <UnitQtyInput
+                        key={l.item?.id ?? "none"}
                         value={l.qty}
                         onChange={(qty) => update(l.key, { qty })}
+                        onUnitChange={(typedUnit) => update(l.key, { typedUnit })}
                         baseUnit={l.item?.unitSet ? l.item.baseUnit : null}
-                        densityKgPerL={l.item?.densityKgPerL ?? null}
+                        densityKgPerL={l.item ? withRecipeDensity(l.item, products, items).densityKgPerL : null}
                         ariaLabel="Quantity"
                       />
                       <Input

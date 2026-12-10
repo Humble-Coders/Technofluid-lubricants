@@ -99,7 +99,7 @@ export const GAP_QUESTIONS: readonly { key: string; question: string; why: strin
   {
     key: "recipe-basis",
     question: "Are recipe percentages by litre (volume) or by kg (weight)?",
-    why: "Decides how much of each raw material production takes from stock.",
+    why: "Production now splits a batch in the unit it's typed in (Gaurav, 10 Dec): 100 kg → 44 kg, 44 kg, 12 kg. But the density worked out from a recipe adds up litres (Warping Oil 22: 0.83544); by kg it would be 0.83332.",
     choices: ["By litre", "By kg", "Oils by litre, greases by kg"],
   },
   {
@@ -116,13 +116,8 @@ export const GAP_QUESTIONS: readonly { key: string; question: string; why: strin
  * Same shape as GAP_QUESTIONS (ids question:<key>); the function knows these keys too.
  */
 export const WEIGHT_QUESTIONS: readonly { key: string; question: string; why: string; choices: readonly string[] }[] = [
-  {
-    key: "weight-barrel",
-    question: "Is the 210 L barrel always the plastic one (7.925 kg), or are steel drums used too?",
-    why: "Sheet1 has only the plastic barrel, so the app uses it for every 210 L pack.",
-    choices: ["Always the plastic barrel (7.925 kg)"],
-  },
   // weight-caps and weight-grease-rule were answered by Gaurav on 8 Dec 2026 (see grossWeight.ts).
+  // weight-barrel answered 10 Dec 2026: use the barrel in the stock list (the 210 L plastic one).
   {
     key: "weight-starter-oil",
     question: "Which products use the starter-oil cartons?",

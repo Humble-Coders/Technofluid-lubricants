@@ -95,8 +95,28 @@ describe("multi-level recipes", () => {
     const lines = explodeRecipe(run(100_000, ["sn500(kg)/80", "mp3/20"], { unit: "kg", densityKgPerL: null }));
     expect(lines.map((l) => [l.ingredient.code, l.status, l.qtyMilli])).toEqual([
       ["sn500(kg)", "ok", 90_909], // 80 kg ÷ 0.88
-      ["mp3", "needs_density", null], // volume line, product in kg, no density to turn it into litres
+      ["mp3", "ok", 20_000], // made in kg, so 20% is 20 kg
     ]);
+    // Made in litres, a "(kg)" line still needs the product's density to know the kg.
+    const inL = explodeRecipe(run(100_000, ["sn500(kg)/80", "mp3/20"], { unit: "L", densityKgPerL: null }));
+    expect(inL.map((l) => l.status)).toEqual(["needs_density", "needs_density"]);
+  });
+
+  it("Gaurav, 10 Dec: the % split the batch in the unit it is made in (Warping Oil 22)", () => {
+    const wo: Item[] = [
+      { id: "w150", code: "w150", name: "w150", baseUnit: "L", densityKgPerL: 0.816 },
+      { id: "w70", code: "w70", name: "w70", baseUnit: "L", densityKgPerL: 0.822 },
+      { id: "wbt100", code: "wbt100", name: "wbt100", baseUnit: "kg", densityKgPerL: 0.956 },
+    ];
+    const recipe = ["w150/44", "w70/44", "wbt100/12"];
+    const go = (opts: Partial<ExplodeRun<Item>>) =>
+      explodeRecipe(run(100_000, recipe, { findMaterial: (c) => wo.find((i) => i.code === c) ?? null, densityKgPerL: 0.83544, ...opts })).map((l) => l.qtyMilli);
+    // 100 kg: 44 kg, 44 kg, 12 kg — w150 and w70 are kept in litres: 44 ÷ 0.816, 44 ÷ 0.822.
+    expect(go({ unit: "kg", splitIn: "kg" })).toEqual([53_922, 53_528, 12_000]);
+    // Its stock is kept in litres (100 kg = 119.698 L at 0.83544): typed in kg, still split in kg.
+    expect(go({ unit: "L", madeMilli: 119_698, splitIn: "kg" })).toEqual([53_922, 53_528, 12_000]);
+    // 100 L: 44 L, 44 L, 12 L — wbt100 is kept in kg: 12 × 0.956.
+    expect(go({ unit: "L" })).toEqual([44_000, 44_000, 11_472]);
   });
 
   it("unknown codes, loops and over-deep chains are never guessed", () => {

@@ -25,6 +25,8 @@ import {
   parseRecipe,
   recipeTotalBp,
   formatBothUnits,
+  inOtherUnit,
+  type BaseUnit,
 } from "@technofluid/core";
 import {
   Badge,
@@ -70,6 +72,7 @@ import {
 } from "./reviewModel";
 import { KIND_LABEL, signedQuantity, unitWord } from "./stockFormat";
 import { OtherUnitText, TypedOtherUnit } from "./OtherUnitText";
+import { UnitQtyInput } from "./UnitQtyInput";
 
 const KIND_TEXT: Record<string, string> = {
   IN: "Stock in",
@@ -559,9 +562,16 @@ function ProductionCard({
     onChange({
       ...g,
       made,
-      uses: milli === null ? g.uses : reworkUses(pool, milli, g.uses, items),
+      uses: milli === null ? g.uses : reworkUses(pool, milli, g.uses, items, g.splitIn),
     });
   };
+  // Switching the unit the batch is typed in changes what the recipe % split (Gaurav, 10 Dec).
+  const setSplitIn = (unit: BaseUnit) => {
+    if (unit !== "L" && unit !== "kg") return;
+    onChange({ ...g, splitIn: unit, uses: reworkUses(pool, madeMilli, g.uses, items, unit) });
+  };
+  const madeInSplit =
+    madeMilli !== null && g.splitIn !== pool.baseUnit ? inOtherUnit(madeMilli, pool.baseUnit, pool.densityKgPerL) : null;
   const setUse = (key: string, patch: Partial<UseLine>) =>
     onChange({
       ...g,
@@ -611,6 +621,7 @@ function ProductionCard({
         { ingredient: { code, percentBp } },
         items,
         g.alternates,
+        g.splitIn,
       ),
     );
     setEditing(null);
@@ -660,14 +671,16 @@ function ProductionCard({
           )
         }
       >
-        <QtyInput
+        <UnitQtyInput
           id={`review-made-${g.key}`}
-          line={g.made}
-          unit={pool.baseUnit}
-          density={pool.densityKgPerL}
-          onChange={setMade}
-          label="Quantity made"
-          big
+          value={g.made.qty}
+          onChange={(qty) => setMade({ ...g.made, qty })}
+          baseUnit={pool.baseUnit}
+          densityKgPerL={pool.densityKgPerL}
+          initialUnit={g.splitIn}
+          onUnitChange={setSplitIn}
+          ariaLabel="Quantity made"
+          className="[&_input]:font-semibold"
         />
       </ItemHeader>
 
@@ -698,8 +711,10 @@ function ProductionCard({
               <Th>Material</Th>
               <Th align="right">Recipe %</Th>
               <Th className="whitespace-normal!">
-                Required for {g.made.qty.trim() || "0"}{" "}
-                {unitWord(pool.baseUnit)}
+                Required for{" "}
+                {madeInSplit
+                  ? formatQuantity(madeInSplit.milli, madeInSplit.unit)
+                  : `${g.made.qty.trim() || "0"} ${unitWord(pool.baseUnit)}`}
               </Th>
               <Th align="right">Current stock</Th>
               <Th align="right">Remaining after</Th>
@@ -765,6 +780,7 @@ function ProductionCard({
                                     { useCode: e.target.value || null },
                                     items,
                                     g.alternates,
+                                    g.splitIn,
                                   ),
                                 )
                               }
@@ -1012,6 +1028,7 @@ function ProductionCard({
                   items,
                   `${g.key}-r${Date.now()}-`,
                   alternates,
+                  g.splitIn,
                 ),
               });
               setRecipeNote("New recipe saved and used for this run.");

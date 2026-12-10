@@ -6,8 +6,11 @@
  *  - A premix/blend that is "mixed on the spot" (breakDown) is followed into its own
  *    recipe, so making a product deducts the raw materials it is really made of.
  *    One that is "kept in stock" is deducted as itself, like a raw material.
- *  - Basis: percentages are BY VOLUME (unconfirmed by Gaurav). A line whose code ends
- *    in "(kg)" — "sn500(kg)" in grease recipes — is BY WEIGHT instead.
+ *  - Basis (Gaurav, 10 Dec 2026): the percentages split the batch in the unit it is
+ *    made in. 100 kg of Warping Oil 22 at w150 44 / w70 44 / wbt100 12 uses 44 kg, 44 kg
+ *    and 12 kg; 100 L uses 44 L, 44 L and 12 L. Each material's own unit then follows by
+ *    its density. A line whose code ends in "(kg)" ("sn500(kg)" in grease recipes) is
+ *    always by weight. Premixes/blends broken down below follow the same unit.
  *  - Never guessed: a line with no % ("w70/"), a code no stock item has, a missing
  *    density, pieces, a loop (A → B → A) or a chain deeper than MAX_DEPTH all come back
  *    with no amount, for the person to fill in or skip.
@@ -43,6 +46,11 @@ export interface ExplodeRun<M extends StockMaterial> {
   breakDown: (material: M) => readonly RecipeIngredient[] | null;
   /** Ids of what is being made, outermost first — for loop detection. */
   path?: readonly string[];
+  /**
+   * The unit the recipe % split the batch in: the unit the amount was typed in. Defaults to
+   * `unit` (litres for pieces, which can't be split anyway).
+   */
+  splitIn?: "L" | "kg";
 }
 
 /** "sn500(kg)" → by weight. */
@@ -73,14 +81,16 @@ function asBasis(made: Milli, unit: BaseUnit, density: number | null, basis: "L"
 /** One recipe, followed down through every premix/blend that is mixed on the spot. */
 export function explodeRecipe<M extends StockMaterial>(run: ExplodeRun<M>): ExplodedLine<M>[] {
   const path = run.path ?? [];
+  const splitIn: "L" | "kg" = run.splitIn ?? (run.unit === "kg" ? "kg" : "L");
+  const basisOf = (code: string): "L" | "kg" => (isWeightLine(code) ? "kg" : splitIn);
   const lines = run.ingredients.map((ingredient) => ({ ingredient, material: run.findMaterial(ingredient.code) }));
 
-  // Each line's share in its basis unit (L for volume, kg for "(kg)" lines), split per basis.
+  // Each line's share in its basis unit (the batch's unit, kg for "(kg)" lines), split per basis.
   const share = new Map<number, Milli | null>();
   for (const basis of ["L", "kg"] as const) {
     const idx = lines
       .map((l, i) => ({ l, i }))
-      .filter(({ l }) => l.ingredient.percentBp !== null && (isWeightLine(l.ingredient.code) ? basis === "kg" : basis === "L"))
+      .filter(({ l }) => l.ingredient.percentBp !== null && basisOf(l.ingredient.code) === basis)
       .map(({ i }) => i);
     if (idx.length === 0) continue;
     const total = run.madeMilli === null ? null : asBasis(run.madeMilli, run.unit, run.densityKgPerL, basis);
@@ -96,7 +106,7 @@ export function explodeRecipe<M extends StockMaterial>(run: ExplodeRun<M>): Expl
     if (path.includes(material.id)) return none("cycle");
 
     // This line's amount, in the material's own unit.
-    const basis: "L" | "kg" = isWeightLine(ingredient.code) ? "kg" : "L";
+    const basis = basisOf(ingredient.code);
     const amount = share.get(i) ?? null;
     let qty: Milli | null = null;
     if (amount !== null) {
@@ -120,6 +130,7 @@ export function explodeRecipe<M extends StockMaterial>(run: ExplodeRun<M>): Expl
       densityKgPerL: material.densityKgPerL,
       ingredients: recipe,
       path: [...path, material.id],
+      splitIn,
     });
     return { ingredient, material, qtyMilli: qty, status: "ok", parts };
   });
