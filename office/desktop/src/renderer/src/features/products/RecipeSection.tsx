@@ -1,9 +1,9 @@
 import { Clock, Pencil, RotateCcw } from "lucide-react";
 import { useMemo, useState } from "react";
-import { litresFromPercents, parseAlternates, parseRecipe, percentsFromLitres } from "@technofluid/core";
+import { amountsFromPercents, parseAlternates, parseRecipe, percentsFromAmounts } from "@technofluid/core";
 import { Badge, Button } from "@/components/ui";
 import { useStaff } from "@/features/auth/session";
-import { RecipeAmounts, type AmountLine } from "@/features/recipes/RecipeAmounts";
+import { RecipeAmounts, type AmountLine, type Amounts } from "@/features/recipes/RecipeAmounts";
 import { RecipeChangeDialog } from "@/features/recipes/RecipeChangeDialog";
 import { useRecipeRequests } from "@/hooks/useRecipeRequests";
 import { useStockItems } from "@/hooks/useStock";
@@ -12,15 +12,16 @@ import { isMix } from "@/services/stockService";
 import { canChangeRecipe } from "@/lib/access";
 import type { Product } from "@/services/productService";
 
-/** The recipe opens as this many litres, so the litres read as the percentages (Sharnya, 10 Dec 2026). */
+/** The recipe opens as 100 L, so the litres read as the percentages (Sharnya, 10 Dec 2026). */
 const START_LITRES = 100;
 
 /**
  * A product's recipe in its side panel, with "Change recipe" for Admin and Stock &
  * Production and the latest change request's status (waiting / approved / rejected).
  * The recipe shows in litres and in kg side by side (Gaurav, 10 Dec 2026), as a calculator:
- * any figure can be typed and the other unit follows; nothing is saved from here. Amounts that
- * make a different recipe can be taken into "Change recipe".
+ * any figure can be typed and the other unit follows (a batch typed in kg is split by the
+ * percentages in kg); nothing is saved from here. Amounts that make a different recipe can be
+ * taken into "Change recipe".
  */
 export function RecipeSection({ product: p }: { product: Product }) {
   // Starts again whenever the product or its saved recipe changes.
@@ -43,14 +44,15 @@ function RecipeSectionInner({ product: p }: { product: Product }) {
     return { key: `${n}-${i.code}`, code: i.code, densityKgPerL: m?.densityKgPerL ?? null, unknown: !m };
   });
   // Compared with how the saved recipe opens (so a recipe that doesn't make 100% isn't flagged by itself).
-  const [start] = useState(() => litresFromPercents(saved, START_LITRES));
-  const [litres, setLitres] = useState<number[]>(start);
-  const startPercents = percentsFromLitres(start);
-  const now = percentsFromLitres(litres);
+  const [start] = useState<Amounts>(() => ({ basis: "L", qty: amountsFromPercents(saved, START_LITRES) }));
+  const [amounts, setAmounts] = useState<Amounts>(start);
+  const startPercents = percentsFromAmounts(start.qty);
+  // The recipe these amounts make, by the unit the batch was typed in.
+  const now = percentsFromAmounts(amounts.qty);
   const differs = now.some((x, i) => x !== startPercents[i]);
-  const reset = () => setLitres(start);
+  const reset = () => setAmounts(start);
   const sum = (xs: readonly number[]) => xs.reduce((t, l) => t + l, 0);
-  const changed = differs || Math.abs(sum(litres) - sum(start)) > 0.0005;
+  const changed = differs || amounts.basis !== start.basis || Math.abs(sum(amounts.qty) - sum(start.qty)) > 0.0005;
   const mixes = ingredients.map((i) => ({ code: i.code, m: find(i.code) })).filter((x) => x.m && isMix(x.m.kind));
   const [proposal, setProposal] = useState<string[] | null>(null);
 
@@ -68,10 +70,10 @@ function RecipeSectionInner({ product: p }: { product: Product }) {
         <p className="text-label text-ink-muted">No recipe recorded.</p>
       ) : (
         <div className="space-y-2">
-          <RecipeAmounts lines={lines} litres={litres} onChange={setLitres} />
+          <RecipeAmounts lines={lines} amounts={amounts} recipePercents={saved} onChange={(next) => setAmounts(next)} />
           {changed ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption">
-              <span className="text-ink-muted">{differs ? "These amounts make a different recipe. Nothing is saved." : "Worked out for this batch. Nothing is saved."}</span>
+              <span className="text-ink-muted">{differs ? `These amounts make a different recipe (% by ${amounts.basis}). Nothing is saved.` : "Worked out for this batch. Nothing is saved."}</span>
               <button type="button" onClick={reset} className="inline-flex items-center gap-1 font-medium text-accent hover:underline">
                 <RotateCcw className="size-3" aria-hidden /> Back to the recipe
               </button>
