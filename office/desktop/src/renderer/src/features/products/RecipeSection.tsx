@@ -1,8 +1,9 @@
-import { Clock, Pencil } from "lucide-react";
-import { useState } from "react";
-import { parseAlternates } from "@technofluid/core";
+import { Clock, Pencil, RotateCcw } from "lucide-react";
+import { useMemo, useState } from "react";
+import { litresFromPercents, parseAlternates, parseRecipe, percentsFromLitres } from "@technofluid/core";
 import { Badge, Button } from "@/components/ui";
 import { useStaff } from "@/features/auth/session";
+import { RecipeAmounts, type AmountLine } from "@/features/recipes/RecipeAmounts";
 import { RecipeChangeDialog } from "@/features/recipes/RecipeChangeDialog";
 import { useRecipeRequests } from "@/hooks/useRecipeRequests";
 import { useStockItems } from "@/hooks/useStock";
@@ -11,11 +12,22 @@ import { isMix } from "@/services/stockService";
 import { canChangeRecipe } from "@/lib/access";
 import type { Product } from "@/services/productService";
 
+/** The recipe opens as this many litres, so the litres read as the percentages (Sharnya, 10 Dec 2026). */
+const START_LITRES = 100;
+
 /**
  * A product's recipe in its side panel, with "Change recipe" for Admin and Stock &
  * Production and the latest change request's status (waiting / approved / rejected).
+ * The recipe shows in litres and in kg side by side (Gaurav, 10 Dec 2026), as a calculator:
+ * any figure can be typed and the other unit follows; nothing is saved from here. Amounts that
+ * make a different recipe can be taken into "Change recipe".
  */
 export function RecipeSection({ product: p }: { product: Product }) {
+  // Starts again whenever the product or its saved recipe changes.
+  return <RecipeSectionInner key={`${p.sku}|${p.recipe.join(",")}`} product={p} />;
+}
+
+function RecipeSectionInner({ product: p }: { product: Product }) {
   const { role } = useStaff();
   const allowed = canChangeRecipe(role);
   const [open, setOpen] = useState(false);
@@ -23,7 +35,24 @@ export function RecipeSection({ product: p }: { product: Product }) {
   const latest = requests.status === "ready" ? requests.data[0] : undefined;
   const alternates = parseAlternates(p.recipeAlternates ?? []);
   const stock = useStockItems();
-  const find = materialFinder(stock.status === "ready" ? stock.data : []);
+  const find = useMemo(() => materialFinder(stock.status === "ready" ? stock.data : []), [stock]);
+  const ingredients = useMemo(() => parseRecipe(p.recipe), [p.recipe]);
+  const saved = ingredients.map((i) => (i.percentBp === null ? null : i.percentBp / 100));
+  const lines: AmountLine[] = ingredients.map((i, n) => {
+    const m = find(i.code);
+    return { key: `${n}-${i.code}`, code: i.code, densityKgPerL: m?.densityKgPerL ?? null, unknown: !m };
+  });
+  // Compared with how the saved recipe opens (so a recipe that doesn't make 100% isn't flagged by itself).
+  const [start] = useState(() => litresFromPercents(saved, START_LITRES));
+  const [litres, setLitres] = useState<number[]>(start);
+  const startPercents = percentsFromLitres(start);
+  const now = percentsFromLitres(litres);
+  const differs = now.some((x, i) => x !== startPercents[i]);
+  const reset = () => setLitres(start);
+  const sum = (xs: readonly number[]) => xs.reduce((t, l) => t + l, 0);
+  const changed = differs || Math.abs(sum(litres) - sum(start)) > 0.0005;
+  const mixes = ingredients.map((i) => ({ code: i.code, m: find(i.code) })).filter((x) => x.m && isMix(x.m.kind));
+  const [proposal, setProposal] = useState<string[] | null>(null);
 
   return (
     <section>
@@ -38,37 +67,44 @@ export function RecipeSection({ product: p }: { product: Product }) {
       {p.recipe.length === 0 ? (
         <p className="text-label text-ink-muted">No recipe recorded.</p>
       ) : (
-        <ul className="border-t border-line-row">
-          {p.recipe.map((item, i) => {
-            const [name, pct] = item.split("/");
-            const code = name?.trim().toLowerCase() ?? "";
-            const alts = alternates.filter((a) => a.main === code);
-            return (
-              <li key={i} className="border-b border-line-row py-2 text-label">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-ink">{name?.trim()}</span>
-                  {(() => {
-                    const m = find(code);
-                    return m && isMix(m.kind) ? (
-                      <Badge tone="neutral" className="mr-auto">
-                        {m.kind === "premix" ? "Premix" : "Blend"} · {m.stockMode === "stocked" ? "kept in stock" : "mixed on the spot"}
-                      </Badge>
-                    ) : null;
-                  })()}
-                  <span className="num text-ink-muted">{pct?.trim() ? `${pct.trim()}%` : "no %"}</span>
-                </div>
-                {alts.map((a) => (
-                  <div key={a.ingredient.code} className="mt-1 flex items-center justify-between pl-3 text-ink-muted">
-                    <span>
-                      or <span className="font-mono">{a.ingredient.code}</span>
-                    </span>
-                    <span className="num">{a.ingredient.percentBp === null ? "no %" : `${a.ingredient.percentBp / 100}%`}</span>
-                  </div>
-                ))}
-              </li>
-            );
-          })}
-        </ul>
+        <div className="space-y-2">
+          <RecipeAmounts lines={lines} litres={litres} onChange={setLitres} />
+          {changed ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption">
+              <span className="text-ink-muted">{differs ? "These amounts make a different recipe. Nothing is saved." : "Worked out for this batch. Nothing is saved."}</span>
+              <button type="button" onClick={reset} className="inline-flex items-center gap-1 font-medium text-accent hover:underline">
+                <RotateCcw className="size-3" aria-hidden /> Back to the recipe
+              </button>
+              {differs && allowed ? (
+                <button
+                  type="button"
+                  onClick={() => setProposal(ingredients.map((ing, i) => `${ing.code}/${now[i] ?? ""}`))}
+                  className="font-medium text-accent hover:underline"
+                >
+                  Use as new recipe…
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          {mixes.length || alternates.length ? (
+            <ul className="space-y-1 text-caption text-ink-muted">
+              {mixes.map(({ code, m }) => (
+                <li key={`mix-${code}`} className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-ink">{code}</span>
+                  <Badge tone="neutral">
+                    {m!.kind === "premix" ? "Premix" : "Blend"} · {m!.stockMode === "stocked" ? "kept in stock" : "mixed on the spot"}
+                  </Badge>
+                </li>
+              ))}
+              {alternates.map((a) => (
+                <li key={`alt-${a.main}-${a.ingredient.code}`}>
+                  Instead of <span className="font-mono text-ink">{a.main}</span>: <span className="font-mono text-ink">{a.ingredient.code}</span>
+                  {a.ingredient.percentBp === null ? " (no %)" : ` at ${a.ingredient.percentBp / 100}%`}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
       )}
       {latest ? (
         <p className="mt-3 flex flex-wrap items-center gap-1.5 text-caption text-ink-muted">
@@ -86,13 +122,16 @@ export function RecipeSection({ product: p }: { product: Product }) {
           </span>
         </p>
       ) : null}
-      {open ? (
+      {open || proposal ? (
         <RecipeChangeDialog
           target={{ productKey: p.productKey }}
           productName={[p.name, p.grade].filter(Boolean).join(" ")}
-          currentRecipe={p.recipe}
+          currentRecipe={proposal ?? p.recipe}
           currentAlternates={p.recipeAlternates}
-          onClose={() => setOpen(false)}
+          onClose={() => {
+            setOpen(false);
+            setProposal(null);
+          }}
         />
       ) : null}
     </section>

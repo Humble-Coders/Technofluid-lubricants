@@ -1,11 +1,13 @@
 import clsx from "clsx";
 import { AlertTriangle, Clock, Plus, X } from "lucide-react";
 import { useId, useMemo, useState } from "react";
-import { parseAlternates, parseRecipe } from "@technofluid/core";
+import { parseAlternates, parseRecipe, percentsFromLitres } from "@technofluid/core";
 import { Banner, Button, Dialog, Field, IconButton, Input, Select } from "@/components/ui";
 import { useStaff } from "@/features/auth/session";
 import { useRecipeRequests } from "@/hooks/useRecipeRequests";
 import { useStockItems } from "@/hooks/useStock";
+import { materialFinder } from "@/features/stock/reviewModel";
+import { RecipeAmounts, type AmountLine } from "./RecipeAmounts";
 import { requestRecipeChange, type AlternateInput, type RecipeLineInput, type RecipeTarget } from "@/services/recipeService";
 
 interface Row {
@@ -42,6 +44,8 @@ const altRowsFrom = (alternates: string[]): AltRow[] =>
  * (they're notified under Approvals); an Admin's own change applies at once. Either way
  * it covers every pack size of the product + grade. The percents must total 100%.
  * Only an Admin sets alternate materials (each with its own %).
+ * Under the percents the same recipe shows in litres and in kg (Gaurav, 10 Dec 2026): typing an
+ * amount in either works out the percents, and typing a percent updates the amounts.
  */
 export function RecipeChangeDialog({
   target,
@@ -71,6 +75,8 @@ export function RecipeChangeDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  /** The batch the amounts are shown for, in litres; the percents are of this. */
+  const [batch, setBatch] = useState(100);
 
   const items = useStockItems();
   const requests = useRecipeRequests(target);
@@ -79,6 +85,26 @@ export function RecipeChangeDialog({
     () => (items.status === "ready" ? items.data.filter((i) => i.kind !== "product_pool" && i.code) : []),
     [items],
   );
+
+  const find = useMemo(() => materialFinder(items.status === "ready" ? items.data : []), [items]);
+  const amountLines: AmountLine[] = rows.map((r) => {
+    const code = r.code.trim().toLowerCase();
+    const m = code ? find(code) : null;
+    return { key: r.key, code: code || "—", densityKgPerL: m?.densityKgPerL ?? null, unknown: Boolean(code) && !m };
+  });
+  const litres = rows.map((r) => {
+    const p = Number(r.percent);
+    return r.percent.trim() && Number.isFinite(p) && p > 0 ? Math.round(batch * p * 10) / 1000 : 0;
+  });
+  // Amounts typed in litres or kg → the percents they make, and the new batch.
+  const typeAmounts = (next: number[]) => {
+    const sum = next.reduce((t, l) => t + l, 0);
+    if (sum <= 0) return;
+    const pct = percentsFromLitres(next);
+    setRows((rs) => rs.map((r, i) => ({ ...r, percent: next[i]! > 0 && pct[i] !== null ? String(pct[i]) : "" })));
+    setBatch(Math.round(sum * 1000) / 1000);
+    setError(null);
+  };
 
   const total = rows.reduce((sum, r) => sum + (Number(r.percent) || 0), 0);
   const totalOk = Math.abs(total - 100) < 0.005;
@@ -249,6 +275,13 @@ export function RecipeChangeDialog({
               Total {Math.round(total * 100) / 100}%{totalOk ? "" : " (must be 100%)"}
             </span>
           </div>
+        </div>
+
+        <div className="space-y-2 border-t border-line-row pt-4">
+          <p className="text-label font-medium text-ink">
+            In litres and kg <span className="font-normal text-ink-muted">(type an amount in either and the percents follow)</span>
+          </p>
+          <RecipeAmounts lines={amountLines} litres={litres} onChange={typeAmounts} disabled={busy} />
         </div>
 
         {isAdmin ? (

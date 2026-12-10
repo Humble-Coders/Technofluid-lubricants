@@ -698,7 +698,17 @@ function ProductPanel({
             </Detail>
             <Detail label="Category">{CATEGORY_LABEL[p.category] ?? p.category}</Detail>
             <Detail label="Pack size">{formatQuantity(toMilli(p.packQty), p.baseUnit)}</Detail>
-            <Detail label="Density">{p.densityKgPerL ? `${p.densityKgPerL} kg/L` : "-"}</Detail>
+            <Detail label="Density">
+              {p.densityKgPerL ? (
+                `${p.densityKgPerL} kg/L`
+              ) : weight?.recipeDensity ? (
+                <span title={`Worked out from the recipe: ${weight.recipeDensity.text}`}>
+                  {weight.recipeDensity.densityKgPerL} kg/L <span className="text-caption text-ink-muted">from the recipe</span>
+                </span>
+              ) : (
+                "-"
+              )}
+            </Detail>
             <Detail label="GST">{p.gstPct}%</Detail>
             <Detail label="HSN code">{p.hsnCode ?? "-"}</Detail>
             <Detail label="Sold to">{p.segment === "Both" ? "All buyers" : (p.segment ?? "Not set")}</Detail>

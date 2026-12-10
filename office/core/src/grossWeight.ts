@@ -370,6 +370,8 @@ export interface GrossWeight {
   warnings: string[];
   /** Worth knowing but doesn't change the gross weight (e.g. a packing weight still missing on a grease pack). */
   notes: string[];
+  /** An oil with no density of its own: the one worked out from its recipe, if it could be. */
+  recipeDensity: { densityKgPerL: number; text: string } | null;
 }
 
 /** Gross weight of one pack, with every step of how it was worked out. */
@@ -400,14 +402,15 @@ export function grossWeight(p: WeightProduct, items: readonly WeightItem[]): Gro
     if (missing.length) {
       (masterNet === undefined ? warnings : notes).push(`Packing weight not known yet${masterNet === undefined ? ", counted as 0" : ""}: ${missing.join(", ")}.`);
     }
-    return { netGrams, netText, noDensity: false, lines, packingGrams, grossGrams, grossIsPackSize: true, warnings, notes };
+    return { netGrams, netText, noDensity: false, lines, packingGrams, grossGrams, grossIsPackSize: true, warnings, notes, recipeDensity: null };
   }
 
   let netGrams = 0;
   let netText = "";
   let noDensity = false;
+  let fromRecipe: { densityKgPerL: number; text: string } | null = null;
   if (p.baseUnit === "L") {
-    const fromRecipe = p.densityKgPerL ? null : recipeDensity(p.recipe ?? [], items);
+    fromRecipe = p.densityKgPerL ? null : recipeDensity(p.recipe ?? [], items);
     const density = p.densityKgPerL ?? fromRecipe?.densityKgPerL ?? null;
     if (density) {
       netGrams = Math.round(p.packQty * density * 1000);
@@ -422,7 +425,7 @@ export function grossWeight(p: WeightProduct, items: readonly WeightItem[]): Gro
     netText = `${trim(p.packQty)} kg`;
   }
   if (missing.length) warnings.push(`Not known yet, counted as 0: ${missing.join(", ")}.`);
-  return { netGrams, netText, noDensity, lines, packingGrams, grossGrams: round2(netGrams + packingGrams), grossIsPackSize: false, warnings, notes };
+  return { netGrams, netText, noDensity, lines, packingGrams, grossGrams: round2(netGrams + packingGrams), grossIsPackSize: false, warnings, notes, recipeDensity: fromRecipe };
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
