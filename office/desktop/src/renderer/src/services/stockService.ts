@@ -10,7 +10,7 @@ import {
   type Unsubscribe,
 } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
-import type { BaseUnit } from "@technofluid/core";
+import { densityResolver, type BaseUnit, type Density } from "@technofluid/core";
 import { db, functions } from "@/lib/firebase";
 import { friendlyError } from "./callErrors";
 
@@ -48,7 +48,17 @@ export interface StockItem {
   recipeAlternates: string[];
   /** Premixes / blends only; "stocked" (kept in stock, Gaurav 13 Dec) unless an Admin changed it. */
   stockMode: StockMode | null;
+  /**
+   * The density in use (Gaurav, 14 Dec 2026): measured → calculated from the recipe → as given.
+   * Worked out by useStockItems (withDensities); raw materials just have theirs.
+   */
   densityKgPerL: number | null;
+  /** The density as stored (master / Sheet 2 / typed in) — what edit forms change. */
+  givenDensityKgPerL: number | null;
+  /** Premixes, blends, product stock: the actual density measured after a batch. */
+  measuredDensityKgPerL: number | null;
+  /** Where densityKgPerL came from (null until worked out, or when there's none). */
+  density: Density | null;
   /** Consumables: empty weight in grams, set in the app (gross weight). null = not set here. */
   emptyWeightGrams: number | null;
   aliases: string[];
@@ -114,6 +124,9 @@ export function toStockItem(id: string, d: DocumentData): StockItem {
       : [],
     stockMode: d.kind === "premix" || d.kind === "blend" ? (d.stockMode === "breakDown" ? "breakDown" : "stocked") : null,
     densityKgPerL: typeof d.densityKgPerL === "number" ? d.densityKgPerL : null,
+    givenDensityKgPerL: typeof d.densityKgPerL === "number" ? d.densityKgPerL : null,
+    measuredDensityKgPerL: typeof d.measuredDensityKgPerL === "number" ? d.measuredDensityKgPerL : null,
+    density: null,
     emptyWeightGrams: typeof d.emptyWeightGrams === "number" ? d.emptyWeightGrams : null,
     aliases: Array.isArray(d.aliases) ? d.aliases.filter((a: unknown): a is string => typeof a === "string") : [],
     onHandMilli: typeof d.onHandMilli === "number" ? d.onHandMilli : 0,
@@ -145,6 +158,19 @@ function toMovement(id: string, d: DocumentData): StockMovement {
 }
 
 /** Every stock item that isn't deleted, sorted by name. */
+/**
+ * Every item's density in use: premixes, blends and product stock measured → calculated (their
+ * own recipe, or their product's) → given (density.ts). `productRecipes`: productKey → recipe.
+ */
+export function withDensities(items: StockItem[], productRecipes: ReadonlyMap<string, readonly string[]>): StockItem[] {
+  const given = items.map((i) => ({ ...i, densityKgPerL: i.givenDensityKgPerL }));
+  const r = densityResolver(given, (k) => productRecipes.get(k) ?? null);
+  return given.map((i) => {
+    const d = r.ofItem(i);
+    return { ...i, densityKgPerL: d?.densityKgPerL ?? null, density: d };
+  });
+}
+
 export function watchStockItems(onChange: (items: StockItem[]) => void, onError: (e: Error) => void): Unsubscribe {
   return onSnapshot(
     query(collection(db, "stockItems"), where("deleted", "==", false)),
@@ -255,6 +281,8 @@ export interface StockItemInput {
   aliases?: string[];
   /** Consumables only; left as it is when not sent. */
   emptyWeightGrams?: number | null;
+  /** Premixes / blends: the measured density; left as it is when not sent, null clears it. */
+  measuredDensityKgPerL?: number | null;
 }
 
 export function saveStockItem(input: StockItemInput): Promise<{ itemId: string }> {
@@ -267,6 +295,11 @@ export function saveStockItem(input: StockItemInput): Promise<{ itemId: string }
  */
 export function linkCodesToProductStock(poolId: string, aliases: string[], recipeUse: "sold" | "both"): Promise<{ itemId: string }> {
   return call("saveStockItem", { itemId: poolId, aliases, recipeUse });
+}
+
+/** A product's measured density (Gaurav, 14 Dec 2026), kept on its stock; null clears it. */
+export function saveProductMeasuredDensity(poolId: string, measuredDensityKgPerL: number | null): Promise<{ itemId: string }> {
+  return call("saveStockItem", { itemId: poolId, measuredDensityKgPerL });
 }
 
 export function deleteStockItem(itemId: string): Promise<{ itemId: string }> {

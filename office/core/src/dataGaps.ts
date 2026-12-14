@@ -19,6 +19,7 @@
  */
 
 import { caseTotal, missingPackingWeights } from "./grossWeight";
+import { densityResolver } from "./density";
 
 export type GapSection = "price" | "hsn" | "density" | "unit" | "itemDensity" | "code" | "recipe" | "question" | "weight" | "old";
 
@@ -56,6 +57,9 @@ export interface GapStockItem {
   densityKgPerL: number | null;
   aliases: readonly string[];
   recipe: readonly string[];
+  /** Premixes, blends, product stock: the measured density, when typed in (density.ts). */
+  measuredDensityKgPerL?: number | null;
+  productKey?: string | null;
 }
 
 export type GapAction = "notNeeded" | "answer" | "keep" | "remove";
@@ -159,21 +163,29 @@ export function dataGaps(input: { products: readonly GapProduct[]; items: readon
     if (p.dealerPricePaise !== null && p.distributorPricePaise !== null) continue;
     add({ id: `price:${p.sku}`, section: "price", title: fullName(p), detail: p.packLabel, skus: [p.sku], itemId: null, usedBy: [] });
   }
+  // Densities (Gaurav, 14 Dec): measured → calculated from the recipe → from the master. Only
+  // something with none of the three is asked for — and the raw materials a calculation needs.
+  const densities = densityResolver(input.items, (k) => pools.get(k)?.find((p) => p.recipe.length > 0)?.recipe ?? null);
+  const poolOf = new Map(input.items.filter((i) => i.kind === "product_pool" && i.productKey).map((i) => [i.productKey!, i]));
+
   // 2–4. Per product (every pack shares it): HSN, density (litre products), recipe.
   for (const [key, list] of pools) {
     const title = fullName(list[0]!);
     const skus = list.map((p) => p.sku);
     if (list.some((p) => !p.hsnCode)) add({ id: `hsn:${key}`, section: "hsn", title, detail: packs(list), skus, itemId: null, usedBy: [] });
-    if (list.some((p) => p.baseUnit === "L" && p.densityKgPerL === null)) add({ id: `density:${key}`, section: "density", title, detail: packs(list), skus, itemId: null, usedBy: [] });
+    const measured = poolOf.get(key)?.measuredDensityKgPerL ?? null;
+    if (list.some((p) => p.baseUnit === "L" && !densities.ofProduct({ ...p, measuredDensityKgPerL: measured }))) add({ id: `density:${key}`, section: "density", title, detail: packs(list), skus, itemId: null, usedBy: [] });
     if (list.every((p) => p.recipe.length === 0)) add({ id: `recipe:${key}`, section: "recipe", title, detail: packs(list), skus, itemId: null, usedBy: [] });
   }
 
-  // 5–6. Stock items: unit not set; liquids (raw materials, premixes, blends) without a density.
+  // 5–6. Stock items: unit not set; raw materials (L or kg — recipes need them for the calculation),
+  // premixes and blends with no density at all.
   const materials = input.items.filter((i) => i.kind !== "product_pool");
   for (const i of materials) {
     const what = i.kind.replace("_", " ");
     if (!i.unitSet) add({ id: `unit:${i.id}`, section: "unit", title: i.name, detail: what, skus: [], itemId: i.id, usedBy: [] });
-    if (i.kind !== "consumable" && i.unitSet && i.baseUnit === "L" && i.densityKgPerL === null) {
+    const needs = i.kind === "raw_material" ? i.baseUnit !== "piece" && i.densityKgPerL === null : i.baseUnit === "L" && !densities.ofItem(i);
+    if (i.kind !== "consumable" && i.unitSet && needs) {
       add({ id: `itemDensity:${i.id}`, section: "itemDensity", title: i.name, detail: what, skus: [], itemId: i.id, usedBy: [] });
     }
   }

@@ -33,6 +33,18 @@ const w150 = item({ id: "rm-w150", kind: "raw_material", name: "w150", code: "w1
 const ids = (gaps: ReturnType<typeof dataGaps>) => gaps.filter((g) => !g.id.startsWith("question:")).map((g) => g.id);
 
 describe("data gaps (To fill in)", () => {
+  it("densities (Gaurav, 14 Dec): only asked for when none can be found; raw materials in kg too", () => {
+    // No master density, but the recipe gives one (h68 → w150 0.822): not asked.
+    expect(ids(dataGaps({ products: [product({ densityKgPerL: null })], items: [item({}), w150], decisions: [] }))).not.toContain("density:hydraulic-oil-68");
+    // A raw material with no density blocks the calculation: the raw material is asked for (even in kg),
+    // and the product too when it has no master density either.
+    const ppd = item({ id: "rm-ppd", kind: "raw_material", name: "ppd", code: "ppd", baseUnit: "kg", densityKgPerL: null, recipe: [] });
+    const blocked = ids(dataGaps({ products: [product({ densityKgPerL: null, recipe: ["w150/99.8", "ppd/0.2"] })], items: [w150, ppd], decisions: [] }));
+    expect(blocked).toEqual(expect.arrayContaining(["itemDensity:rm-ppd", "density:hydraulic-oil-68"]));
+    // A blend with no Sheet 2 density but a recipe that works out: not asked.
+    expect(ids(dataGaps({ products: [product({})], items: [item({ densityKgPerL: null }), w150], decisions: [] }))).not.toContain("itemDensity:bl-h68");
+  });
+
   it("a complete product and its materials leave only the questions", () => {
     const gaps = dataGaps({ products: [product({})], items: [item({}), w150], decisions: [] });
     expect(ids(gaps)).toEqual([]);

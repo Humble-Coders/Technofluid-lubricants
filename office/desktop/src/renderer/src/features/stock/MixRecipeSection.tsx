@@ -41,7 +41,7 @@ export function MixRecipeSection({ item }: { item: StockItem }) {
         name: item.name,
         code: item.code,
         baseUnit: item.unitSet ? item.baseUnit : null,
-        densityKgPerL: item.densityKgPerL,
+        densityKgPerL: item.givenDensityKgPerL,
         aliases: item.aliases,
         stockMode: next,
       });

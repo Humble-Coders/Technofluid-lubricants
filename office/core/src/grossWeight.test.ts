@@ -51,8 +51,13 @@ describe("gross weight of one pack", () => {
     expect(recipeDensity(["nh/50", "w150/50"], [nh, w150])?.densityKgPerL).toBe(0.8425);
     expect(recipeDensity(["nh/60", "w150/30"], [nh, w150])).toBeNull();
     expect(recipeDensity(["nh/50", "x/50"], [nh])).toBeNull();
-    // The product's own density wins.
-    expect(grossWeight({ ...twoT, densityKgPerL: 0.88 }, [nh]).netGrams).toBe(15_400);
+    // Gaurav, 14 Dec: the calculated density wins over the master's; a measured one wins over both.
+    expect(grossWeight({ ...twoT, densityKgPerL: 0.88 }, [nh]).netGrams).toBe(14_438);
+    const measured = grossWeight({ ...twoT, densityKgPerL: 0.88, measuredDensityKgPerL: 0.83 }, [nh]);
+    expect(measured.netGrams).toBe(14_525);
+    expect(measured.density?.source).toBe("measured");
+    // Can't be calculated yet (a material has no density): the master's is used meanwhile.
+    expect(grossWeight({ ...twoT, densityKgPerL: 0.88, recipe: ["nh/50", "x/50"] }, [nh]).density).toMatchObject({ densityKgPerL: 0.88, source: "given" });
   });
 
   it("a weight set in the app wins over Sheet1; a new part is found by name", () => {

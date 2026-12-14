@@ -2,7 +2,8 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import clsx from "clsx";
 import { AlertTriangle, Boxes, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { formatQuantity, indiaDate, parseQuantityToMilli, inOtherUnit } from "@technofluid/core";
+import { densityResolver, formatQuantity, indiaDate, parseQuantityToMilli, inOtherUnit } from "@technofluid/core";
+import { DensityDetail } from "@/features/products/DensityDetail";
 import {
   Badge,
   Banner,
@@ -29,6 +30,8 @@ import {
   isMix,
   newRequestId,
   recordStockMovements,
+  saveProductMeasuredDensity,
+  saveStockItem,
   type ItemKind,
   type StockItem,
 } from "@/services/stockService";
@@ -151,6 +154,7 @@ export function LiveStock({
         <ItemPanel
           key={selected.id}
           item={selected}
+          items={list}
           products={products}
           canEdit={canEdit}
           onClose={() => setSelectedId(null)}
@@ -274,8 +278,10 @@ function Panel({ title, subtitle, onClose, actions, children }: {
   );
 }
 
-export function ItemPanel({ item, products, canEdit, onClose }: {
+export function ItemPanel({ item, items, products, canEdit, onClose }: {
   item: StockItem;
+  /** The whole stock list — for a premix's / blend's / product's calculated density. */
+  items: StockItem[];
   products: Product[];
   canEdit: boolean;
   onClose: () => void;
@@ -327,6 +333,34 @@ export function ItemPanel({ item, products, canEdit, onClose }: {
           {item.aliases.length ? <p className="mt-2 text-caption text-ink-subtle">Also called {item.aliases.join(", ")}</p> : null}
         </section>
 
+        {/* Premixes, blends, product stock: which density is used, and the measured one (Gaurav, 14 Dec). */}
+        {(isMix(item.kind) || isPool) && item.unitSet && item.baseUnit !== "piece" ? (
+          <section className="mt-4">
+            <p className="text-label text-ink-muted">Density</p>
+            <DensityDetail
+              density={item.density}
+              given={item.givenDensityKgPerL}
+              calculated={calculatedOf(item, items, products)}
+              measured={item.measuredDensityKgPerL}
+              canMeasure={canEdit}
+              onSaveMeasured={(v) =>
+                isPool
+                  ? saveProductMeasuredDensity(item.id, v)
+                  : saveStockItem({
+                      itemId: item.id,
+                      name: item.name,
+                      code: item.code,
+                      baseUnit: item.baseUnit,
+                      densityKgPerL: item.givenDensityKgPerL,
+                      aliases: item.aliases,
+                      ...(item.stockMode ? { stockMode: item.stockMode } : {}),
+                      measuredDensityKgPerL: v,
+                    })
+              }
+            />
+          </section>
+        ) : null}
+
         <Section title="History">
           <MovementList state={history} canEdit={canEdit} showItem={false} emptyText="No stock recorded for this item yet." />
         </Section>
@@ -336,6 +370,12 @@ export function ItemPanel({ item, products, canEdit, onClose }: {
       {deleting ? <DeleteItemDialog item={item} onClose={() => setDeleting(false)} onDeleted={onClose} /> : null}
     </Panel>
   );
+}
+
+/** A premix's / blend's / product stock's density calculated from its recipe, or null. */
+function calculatedOf(item: StockItem, items: StockItem[], products: Product[]): number | null {
+  const recipe = isMix(item.kind) ? item.recipe : (products.find((p) => p.productKey === item.productKey && p.recipe.length > 0)?.recipe ?? []);
+  return densityResolver(items).calculate(recipe)?.densityKgPerL ?? null;
 }
 
 /**

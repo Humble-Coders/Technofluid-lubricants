@@ -22,7 +22,20 @@ import {bad, BASE_UNITS, isMixKind, ITEMS, STOCK_MODES, type BaseUnit, type Stoc
  *    through requestRecipeChange, never here.
  *  - Consumables: `emptyWeightGrams` (gross weight of packs, client 6 Dec 2026) — left as it is
  *    when not sent, cleared with null.
+ *  - Premixes, blends and product stock: `measuredDensityKgPerL` — the actual density measured
+ *    after a batch (Gaurav, 14 Dec 2026); it wins over the calculated and the given density.
+ *    Left as it is when not sent, cleared with null.
  */
+
+/** A measured density from the request: undefined = not sent, null = clear it. */
+function measuredDensity(value: unknown): number | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0.3 || value > 3) {
+    bad("Measured density must be between 0.3 and 3 kg per litre.");
+  }
+  return Math.round((value as number) * 10_000) / 10_000;
+}
 
 const KINDS = ["raw_material", "consumable", "premix", "blend"] as const;
 const KIND_WORD: Record<string, string> = {raw_material: "raw material", consumable: "consumable", premix: "premix", blend: "blend"};
@@ -54,6 +67,17 @@ export const saveStockItem = onCall({region: "us-central1"}, async (request) => 
       // The one thing set here on a product's stock: the codes recipes use for it — a
       // product that's also used in blending (e.g. TOY: sold as it is AND a base oil),
       // so selling and blending share one stock (client, 30 Nov 2026).
+      // Its measured density (Gaurav, 14 Dec 2026): one per product, shared by its packs.
+      if (Object.keys(data).every((k) => ["itemId", "measuredDensityKgPerL"].includes(k)) && data.measuredDensityKgPerL !== undefined) {
+        tx.update(ref, {
+          measuredDensityKgPerL: measuredDensity(data.measuredDensityKgPerL),
+          measuredDensityAt: now,
+          measuredDensityBy: by,
+          updatedAt: now,
+          updatedBy: by,
+        });
+        return {itemId: ref.id};
+      }
       if (Object.keys(data).every((k) => ["itemId", "aliases", "recipeUse"].includes(k)) && Array.isArray(data.aliases)) {
         const aliases = [...new Set((data.aliases as unknown[]).filter((a): a is string => typeof a === "string").map((a) => a.replace(/\s+/g, " ").trim()).filter(Boolean))];
         if (aliases.length > 20 || aliases.some((a) => a.length > 60)) bad("At most 20 codes of up to 60 characters.");
@@ -124,6 +148,13 @@ export const saveStockItem = onCall({region: "us-central1"}, async (request) => 
       emptyWeight = {emptyWeightGrams: w === null ? null : Math.round(w * 10) / 10};
     }
 
+    let measured: Record<string, unknown> = {};
+    const m = measuredDensity(data.measuredDensityKgPerL);
+    if (m !== undefined) {
+      if (!isMixKind(kind)) bad("Only premixes, blends and products have a measured density.");
+      measured = {measuredDensityKgPerL: m, measuredDensityAt: now, measuredDensityBy: by};
+    }
+
     let stockMode: StockMode | null = null;
     if (isMixKind(kind)) {
       const current = (existing?.stockMode as StockMode | undefined) ?? "stocked";
@@ -151,6 +182,7 @@ export const saveStockItem = onCall({region: "us-central1"}, async (request) => 
       aliases,
       ...(stockMode ? {stockMode} : {}),
       ...emptyWeight,
+      ...measured,
       updatedAt: now,
       updatedBy: by,
     };
