@@ -31,6 +31,9 @@ import { isMix, type JournalLine, type StockItem } from "@/services/stockService
  * and the entry then goes to an Admin for approval with it. Admin-set alternates can be
  * used instead of a line; their own % decides how much is needed.
  *
+ * Kept in stock by default (Gaurav, 13 Dec 2026): Sheet 2 premixes/blends (r5, w150vi10kg…)
+ * are blended separately, so a product takes them from stock like a base oil.
+ *
  * Multi-level (Sharnya, 23 Oct 2026): a premix/blend that is mixed on the spot is
  * broken down into its own recipe ("via r5"), so only what is really taken from stock
  * is deducted; one kept in stock is deducted as itself. Premixes and blends are made
@@ -120,7 +123,7 @@ export function materialFinder(items: StockItem[]) {
 
 /** Whether a material is followed into its own recipe (a premix/blend mixed on the spot). */
 const breakDownOf = (m: StockItem): RecipeIngredient[] | null =>
-  isMix(m.kind) && m.stockMode !== "stocked" && m.unitSet && m.recipe.length > 0 ? parseRecipe(m.recipe) : null;
+  isMix(m.kind) && m.stockMode === "breakDown" && m.unitSet && m.recipe.length > 0 ? parseRecipe(m.recipe) : null;
 
 /** The recipe of what is made: a product stock pool (shared by its packs) or a premix/blend. */
 export function recipeFor(made: StockItem, products: Product[]): RecipeIngredient[] {

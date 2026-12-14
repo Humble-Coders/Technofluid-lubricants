@@ -17,8 +17,8 @@ import {bad, BASE_UNITS, isMixKind, ITEMS, STOCK_MODES, type BaseUnit, type Stoc
  *    none until an Admin sets it (Sharnya, 23 Oct 2026); no stock is recorded for
  *    it meanwhile. New items always need a unit.
  *  - Delete is soft and only when nothing is on hand (count it to 0 first).
- *  - Premixes / blends: `stockMode` "breakDown" (mixed on the spot, the default) or
- *    "stocked" (kept in stock); only an Admin changes it. Their recipe is changed
+ *  - Premixes / blends: `stockMode` "stocked" (kept in stock, the default — Gaurav, 13 Dec 2026)
+ *    or "breakDown" (mixed on the spot); only an Admin changes it. Their recipe is changed
  *    through requestRecipeChange, never here.
  *  - Consumables: `emptyWeightGrams` (gross weight of packs, client 6 Dec 2026) — left as it is
  *    when not sent, cleared with null.
@@ -126,7 +126,7 @@ export const saveStockItem = onCall({region: "us-central1"}, async (request) => 
 
     let stockMode: StockMode | null = null;
     if (isMixKind(kind)) {
-      const current = (existing?.stockMode as StockMode | undefined) ?? "breakDown";
+      const current = (existing?.stockMode as StockMode | undefined) ?? "stocked";
       const asked = data.stockMode ?? current;
       if (!(STOCK_MODES as readonly string[]).includes(asked)) bad("Stock mode must be breakDown or stocked.");
       if (asked !== current && caller.role !== "admin") bad("Only an Admin can change whether it's mixed on the spot or kept in stock.");

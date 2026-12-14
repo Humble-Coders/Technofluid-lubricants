@@ -85,7 +85,7 @@ for (const r of rows) {
     if (MIX.includes(r.kind) && !(match.appEdited ?? []).includes("recipe") && !sameList(match.recipe ?? [], r.recipe)) {
       patch.recipe = r.recipe;
     }
-    if (MIX.includes(r.kind) && !match.stockMode) patch.stockMode = "breakDown";
+    if (MIX.includes(r.kind) && !match.stockMode) patch.stockMode = "stocked";
     if (Object.keys(patch).length === 0) {
       report.unchanged.push(name);
       continue;
@@ -105,7 +105,7 @@ for (const r of rows) {
     densityKgPerL: density,
     aliases,
     productKey: null,
-    ...(MIX.includes(r.kind) ? { recipe: r.recipe, recipeAlternates: [], stockMode: "breakDown" } : {}),
+    ...(MIX.includes(r.kind) ? { recipe: r.recipe, recipeAlternates: [], stockMode: "stocked" } : {}),
     onHandMilli: 0,
     lastMovementAt: null,
     deleted: false,

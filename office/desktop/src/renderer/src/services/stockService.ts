@@ -46,7 +46,7 @@ export interface StockItem {
   /** Premixes / blends: their own recipe ("code/percent") and Admin-set alternates. */
   recipe: string[];
   recipeAlternates: string[];
-  /** Premixes / blends only; "breakDown" (mixed on the spot) unless an Admin changed it. */
+  /** Premixes / blends only; "stocked" (kept in stock, Gaurav 13 Dec) unless an Admin changed it. */
   stockMode: StockMode | null;
   densityKgPerL: number | null;
   /** Consumables: empty weight in grams, set in the app (gross weight). null = not set here. */
@@ -112,7 +112,7 @@ export function toStockItem(id: string, d: DocumentData): StockItem {
     recipeAlternates: Array.isArray(d.recipeAlternates)
       ? d.recipeAlternates.filter((x: unknown): x is string => typeof x === "string")
       : [],
-    stockMode: d.kind === "premix" || d.kind === "blend" ? (d.stockMode === "stocked" ? "stocked" : "breakDown") : null,
+    stockMode: d.kind === "premix" || d.kind === "blend" ? (d.stockMode === "breakDown" ? "breakDown" : "stocked") : null,
     densityKgPerL: typeof d.densityKgPerL === "number" ? d.densityKgPerL : null,
     emptyWeightGrams: typeof d.emptyWeightGrams === "number" ? d.emptyWeightGrams : null,
     aliases: Array.isArray(d.aliases) ? d.aliases.filter((a: unknown): a is string => typeof a === "string") : [],
