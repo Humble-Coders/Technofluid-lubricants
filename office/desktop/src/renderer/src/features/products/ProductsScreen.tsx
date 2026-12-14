@@ -7,6 +7,7 @@ import {
   formatINR,
   formatKg,
   formatQuantity,
+  densityResolver,
   grossWeight,
   type GrossWeight,
   packPricePaise,
@@ -46,6 +47,8 @@ import { BulkTaxDialog } from "./BulkTaxDialog";
 import { ProductEditor } from "./ProductEditor";
 import { RecipeSection } from "./RecipeSection";
 import { GrossWeightSection } from "./GrossWeightSection";
+import { DensityDetail } from "./DensityDetail";
+import { saveProductMeasuredDensity, type StockItem } from "@/services/stockService";
 import { ProductHistory } from "./ProductHistory";
 import { filterMaterials, MaterialsList, type MaterialKind } from "./MaterialsList";
 
@@ -122,7 +125,15 @@ export function ProductsScreen() {
   const materials = useMemo(() => (show === "products" ? [] : filterMaterials(allItems, show, search)), [allItems, show, search]);
   const materialsTotal = useMemo(() => (show === "products" ? 0 : filterMaterials(allItems, show, "").length), [allItems, show]);
   // Gross weight of one pack (client, 6 Dec 2026) — updates as packing weights are filled in.
-  const weights = useMemo(() => new Map(products.map((p) => [p.sku, grossWeight(p, allItems)])), [products, allItems]);
+  // A product's measured density is kept on its stock (one per product, shared by its packs).
+  const poolByKey = useMemo(() => new Map(allItems.filter((i) => i.kind === "product_pool" && i.productKey).map((i) => [i.productKey!, i])), [allItems]);
+  const weights = useMemo(
+    () =>
+      new Map(
+        products.map((p) => [p.sku, grossWeight({ ...p, measuredDensityKgPerL: poolByKey.get(p.productKey ?? "")?.measuredDensityKgPerL ?? null }, allItems)]),
+      ),
+    [products, allItems, poolByKey],
+  );
   const selectedItem = showingProducts ? null : (allItems.find((i) => i.id === selectedItemId) ?? null);
   const changeShow = (v: ShowFilter) => {
     if (!leaveForm()) return;
@@ -207,7 +218,7 @@ export function ProductsScreen() {
 
   const panel = !showingProducts ? (
     selectedItem ? (
-      <ItemPanel key={selectedItem.id} item={selectedItem} products={products} canEdit={canEditStock(role)} onClose={() => setSelectedItemId(null)} />
+      <ItemPanel key={selectedItem.id} item={selectedItem} items={allItems} products={products} canEdit={canEditStock(role)} onClose={() => setSelectedItemId(null)} />
     ) : null
   ) : adding ? (
     <SidePanel label={adding.from ? `Copy of ${adding.from.name}` : "New product"} onClose={() => select(null)}>
@@ -234,6 +245,9 @@ export function ProductsScreen() {
       key={selected.sku}
       product={selected}
       weight={weights.get(selected.sku) ?? null}
+      pool={poolByKey.get(selected.productKey ?? "") ?? null}
+      calculatedDensity={densityResolver(allItems).calculate(selected.recipe)?.densityKgPerL ?? null}
+      canMeasure={canEditStock(role)}
       showPrices={showPrices}
       canEdit={canEdit}
       onDirtyChange={onDirtyChange}
@@ -573,6 +587,9 @@ function PriceCell({ paise, per }: { paise: number | null; per: string | null })
 function ProductPanel({
   product: p,
   weight,
+  pool,
+  calculatedDensity,
+  canMeasure,
   showPrices,
   canEdit,
   onDirtyChange,
@@ -582,6 +599,10 @@ function ProductPanel({
 }: {
   product: Product;
   weight: GrossWeight | null;
+  /** The product's stock, where its measured density is kept. */
+  pool: StockItem | null;
+  calculatedDensity: number | null;
+  canMeasure: boolean;
   showPrices: boolean;
   canEdit: boolean;
   onDirtyChange: (dirty: boolean) => void;
@@ -699,12 +720,17 @@ function ProductPanel({
             <Detail label="Category">{CATEGORY_LABEL[p.category] ?? p.category}</Detail>
             <Detail label="Pack size">{formatQuantity(toMilli(p.packQty), p.baseUnit)}</Detail>
             <Detail label="Density">
-              {p.densityKgPerL ? (
+              {p.baseUnit === "L" ? (
+                <DensityDetail
+                  density={weight?.density ?? null}
+                  given={p.densityKgPerL}
+                  calculated={calculatedDensity}
+                  measured={pool?.measuredDensityKgPerL ?? null}
+                  canMeasure={canMeasure && pool !== null}
+                  onSaveMeasured={(v) => saveProductMeasuredDensity(pool!.id, v)}
+                />
+              ) : p.densityKgPerL ? (
                 `${p.densityKgPerL} kg/L`
-              ) : weight?.recipeDensity ? (
-                <span title={`Worked out from the recipe: ${weight.recipeDensity.text}`}>
-                  {weight.recipeDensity.densityKgPerL} kg/L <span className="text-caption text-ink-muted">from the recipe</span>
-                </span>
               ) : (
                 "-"
               )}

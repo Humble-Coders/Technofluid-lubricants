@@ -29,7 +29,7 @@ export function MixRecipeSection({ item }: { item: StockItem }) {
   const waiting = requests.status === "ready" ? requests.data.find((r) => r.status === "pending") : undefined;
   const recipe = parseRecipe(item.recipe);
   const alternates = parseAlternates(item.recipeAlternates);
-  const mode = item.stockMode ?? "breakDown";
+  const mode = item.stockMode ?? "stocked";
 
   const setMode = async (next: StockMode) => {
     if (next === mode) return;
@@ -41,7 +41,7 @@ export function MixRecipeSection({ item }: { item: StockItem }) {
         name: item.name,
         code: item.code,
         baseUnit: item.unitSet ? item.baseUnit : null,
-        densityKgPerL: item.densityKgPerL,
+        densityKgPerL: item.givenDensityKgPerL,
         aliases: item.aliases,
         stockMode: next,
       });

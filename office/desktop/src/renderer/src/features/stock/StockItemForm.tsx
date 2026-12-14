@@ -28,7 +28,7 @@ export function StockItemForm({
   // An item imported without a unit keeps none until an Admin sets it.
   const unitless = Boolean(item && !item.unitSet);
   const [baseUnit, setBaseUnit] = useState<"" | StockItem["baseUnit"]>(unitless ? "" : (item?.baseUnit ?? "L"));
-  const [density, setDensity] = useState(item?.densityKgPerL != null ? String(item.densityKgPerL) : "");
+  const [density, setDensity] = useState(item?.givenDensityKgPerL != null ? String(item.givenDensityKgPerL) : "");
   const [aliases, setAliases] = useState((item?.aliases ?? []).join(", "));
   // Packing items: empty weight for gross weight. Blank = Gaurav's Sheet1 value (if any), else 0.
   const [weight, setWeight] = useState(item?.emptyWeightGrams != null ? String(item.emptyWeightGrams) : "");

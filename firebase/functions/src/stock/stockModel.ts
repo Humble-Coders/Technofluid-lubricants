@@ -25,7 +25,8 @@ export type ItemKind = (typeof ITEM_KINDS)[number];
  * Premixes (Gaurav's Sheet2) and blends (Sheet3) — "half-made" oils with recipes of
  * their own (Sharnya, 23 Oct 2026). Each is either mixed on the spot ("breakDown":
  * making a product deducts its raw materials) or kept in stock ("stocked": made in
- * advance, then taken as itself). Default breakDown; only an Admin changes it.
+ * advance, then taken as itself). Default stocked (Gaurav, 13 Dec 2026: Sheet 2 items are
+ * blended separately, about a day ahead); only an Admin changes it.
  */
 export const MIX_KINDS = ["premix", "blend"] as const;
 export const STOCK_MODES = ["breakDown", "stocked"] as const;

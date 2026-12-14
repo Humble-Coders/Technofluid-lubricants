@@ -394,7 +394,7 @@ function DensityRow({ gap, products, head }: { gap: DataGap; products: Product[]
 function ItemRow({ gap, item, head }: { gap: DataGap; item: StockItem; head: ReactNode }) {
   const save = useSave();
   const [unit, setUnit] = useState<"" | "L" | "kg" | "piece">(item.unitSet ? item.baseUnit : "");
-  const [text, setText] = useState(item.densityKgPerL === null ? "" : String(item.densityKgPerL));
+  const [text, setText] = useState(item.givenDensityKgPerL === null ? "" : String(item.givenDensityKgPerL));
   const d = densityOf(text);
   const needsUnit = gap.section === "unit";
   const showDensity = item.kind !== "consumable" && unit !== "piece";
@@ -412,7 +412,7 @@ function ItemRow({ gap, item, head }: { gap: DataGap; item: StockItem; head: Rea
             name: item.name,
             code: item.code,
             baseUnit: unit || null,
-            densityKgPerL: showDensity ? d : item.densityKgPerL,
+            densityKgPerL: showDensity ? d : item.givenDensityKgPerL,
             aliases: item.aliases,
             ...(item.stockMode ? { stockMode: item.stockMode } : {}),
           }),
@@ -476,7 +476,7 @@ function CodeRow({ gap, materials, productStocks, head }: { gap: DataGap; materi
                 name: same!.name,
                 code: same!.code,
                 baseUnit: same!.unitSet ? same!.baseUnit : null,
-                densityKgPerL: same!.densityKgPerL,
+                densityKgPerL: same!.givenDensityKgPerL,
                 aliases: [...same!.aliases, gap.title],
                 ...(same!.stockMode ? { stockMode: same!.stockMode } : {}),
               }),
@@ -618,7 +618,7 @@ function PackWeightRow({ gap, materials, head }: { gap: DataGap; materials: Stoc
                 name: item.name,
                 code: item.code,
                 baseUnit: item.unitSet ? item.baseUnit : null,
-                densityKgPerL: item.densityKgPerL,
+                densityKgPerL: item.givenDensityKgPerL,
                 aliases: item.aliases,
                 emptyWeightGrams: grams,
               })

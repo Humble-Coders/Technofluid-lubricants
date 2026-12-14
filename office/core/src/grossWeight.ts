@@ -23,7 +23,7 @@
  */
 
 import { GREASE_NET_KG } from "./greaseNetWeights";
-import { parseRecipe } from "./recipe";
+import { densityResolver, type Density } from "./density";
 
 const UNIT_MILLI: Record<string, { unit: "L" | "kg"; milli: number }> = {
   ml: { unit: "L", milli: 1 },
@@ -137,9 +137,12 @@ export interface WeightProduct {
   /** Total in one pack, in baseUnit. */
   packQty: number;
   baseUnit: "L" | "kg" | "piece";
+  /** The density in the product master ("given"): used only until it can be calculated or is measured. */
   densityKgPerL: number | null;
-  /** Gaurav's recipe ("code/percent") — gives the density when the product has none. */
+  /** Gaurav's recipe ("code/percent") — the density is calculated from it (density.ts). */
   recipe?: readonly string[];
+  /** The actual density, measured after a batch (kept on the product's stock). Always wins. */
+  measuredDensityKgPerL?: number | null;
 }
 
 /** What a pack needs from the stock list: consumables (packing) and recipe materials (density). */
@@ -151,6 +154,10 @@ export interface WeightItem {
   code?: string | null;
   aliases?: readonly string[];
   densityKgPerL?: number | null;
+  /** Premixes / blends / product stock: for the density (density.ts). */
+  measuredDensityKgPerL?: number | null;
+  recipe?: readonly string[];
+  productKey?: string | null;
 }
 
 const lower = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
@@ -174,35 +181,13 @@ export function partWeight(p: PackingPart, items: readonly WeightItem[]): { gram
   return { grams: 0, source: "missing" };
 }
 
-const codeKey = (s: string) => s.toLowerCase().replace(/\s+/g, "");
 
 /**
- * Density from the recipe, for an oil with none of its own: the materials' densities, weighted
- * by their percentages (by volume, as production uses them). Only when the percentages add up to
- * 100% and every one of those materials has a density. e.g. 2T = nh 100% → 0.825.
+ * A recipe's calculated density (Σ % × density, premixes/blends followed through their own
+ * recipes — see density.ts), or null when it can't be worked out yet. e.g. 2T = nh 100% → 0.825.
  */
 export function recipeDensity(recipe: readonly string[], items: readonly WeightItem[]): { densityKgPerL: number; text: string } | null {
-  const used = parseRecipe(recipe).filter((i) => i.percentBp !== null && i.percentBp > 0);
-  if (!used.length || used.reduce((s, i) => s + i.percentBp!, 0) !== 10_000) return null;
-  const materials = items.filter((i) => i.kind !== "product_pool");
-  const find = (code: string) => {
-    const c = codeKey(code);
-    return (
-      materials.find((i) => i.code && codeKey(i.code) === c) ??
-      materials.find((i) => (i.aliases ?? []).some((a) => codeKey(a) === c)) ??
-      materials.find((i) => codeKey(i.name) === c) ??
-      null
-    );
-  };
-  let density = 0;
-  const parts: string[] = [];
-  for (const ing of used) {
-    const d = find(ing.code)?.densityKgPerL;
-    if (!d) return null;
-    density += (d * ing.percentBp!) / 10_000;
-    parts.push(`${ing.code} ${ing.percentBp! / 100}% (${d})`);
-  }
-  return { densityKgPerL: Math.round(density * 10_000) / 10_000, text: parts.join(" + ") };
+  return densityResolver(items).calculate(recipe);
 }
 
 /**
@@ -371,7 +356,8 @@ export interface GrossWeight {
   /** Worth knowing but doesn't change the gross weight (e.g. the master's column R differs from the worked-out grease). */
   notes: string[];
   /** An oil with no density of its own: the one worked out from its recipe, if it could be. */
-  recipeDensity: { densityKgPerL: number; text: string } | null;
+  /** An oil's density as used: measured → calculated from the recipe → from the master (density.ts). */
+  density: Density | null;
 }
 
 /** Gross weight of one pack, with every step of how it was worked out. */
@@ -406,19 +392,19 @@ export function grossWeight(p: WeightProduct, items: readonly WeightItem[]): Gro
     if (masterNet !== undefined && !missing.length && Math.abs(masterNet * 1000 - netGrams) >= 5) {
       notes.push(`The master (column R) says ${trim(masterNet)} kg of grease; the empty weights give ${formatKg(netGrams)}.`);
     }
-    return { netGrams, netText, noDensity: false, lines, packingGrams, grossGrams: round2(filled + packingGrams - containerGrams), greaseFilledGrams: filled, warnings, notes, recipeDensity: null };
+    return { netGrams, netText, noDensity: false, lines, packingGrams, grossGrams: round2(filled + packingGrams - containerGrams), greaseFilledGrams: filled, warnings, notes, density: null };
   }
 
   let netGrams = 0;
   let netText = "";
   let noDensity = false;
-  let fromRecipe: { densityKgPerL: number; text: string } | null = null;
+  let used: Density | null = null;
   if (p.baseUnit === "L") {
-    fromRecipe = p.densityKgPerL ? null : recipeDensity(p.recipe ?? [], items);
-    const density = p.densityKgPerL ?? fromRecipe?.densityKgPerL ?? null;
+    used = densityResolver(items).ofProduct(p);
+    const density = used?.densityKgPerL ?? null;
     if (density) {
       netGrams = Math.round(p.packQty * density * 1000);
-      netText = `${trim(p.packQty)} L × ${density} kg/L${fromRecipe ? ` (from the recipe: ${fromRecipe.text})` : ""}`;
+      netText = `${trim(p.packQty)} L × ${density} kg/L${used?.source === "calculated" ? ` (from the recipe: ${used.text})` : used?.source === "measured" ? " (measured)" : ""}`;
     } else {
       noDensity = true;
       netText = `${trim(p.packQty)} L × no density yet`;
@@ -429,7 +415,7 @@ export function grossWeight(p: WeightProduct, items: readonly WeightItem[]): Gro
     netText = `${trim(p.packQty)} kg`;
   }
   if (missing.length) warnings.push(`Not known yet, counted as 0: ${missing.join(", ")}.`);
-  return { netGrams, netText, noDensity, lines, packingGrams, grossGrams: round2(netGrams + packingGrams), greaseFilledGrams: null, warnings, notes, recipeDensity: fromRecipe };
+  return { netGrams, netText, noDensity, lines, packingGrams, grossGrams: round2(netGrams + packingGrams), greaseFilledGrams: null, warnings, notes, density: used };
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
