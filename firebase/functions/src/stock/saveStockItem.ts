@@ -25,6 +25,10 @@ import {bad, BASE_UNITS, isMixKind, ITEMS, STOCK_MODES, type BaseUnit, type Stoc
  *  - Premixes, blends and product stock: `measuredDensityKgPerL` — the actual density measured
  *    after a batch (Gaurav, 14 Dec 2026); it wins over the calculated and the given density.
  *    Left as it is when not sent, cleared with null.
+ *  - Raw materials and packing (consumables): `costPaise` — the cost price per base unit
+ *    (₹ per L / kg / piece, before GST) typed in by an Admin (Sharnya, 16 Dec 2026). Admin
+ *    only, and kept apart in stockCosts/{itemId} (Admin-only reads) so Stock & Production
+ *    never sees it; every change is logged in stockCosts/{itemId}/changes. null clears it.
  */
 
 /** A measured density from the request: undefined = not sent, null = clear it. */
@@ -87,6 +91,28 @@ export const saveStockItem = onCall({region: "us-central1"}, async (request) => 
       }
       bad("Product stock pools come from the products — edit the product instead.");
     }
+    // The cost price only (Admin): stockCosts/{itemId}, with a log of every change.
+    if (existing && Object.keys(data).every((k) => ["itemId", "costPaise"].includes(k)) && data.costPaise !== undefined) {
+      if (caller.role !== "admin") {
+        throw new HttpsError("permission-denied", "Only an Admin can change cost prices.");
+      }
+      if (existing.kind !== "raw_material" && existing.kind !== "consumable") {
+        bad("Cost prices are for raw materials and packing items.");
+      }
+      const c = data.costPaise;
+      if (c !== null && (typeof c !== "number" || !Number.isInteger(c) || c < 0 || c > 10_000_000_000)) {
+        bad("Cost price must be a whole number of paise, 0 or more.");
+      }
+      const costRef = db.collection("stockCosts").doc(ref.id);
+      const before = (await tx.get(costRef)).data();
+      const prev = typeof before?.costPaise === "number" ? before.costPaise : null;
+      if (prev === c) return {itemId: ref.id};
+      if (c === null) tx.delete(costRef);
+      else tx.set(costRef, {costPaise: c, itemName: existing.name, baseUnit: existing.baseUnit ?? null, updatedAt: now, updatedBy: by});
+      tx.create(costRef.collection("changes").doc(), {costPaise: c, previousPaise: prev, at: now, by});
+      return {itemId: ref.id};
+    }
+
     const hasHistory = Boolean(existing?.lastMovementAt) || (existing?.onHandMilli ?? 0) !== 0;
 
     // Delete / restore only.
