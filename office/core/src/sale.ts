@@ -45,6 +45,8 @@ export interface SaleProduct {
   gstPct: number | null;
   hsnCode: string | null;
   active: boolean;
+  /** The name printed on invoices, chosen on the product (16 Dec 2026); null = name + grade. */
+  printName?: string | null;
 }
 
 export interface SaleLineInput {
@@ -204,7 +206,7 @@ function preLine(p: SaleProduct | undefined, line: SaleLineInput, tier: PriceTie
     ok: true,
     line: {
       sku: p.sku,
-      productName: [p.name, p.grade].filter((x) => x && x.trim()).join(" "),
+      productName: p.printName?.trim() || [p.name, p.grade].filter((x) => x && x.trim()).join(" "),
       packLabel: p.packLabel,
       productKey: p.productKey,
       hsnCode: p.hsnCode && p.hsnCode.trim() ? p.hsnCode.trim() : null,

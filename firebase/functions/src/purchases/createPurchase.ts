@@ -83,7 +83,7 @@ async function loadItems(db: admin.firestore.Firestore, ids: string[]): Promise<
     const d = snap.data();
     if (!snap.exists || !d || d.deleted === true) continue;
     const unit = d.baseUnit === "L" || d.baseUnit === "kg" || d.baseUnit === "piece" ? (d.baseUnit as BaseUnit) : null;
-    out[snap.id] = {id: snap.id, name: String(d.name ?? snap.id), kind: String(d.kind ?? ""), baseUnit: unit};
+    out[snap.id] = {id: snap.id, name: String(d.name ?? snap.id), kind: String(d.kind ?? ""), baseUnit: unit, printName: typeof d.printName === "string" ? d.printName : null};
   }
   return out;
 }

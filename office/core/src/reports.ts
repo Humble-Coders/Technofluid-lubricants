@@ -560,7 +560,12 @@ export type StockValueState = "valued" | "noCost" | "belowZero";
 export interface StockValueRow extends StockItemForValue {
   /** Weighted average purchase price of one base unit (₹/L, ₹/kg, ₹/piece) in paise; null with no purchase line. */
   avgPricePaise: number | null;
-  /** On hand × average; null when not counted (no cost yet, or below zero). */
+  /** The cost price an Admin typed in (per base unit), or null (Sharnya, 16 Dec 2026). */
+  typedCostPaise: number | null;
+  /** The cost used: the typed one, else the running average, else the bill average; null with none. */
+  costPaise: number | null;
+  costFrom: "typed" | "average" | "bills" | null;
+  /** On hand × cost; null when not counted (no cost yet, or below zero). */
   valuePaise: number | null;
   state: StockValueState;
   /** Σ taxable and Σ quantity over the item's active purchase lines. */
@@ -585,13 +590,36 @@ export function mulDivRound(a: number, b: number, c: number): number {
   return Number((n * 2n + d) / (d * 2n));
 }
 
+/** Weighted average purchase price per base unit (paise), by item, over every active purchase line. */
+export function billAverages(purchases: readonly PurchaseForValue[]): Map<string, number> {
+  const bought = new Map<string, { taxable: number; qty: number }>();
+  for (const p of purchases) {
+    if (p.status !== "ACTIVE") continue;
+    for (const l of p.lines) {
+      const b = bought.get(l.itemId) ?? { taxable: 0, qty: 0 };
+      b.taxable += l.taxablePaise;
+      b.qty += l.qtyMilli;
+      bought.set(l.itemId, b);
+    }
+  }
+  const out = new Map<string, number>();
+  for (const [id, b] of bought) if (b.qty > 0) out.set(id, mulDivRound(b.taxable, 1000, b.qty));
+  return out;
+}
+
 /**
- * What the stock we bought is worth: the weighted average purchase price (Σ taxable ÷
- * Σ quantity over every active purchase line of the item, "goods already counted" bills
- * included) × on hand, rounded once per row. No purchase line → "no cost yet"; below
- * zero → flagged; neither is in the total.
+ * What the stock is worth: on hand × its cost, rounded once per row. The cost is the price an
+ * Admin typed in (it always wins — Sharnya, 16 Dec 2026), else the weighted average purchase
+ * price (Σ taxable ÷ Σ quantity over every active purchase line, "goods already counted" bills
+ * included). Neither → "no cost yet"; below zero → flagged; neither is in the total.
  */
-export function stockValue(items: readonly StockItemForValue[], purchases: readonly PurchaseForValue[]): StockValueReport {
+export function stockValue(
+  items: readonly StockItemForValue[],
+  purchases: readonly PurchaseForValue[],
+  typedCosts: ReadonlyMap<string, number> = new Map(),
+  /** Running average cost per item (averageCost.ts), used when nothing is typed. */
+  averages: ReadonlyMap<string, number> = new Map(),
+): StockValueReport {
   const bought = new Map<string, { taxable: number; qty: number }>();
   for (const p of purchases) {
     if (p.status !== "ACTIVE") continue;
@@ -606,10 +634,16 @@ export function stockValue(items: readonly StockItemForValue[], purchases: reado
     const b = bought.get(it.id);
     const has = !!b && b.qty > 0;
     const avgPricePaise = has ? mulDivRound(b.taxable, 1000, b.qty) : null;
-    const base = { ...it, avgPricePaise, boughtTaxablePaise: b?.taxable ?? 0, boughtQtyMilli: b?.qty ?? 0 };
+    const typedCostPaise = typedCosts.get(it.id) ?? null;
+    const running = averages.get(it.id) ?? null;
+    const costFrom = typedCostPaise !== null ? ("typed" as const) : running !== null ? ("average" as const) : has ? ("bills" as const) : null;
+    const costPaise = typedCostPaise ?? running ?? avgPricePaise;
+    const base = { ...it, avgPricePaise, typedCostPaise, costPaise, costFrom, boughtTaxablePaise: b?.taxable ?? 0, boughtQtyMilli: b?.qty ?? 0 };
     if (it.onHandMilli < 0) return { ...base, valuePaise: null, state: "belowZero" as const };
-    if (!has) return { ...base, valuePaise: null, state: "noCost" as const };
-    return { ...base, valuePaise: mulDivRound(it.onHandMilli, b.taxable, b.qty), state: "valued" as const };
+    if (costFrom === null) return { ...base, valuePaise: null, state: "noCost" as const };
+    // Bills: Σ taxable × on hand ÷ Σ qty, exactly as before; typed: on hand × price ÷ 1000.
+    const valuePaise = costFrom === "bills" ? mulDivRound(it.onHandMilli, b!.taxable, b!.qty) : mulDivRound(it.onHandMilli, costPaise!, 1000);
+    return { ...base, valuePaise, state: "valued" as const };
   });
   const order: Record<StockValueState, number> = { valued: 0, belowZero: 1, noCost: 2 };
   rows.sort((a, b) => order[a.state] - order[b.state] || (b.valuePaise ?? 0) - (a.valuePaise ?? 0) || a.name.localeCompare(b.name, undefined, { numeric: true }));

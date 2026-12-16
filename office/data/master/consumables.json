@@ -55,9 +55,7 @@
   "kind": "consumable",
   "baseUnit": "piece",
   "emptyWeightGrams": 880.0,
-  "aliases": [
-   "empty caton 20x1 liter / 900 ml"
-  ],
+  "aliases": [],
   "flags": [],
   "source": "Sheet1 row 7"
  },
@@ -107,9 +105,7 @@
   "kind": "consumable",
   "baseUnit": "piece",
   "emptyWeightGrams": 740.0,
-  "aliases": [
-   "empty caton 4x3 kg"
-  ],
+  "aliases": [],
   "flags": [],
   "source": "Sheet1 row 12"
  },

@@ -31,13 +31,19 @@ import openpyxl
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Plain spelling fixes applied to display names only. Gaurav's original text is always kept.
+# Plain spelling fixes applied to display names. The misspelt original is not kept as an other
+# name (Sharnya, 16 Dec 2026: other names are offered as print names; no recipe uses them).
 TYPO_FIXES = {
     "caton": "carton",
     "whie": "white",
     "concenterate": "concentrate",
     "fluis": "fluid",
 }
+
+def has_typo(text):
+    """True when a name still carries one of the misspellings TYPO_FIXES corrects."""
+    return any(re.search(rf"\b{wrong}\b", text.lower()) for wrong in TYPO_FIXES)
+
 
 # Aliases we infer but Gaurav has not confirmed — applied, and listed as flags.
 ASSUMED_ALIASES = {
@@ -131,7 +137,7 @@ def build(xlsx: Path, out: Path) -> dict:
                 "kind": "consumable",
                 "baseUnit": unit or "piece",
                 "emptyWeightGrams": weight,
-                "aliases": sorted({norm(name_raw)} - {code}),
+                "aliases": sorted(a for a in {norm(name_raw)} - {code} if not has_typo(a)),
                 "flags": flags,
                 "source": f"Sheet1 row {row_no}",
             })
@@ -187,7 +193,7 @@ def build(xlsx: Path, out: Path) -> dict:
             "altUnit": alt_unit if alt_unit != base else None,
             "densityKgPerL": float(density) if isinstance(density, (int, float)) else None,
             "tradeName": trade,
-            "aliases": sorted(a for a in aliases if a),
+            "aliases": sorted(a for a in aliases if a and not has_typo(a)),
             "flags": flags,
             "source": f"Sheet1 row {row_no}",
         })

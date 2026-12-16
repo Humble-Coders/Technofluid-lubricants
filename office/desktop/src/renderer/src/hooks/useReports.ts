@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  averageCosts,
   indiaDate,
   moneyOwedFromRecords,
   openDocumentsFrom,
@@ -15,6 +16,7 @@ import { getEntityBalances } from "@/services/ledgerService";
 import { readActivePurchases, readEntitiesForReport, readPartyMoneyEntries, readPurchasesFrom, readSales, readStockItems } from "@/services/reportService";
 import type { SaleRow } from "@/services/saleService";
 import type { StockItem } from "@/services/stockService";
+import { readPurchaseMovements, readStockCosts, type StockCost } from "@/services/costService";
 import { useLoadingSignal } from "@/lib/screenLoading";
 
 /** A report loaded once (no live updates): Refresh reloads it; `asOf` is when its figures were read. */
@@ -96,11 +98,22 @@ export function useSalesReport(from: string, to: string, groupBy: SalesGroupBy, 
   return { state: report, refresh };
 }
 
-/** Stock value: what's on hand now × the weighted average price over every active purchase line. */
-export function useStockValueReport() {
+/**
+ * Stock value: what's on hand now × its cost. An Admin (`withCosts`) gets the typed cost price,
+ * else the running average (16 Dec 2026); everyone else the average price over the purchase bills.
+ */
+export function useStockValueReport(withCosts: boolean) {
   return useOneShot<StockValueReport & { items: Map<string, StockItem> }>(async () => {
-    const [items, purchases] = await Promise.all([readStockItems(), readActivePurchases()]);
+    const [items, purchases, costs, moves] = await Promise.all([
+      readStockItems(),
+      readActivePurchases(),
+      withCosts ? readStockCosts() : Promise.resolve(new Map<string, StockCost>()),
+      withCosts ? readPurchaseMovements() : Promise.resolve([]),
+    ]);
     const usable = items.filter((i) => i.unitSet);
-    return { ...stockValue(usable, purchases), items: new Map(usable.map((i) => [i.id, i])) };
-  }, []);
+    const typed = new Map([...costs].flatMap(([id, c]) => (c.costPaise === null ? [] : [[id, c.costPaise] as [string, number]])));
+    const start = new Map([...costs].flatMap(([id, c]) => (c.firstCostPaise === null ? [] : [[id, c.firstCostPaise] as [string, number]])));
+    const averages = withCosts ? new Map([...averageCosts(moves, purchases, start)].map(([id, a]) => [id, a.avgPaise])) : new Map<string, number>();
+    return { ...stockValue(usable, purchases, typed, averages), items: new Map(usable.map((i) => [i.id, i])) };
+  }, [withCosts]);
 }

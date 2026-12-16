@@ -22,7 +22,7 @@ function project(r: PricedPurchase, withByRate: boolean) {
   if (!r.ok) return { errors: r.errors };
   const { byRate, ...totals } = r.totals;
   return {
-    lines: r.lines.map(({ itemName: _n, itemKind: _k, baseUnit: _u, ...l }) => l),
+    lines: r.lines.map(({ itemName: _n, printName: _p, itemKind: _k, baseUnit: _u, ...l }) => l),
     freight: r.freight,
     totals,
     ...(withByRate ? { byRate } : {}),

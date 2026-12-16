@@ -42,6 +42,8 @@ export interface PurchaseItem {
   kind: string;
   /** null = the item has no unit yet (can't be counted, so can't be bought). */
   baseUnit: BaseUnit | null;
+  /** The name printed on bills and reports (chosen on the item, 16 Dec 2026); null = name. */
+  printName?: string | null;
 }
 
 export interface PurchaseLineInput {
@@ -57,6 +59,8 @@ export interface PurchaseLineInput {
 export interface PricedPurchaseLine {
   itemId: string;
   itemName: string;
+  /** The item's print name when the bill was entered (what the bill prints). */
+  printName: string;
   itemKind: string;
   baseUnit: BaseUnit;
   qtyMilli: number;
@@ -185,6 +189,7 @@ export function pricePurchase(input: PricePurchaseInput): PricedPurchase {
     return {
       itemId: item.id,
       itemName: item.name,
+      printName: item.printName?.trim() || item.name,
       itemKind: item.kind,
       baseUnit: item.baseUnit as BaseUnit,
       qtyMilli: l.qtyMilli,

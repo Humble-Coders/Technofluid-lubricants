@@ -25,7 +25,27 @@ import {bad, BASE_UNITS, isMixKind, ITEMS, STOCK_MODES, type BaseUnit, type Stoc
  *  - Premixes, blends and product stock: `measuredDensityKgPerL` — the actual density measured
  *    after a batch (Gaurav, 14 Dec 2026); it wins over the calculated and the given density.
  *    Left as it is when not sent, cleared with null.
+ *  - Every item: `printName` — the name printed on bills, invoices and reports, chosen from its
+ *    name, recipe code and other names (Gaurav, 16 Dec 2026). null = its name. Product stock
+ *    also keeps `otherNames` (names for the product, NOT recipe codes like `aliases`).
+ *  - Raw materials and packing (consumables): `costPaise` — the cost price per base unit
+ *    (₹ per L / kg / piece, before GST) typed in by an Admin (Sharnya, 16 Dec 2026). Admin
+ *    only, and kept apart in stockCosts/{itemId} (Admin-only reads) so Stock & Production
+ *    never sees it; every change is logged in stockCosts/{itemId}/changes. null clears it
+ *    (the first price ever typed is kept as firstCostPaise: the running average starts there).
  */
+
+const lowerSet = (xs: unknown[]) => new Set(xs.filter((x): x is string => typeof x === "string").map((x) => x.trim().toLowerCase()));
+
+/** A print name from the request: undefined = not sent; null = the item's own name. Must be one of `allowed`. */
+function printNameOf(value: unknown, allowed: unknown[]): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || (typeof value === "string" && !value.trim())) return null;
+  if (typeof value !== "string" || value.length > 120) bad("Print name must be one of the item's names.");
+  const v = (value as string).replace(/\s+/g, " ").trim();
+  if (!lowerSet(allowed).has(v.toLowerCase())) bad(`"${v}" isn't one of this item's names — add it as another name first.`);
+  return v;
+}
 
 /** A measured density from the request: undefined = not sent, null = clear it. */
 function measuredDensity(value: unknown): number | null | undefined {
@@ -67,6 +87,19 @@ export const saveStockItem = onCall({region: "us-central1"}, async (request) => 
       // The one thing set here on a product's stock: the codes recipes use for it — a
       // product that's also used in blending (e.g. TOY: sold as it is AND a base oil),
       // so selling and blending share one stock (client, 30 Nov 2026).
+      // Its other names and print name (16 Dec 2026): one per product, shared by its packs.
+      if (Object.keys(data).every((k) => ["itemId", "otherNames", "printName"].includes(k)) && (data.otherNames !== undefined || data.printName !== undefined)) {
+        let otherNames: string[] = Array.isArray(existing.otherNames) ? existing.otherNames : [];
+        if (data.otherNames !== undefined) {
+          if (!Array.isArray(data.otherNames)) bad("Other names must be a list.");
+          otherNames = [...new Set((data.otherNames as unknown[]).filter((a): a is string => typeof a === "string").map((a) => a.replace(/\s+/g, " ").trim()).filter(Boolean))];
+          if (otherNames.length > 20 || otherNames.some((a) => a.length > 120)) bad("At most 20 other names of up to 120 characters.");
+        }
+        const printName = printNameOf(data.printName, [existing.name, ...otherNames]);
+        const keepPrint = typeof existing.printName === "string" && lowerSet([existing.name, ...otherNames]).has(existing.printName.toLowerCase()) ? existing.printName : null;
+        tx.update(ref, {otherNames, printName: printName === undefined ? keepPrint : printName, updatedAt: now, updatedBy: by});
+        return {itemId: ref.id};
+      }
       // Its measured density (Gaurav, 14 Dec 2026): one per product, shared by its packs.
       if (Object.keys(data).every((k) => ["itemId", "measuredDensityKgPerL"].includes(k)) && data.measuredDensityKgPerL !== undefined) {
         tx.update(ref, {
@@ -87,6 +120,30 @@ export const saveStockItem = onCall({region: "us-central1"}, async (request) => 
       }
       bad("Product stock pools come from the products — edit the product instead.");
     }
+    // The cost price only (Admin): stockCosts/{itemId}, with a log of every change.
+    if (existing && Object.keys(data).every((k) => ["itemId", "costPaise"].includes(k)) && data.costPaise !== undefined) {
+      if (caller.role !== "admin") {
+        throw new HttpsError("permission-denied", "Only an Admin can change cost prices.");
+      }
+      if (existing.kind !== "raw_material" && existing.kind !== "consumable") {
+        bad("Cost prices are for raw materials and packing items.");
+      }
+      const c = data.costPaise;
+      if (c !== null && (typeof c !== "number" || !Number.isInteger(c) || c < 0 || c > 10_000_000_000)) {
+        bad("Cost price must be a whole number of paise, 0 or more.");
+      }
+      const costRef = db.collection("stockCosts").doc(ref.id);
+      const before = (await tx.get(costRef)).data();
+      const prev = typeof before?.costPaise === "number" ? before.costPaise : null;
+      if (prev === c) return {itemId: ref.id};
+      // firstCostPaise: the first price ever typed — the running average starts from it, valuing
+      // the stock that was already in hand before any purchase (Gaurav, 16 Dec 2026).
+      const first = typeof before?.firstCostPaise === "number" ? before.firstCostPaise : c;
+      tx.set(costRef, {costPaise: c, firstCostPaise: first, itemName: existing.name, baseUnit: existing.baseUnit ?? null, updatedAt: now, updatedBy: by});
+      tx.create(costRef.collection("changes").doc(), {costPaise: c, previousPaise: prev, at: now, by});
+      return {itemId: ref.id};
+    }
+
     const hasHistory = Boolean(existing?.lastMovementAt) || (existing?.onHandMilli ?? 0) !== 0;
 
     // Delete / restore only.
@@ -148,6 +205,14 @@ export const saveStockItem = onCall({region: "us-central1"}, async (request) => 
       emptyWeight = {emptyWeightGrams: w === null ? null : Math.round(w * 10) / 10};
     }
 
+    // Print name: one of its name, recipe code or other names; dropped when that name goes.
+    const names = [name, code, ...aliases];
+    let printName = printNameOf(data.printName, names);
+    if (printName === undefined) {
+      const kept = typeof existing?.printName === "string" ? existing.printName : null;
+      printName = kept && lowerSet(names).has(kept.toLowerCase()) ? kept : null;
+    }
+
     let measured: Record<string, unknown> = {};
     const m = measuredDensity(data.measuredDensityKgPerL);
     if (m !== undefined) {
@@ -183,6 +248,7 @@ export const saveStockItem = onCall({region: "us-central1"}, async (request) => 
       ...(stockMode ? {stockMode} : {}),
       ...emptyWeight,
       ...measured,
+      printName,
       updatedAt: now,
       updatedBy: by,
     };

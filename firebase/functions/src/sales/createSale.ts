@@ -92,6 +92,10 @@ async function loadProducts(db: admin.firestore.Firestore, skus: string[]): Prom
     db.getAll(...ids.map((id) => db.collection("products").doc(id))),
     db.getAll(...ids.map((id) => db.collection(PRICES_COLLECTION).doc(id))),
   ]);
+  // Each product's print name lives on its stock pool (one per product, all pack sizes).
+  const keys = [...new Set(docs.map((d) => String(d.data()?.productKey ?? "")).filter(Boolean))];
+  const poolSnaps = keys.length ? await db.getAll(...keys.map((k) => db.collection(ITEMS).doc(poolId(k)))) : [];
+  const printNames = new Map(keys.map((k, i) => [k, typeof poolSnaps[i]?.data()?.printName === "string" ? String(poolSnaps[i].data()!.printName) : null]));
   docs.forEach((snap, i) => {
     const d = snap.data();
     if (!snap.exists || !d || d.deleted === true) return;
@@ -111,6 +115,7 @@ async function loadProducts(db: admin.firestore.Firestore, skus: string[]): Prom
       gstPct: typeof d.gstPct === "number" ? d.gstPct : 18,
       hsnCode: typeof d.hsnCode === "string" ? d.hsnCode : null,
       active: d.active !== false,
+      printName: printNames.get(String(d.productKey ?? "")) ?? null,
     };
   });
   return out;
@@ -191,7 +196,9 @@ export const createSale = onCall({region: "us-central1"}, async (request) => {
     if (!l.productKey) bad(`${l.productName} (${l.sku}) has no stock pool — an Admin must fix the product.`);
     const id = poolId(l.productKey);
     const prev = pools.get(id);
-    pools.set(id, {qtyMilli: (prev?.qtyMilli ?? 0) + l.qtyMilli, name: prev?.name ?? l.productName, baseUnit: l.baseUnit, productKey: l.productKey});
+    // The pool keeps the product's own name (not the print name), if it has to be made here.
+    const own = products[l.sku] ? [products[l.sku].name, products[l.sku].grade].filter((x) => x && x.trim()).join(" ") : l.productName;
+    pools.set(id, {qtyMilli: (prev?.qtyMilli ?? 0) + l.qtyMilli, name: prev?.name ?? own, baseUnit: l.baseUnit, productKey: l.productKey});
   }
 
   const fy = financialYear(invoiceDate);

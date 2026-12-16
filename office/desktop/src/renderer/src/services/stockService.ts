@@ -62,6 +62,10 @@ export interface StockItem {
   /** Consumables: empty weight in grams, set in the app (gross weight). null = not set here. */
   emptyWeightGrams: number | null;
   aliases: string[];
+  /** The name printed on bills, invoices and reports (16 Dec 2026); null = its name. */
+  printName: string | null;
+  /** Product stock only: other names for the product (not recipe codes). */
+  otherNames: string[];
   onHandMilli: number;
   lastMovementAt: Date | null;
 }
@@ -129,6 +133,8 @@ export function toStockItem(id: string, d: DocumentData): StockItem {
     density: null,
     emptyWeightGrams: typeof d.emptyWeightGrams === "number" ? d.emptyWeightGrams : null,
     aliases: Array.isArray(d.aliases) ? d.aliases.filter((a: unknown): a is string => typeof a === "string") : [],
+    printName: typeof d.printName === "string" && d.printName.trim() ? d.printName : null,
+    otherNames: Array.isArray(d.otherNames) ? d.otherNames.filter((a: unknown): a is string => typeof a === "string") : [],
     onHandMilli: typeof d.onHandMilli === "number" ? d.onHandMilli : 0,
     lastMovementAt: date(d.lastMovementAt),
   };
@@ -283,6 +289,8 @@ export interface StockItemInput {
   emptyWeightGrams?: number | null;
   /** Premixes / blends: the measured density; left as it is when not sent, null clears it. */
   measuredDensityKgPerL?: number | null;
+  /** One of its name / code / other names; null = its name; left as it is when not sent. */
+  printName?: string | null;
 }
 
 export function saveStockItem(input: StockItemInput): Promise<{ itemId: string }> {
@@ -296,6 +304,14 @@ export function saveStockItem(input: StockItemInput): Promise<{ itemId: string }
 export function linkCodesToProductStock(poolId: string, aliases: string[], recipeUse: "sold" | "both"): Promise<{ itemId: string }> {
   return call("saveStockItem", { itemId: poolId, aliases, recipeUse });
 }
+
+/** A product's other names and print name (16 Dec 2026), kept on its stock (all its pack sizes). */
+export function saveProductNames(poolId: string, otherNames: string[], printName: string | null): Promise<{ itemId: string }> {
+  return call("saveStockItem", { itemId: poolId, otherNames, printName });
+}
+
+/** The name an item prints as. */
+export const printNameOf = (i: { name: string; printName: string | null }) => i.printName ?? i.name;
 
 /** A product's measured density (Gaurav, 14 Dec 2026), kept on its stock; null clears it. */
 export function saveProductMeasuredDensity(poolId: string, measuredDensityKgPerL: number | null): Promise<{ itemId: string }> {

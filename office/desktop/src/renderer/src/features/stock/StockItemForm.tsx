@@ -1,3 +1,4 @@
+import { PrintNameBox } from "@/components/PrintNameBox";
 import { useState } from "react";
 import { PACKING_PARTS, partItem } from "@technofluid/core";
 import { Banner, Button, Field, Input, Select } from "@/components/ui";
@@ -30,6 +31,14 @@ export function StockItemForm({
   const [baseUnit, setBaseUnit] = useState<"" | StockItem["baseUnit"]>(unitless ? "" : (item?.baseUnit ?? "L"));
   const [density, setDensity] = useState(item?.givenDensityKgPerL != null ? String(item.givenDensityKgPerL) : "");
   const [aliases, setAliases] = useState((item?.aliases ?? []).join(", "));
+  // Print name (Gaurav, 16 Dec): one of its name, recipe code and other names.
+  const [printName, setPrintName] = useState<string | null>(item?.printName ?? null);
+  const aliasList = aliases
+    .split(",")
+    .map((a) => a.trim())
+    .filter(Boolean);
+  const nameOptions = [name.trim(), coded ? code.trim() : "", ...aliasList].filter(Boolean);
+  const printValid = printName === null || nameOptions.some((o) => o.toLowerCase() === printName.toLowerCase());
   // Packing items: empty weight for gross weight. Blank = Gaurav's Sheet1 value (if any), else 0.
   const [weight, setWeight] = useState(item?.emptyWeightGrams != null ? String(item.emptyWeightGrams) : "");
   const sheetGrams = item ? (PACKING_PARTS.find((p) => partItem(p, [{ ...item }])?.id === item.id)?.sheetGrams ?? null) : null;
@@ -52,10 +61,8 @@ export function StockItemForm({
         code: coded && code.trim() ? code.trim() : null,
         baseUnit: baseUnit || null,
         densityKgPerL: d,
-        aliases: aliases
-          .split(",")
-          .map((a) => a.trim())
-          .filter(Boolean),
+        aliases: aliasList,
+        printName: printValid && printName && printName.toLowerCase() !== name.trim().toLowerCase() ? printName : null,
         ...(kind === "consumable" ? { emptyWeightGrams: w } : {}),
       });
       onDone(itemId);
@@ -137,6 +144,18 @@ export function StockItemForm({
         ) : null}
         <Field label="Other names" htmlFor="si-aliases" help="Comma-separated, e.g. W 150, 150N.">
           <Input id="si-aliases" value={aliases} onChange={(e) => setAliases(e.target.value)} />
+        </Field>
+        <Field label="Print name" htmlFor="si-print" help="What bills, invoices and reports print. Type to pick one of its names, or add a new one.">
+          <PrintNameBox
+            id="si-print"
+            value={printValid ? printName : null}
+            options={nameOptions}
+            onPick={setPrintName}
+            onAdd={(n) => {
+              setAliases([...aliasList, n].join(", "));
+              setPrintName(n);
+            }}
+          />
         </Field>
         {error ? <Banner tone="danger">{error}</Banner> : null}
       </div>

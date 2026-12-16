@@ -4,6 +4,10 @@ import { AlertTriangle, Boxes, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { densityResolver, formatQuantity, indiaDate, parseQuantityToMilli, inOtherUnit } from "@technofluid/core";
 import { DensityDetail } from "@/features/products/DensityDetail";
+import { useStaff } from "@/features/auth/session";
+import { useCostPrices } from "@/hooks/useCostPrices";
+import { canSeeCosts } from "@/lib/access";
+import { CostPriceSection } from "./CostPriceSection";
 import {
   Badge,
   Banner,
@@ -291,6 +295,9 @@ export function ItemPanel({ item, items, products, canEdit, onClose }: {
   const history = useMovements({ itemId: item.id });
   const packs = packsSummary(item, products);
   const isPool = item.kind === "product_pool";
+  const { role } = useStaff();
+  const costed = canSeeCosts(role) && (item.kind === "raw_material" || item.kind === "consumable");
+  const costData = useCostPrices(costed);
 
   if (editing) {
     return (
@@ -303,7 +310,7 @@ export function ItemPanel({ item, items, products, canEdit, onClose }: {
   return (
     <Panel
       title={item.name}
-      subtitle={[KIND_LABEL[item.kind], item.code, item.densityKgPerL ? `${item.densityKgPerL} kg/L` : null].filter(Boolean).join(" · ")}
+      subtitle={[KIND_LABEL[item.kind], item.code, item.densityKgPerL ? `${item.densityKgPerL} kg/L` : null, item.printName ? `prints as "${item.printName}"` : null].filter(Boolean).join(" · ")}
       onClose={onClose}
       actions={
         canEdit && !isPool ? (
@@ -332,6 +339,11 @@ export function ItemPanel({ item, items, products, canEdit, onClose }: {
           ) : null}
           {item.aliases.length ? <p className="mt-2 text-caption text-ink-subtle">Also called {item.aliases.join(", ")}</p> : null}
         </section>
+
+        {/* Raw materials and packing: cost price and running average (Admin only, 16 Dec). */}
+        {costed && costData?.status === "ready" ? (
+          <CostPriceSection item={item} cost={costData.data.costs.get(item.id) ?? null} average={costData.data.averages.get(item.id) ?? null} />
+        ) : null}
 
         {/* Premixes, blends, product stock: which density is used, and the measured one (Gaurav, 14 Dec). */}
         {(isMix(item.kind) || isPool) && item.unitSet && item.baseUnit !== "piece" ? (
