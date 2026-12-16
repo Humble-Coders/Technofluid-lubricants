@@ -51,6 +51,7 @@ import { ProductEditor } from "./ProductEditor";
 import { RecipeSection } from "./RecipeSection";
 import { GrossWeightSection } from "./GrossWeightSection";
 import { DensityDetail } from "./DensityDetail";
+import { ProductNames } from "./ProductNames";
 import { ProductCostSection } from "./ProductCostSection";
 import { PricesFromCost } from "./PricesFromCost";
 import { PriceListDialog } from "./PriceListDialog";
@@ -790,6 +791,9 @@ function ProductPanel({
             <Detail label="GST">{p.gstPct}%</Detail>
             <Detail label="HSN code">{p.hsnCode ?? "-"}</Detail>
             <Detail label="Sold to">{p.segment === "Both" ? "All buyers" : (p.segment ?? "Not set")}</Detail>
+            <Detail label="Print name" className="col-span-2">
+              <ProductNames pool={pool} canEdit={canEdit} />
+            </Detail>
           </Details>
 
           {showPrices ? (

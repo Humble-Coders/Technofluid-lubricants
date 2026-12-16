@@ -136,6 +136,10 @@ export function NewSaleScreen() {
   const entities = useEntities();
   const products = useProducts({ withPrices: true });
   const stock = useStockItems();
+  const printNames = useMemo(
+    () => new Map(stock.status === "ready" ? stock.data.filter((i) => i.kind === "product_pool" && i.productKey).map((i) => [i.productKey!, i.printName]) : []),
+    [stock],
+  );
   const registers = useRegisters();
   const balances = useEntityBalances(null);
 
@@ -194,7 +198,8 @@ export function NewSaleScreen() {
   const priced = useMemo(() => {
     if (!tier || !placeOfSupply || !seller || !GST_STATES[placeOfSupply] || filled.length === 0 || !Number.isInteger(freightPaise) || freightPaise < 0) return null;
     const map: Record<string, SaleProduct> = {};
-    for (const l of filled) map[l.product!.sku] = toSaleProduct(l.product!);
+    // The invoice prints each product's print name (16 Dec 2026), kept on its stock pool.
+    for (const l of filled) map[l.product!.sku] = { ...toSaleProduct(l.product!), printName: printNames.get(l.product!.productKey ?? "") ?? null };
     return priceSale({
       products: map,
       lines: lineInputs(),
@@ -204,7 +209,7 @@ export function NewSaleScreen() {
       freightPaise,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- lineInputs reads only what is listed here.
-  }, [filled, tier, placeOfSupply, seller, freightPaise, isAdmin]);
+  }, [filled, tier, placeOfSupply, seller, freightPaise, isAdmin, printNames]);
 
   const lineError = (l: Line): string | null => {
     if (!l.product || !priced || priced.ok) return null;

@@ -125,7 +125,10 @@ export function PurchaseDetail() {
               {p.lines.map((l, i) => (
                 <Tr key={i}>
                   <Td muted>{i + 1}</Td>
-                  <Td>{l.itemName}</Td>
+                  <Td>
+                    {l.printName ?? l.itemName}
+                    {l.printName && l.printName !== l.itemName ? <span className="block text-caption text-ink-subtle">{l.itemName}</span> : null}
+                  </Td>
                   <Td num>
                     {formatQuantity(l.qtyMilli, l.baseUnit)}
                     <OtherUnitText milli={l.qtyMilli} unit={l.baseUnit} density={densities.get(l.itemId)} />

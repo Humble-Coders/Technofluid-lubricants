@@ -149,7 +149,7 @@ describe("the shared rules table (purchase.cases.json) against the server's copy
         : (() => {
             const { byRate, ...totals } = r.totals;
             return {
-              lines: r.lines.map(({ itemName, itemKind, baseUnit, ...l }) => l),
+              lines: r.lines.map(({ itemName, printName, itemKind, baseUnit, ...l }) => l),
               freight: r.freight,
               totals,
               ...("byRate" in c.expect ? { byRate } : {}),

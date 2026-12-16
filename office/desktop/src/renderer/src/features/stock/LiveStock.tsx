@@ -310,7 +310,7 @@ export function ItemPanel({ item, items, products, canEdit, onClose }: {
   return (
     <Panel
       title={item.name}
-      subtitle={[KIND_LABEL[item.kind], item.code, item.densityKgPerL ? `${item.densityKgPerL} kg/L` : null].filter(Boolean).join(" · ")}
+      subtitle={[KIND_LABEL[item.kind], item.code, item.densityKgPerL ? `${item.densityKgPerL} kg/L` : null, item.printName ? `prints as "${item.printName}"` : null].filter(Boolean).join(" · ")}
       onClose={onClose}
       actions={
         canEdit && !isPool ? (

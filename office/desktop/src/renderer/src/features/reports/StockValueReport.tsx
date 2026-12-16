@@ -6,6 +6,7 @@ import { KIND_LABEL } from "@/features/stock/stockFormat";
 import { useStockValueReport } from "@/hooks/useReports";
 import type { ItemKind } from "@/services/stockService";
 import { otherUnitPrice } from "@/features/stock/OtherUnitText";
+import { printNameOf } from "@/services/stockService";
 import { fileDay, NotReady, PER_UNIT, ReportBar, Stat } from "./reportParts";
 import { useStaff } from "@/features/auth/session";
 import { canSeeCosts } from "@/lib/access";
@@ -27,10 +28,15 @@ export function StockValueReportView() {
   const [showEmpty, setShowEmpty] = useState(false);
   const r = state.status === "ready" ? state.data : null;
 
+  // Reports print each item's print name (16 Dec 2026), else its name.
+  const printed = (x: { id: string; name: string }) => {
+    const it = r?.items.get(x.id);
+    return it ? printNameOf(it) : x.name;
+  };
   const rows = useMemo(() => {
     if (!r) return [];
     const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return r.rows.filter((x) => (showEmpty || x.onHandMilli !== 0) && (!kind || x.kind === kind) && words.every((w) => x.name.toLowerCase().includes(w)));
+    return r.rows.filter((x) => (showEmpty || x.onHandMilli !== 0) && (!kind || x.kind === kind) && words.every((w) => `${x.name} ${printed(x)}`.toLowerCase().includes(w)));
   }, [r, search, kind, showEmpty]);
   const emptyCount = r ? r.rows.filter((x) => x.onHandMilli === 0).length : 0;
   const noCostInStock = r ? r.rows.filter((x) => x.state === "noCost" && x.onHandMilli > 0).length : 0;
@@ -38,7 +44,7 @@ export function StockValueReportView() {
   const csv = r
     ? () => {
         const out: (string | number | null)[][] = [["Item", "Kind", "Unit", "On hand", "Cost per unit (ex-GST)", "Cost from", "Value", "Note"]];
-        for (const x of r.rows) out.push([x.name, KIND_LABEL[x.kind as ItemKind] ?? x.kind, x.baseUnit, milliCsv(x.onHandMilli), x.costPaise === null ? null : paiseCsv(x.costPaise), x.costFrom ? COST_FROM[x.costFrom] : null, x.valuePaise === null ? null : paiseCsv(x.valuePaise), STATE_TEXT[x.state] || null]);
+        for (const x of r.rows) out.push([printed(x), KIND_LABEL[x.kind as ItemKind] ?? x.kind, x.baseUnit, milliCsv(x.onHandMilli), x.costPaise === null ? null : paiseCsv(x.costPaise), x.costFrom ? COST_FROM[x.costFrom] : null, x.valuePaise === null ? null : paiseCsv(x.valuePaise), STATE_TEXT[x.state] || null]);
         out.push(["Total", null, null, null, null, null, paiseCsv(r.totalPaise), `${r.noCostCount} with no cost yet, ${r.belowZeroCount} below zero (not counted)`]);
         return { fileName: `Stock value ${fileDay(state.status === "ready" ? state.asOf : new Date())}`, text: toCsv(out) };
       }
@@ -84,7 +90,10 @@ export function StockValueReportView() {
               <tbody>
                 {rows.map((x) => (
                   <Tr key={x.id}>
-                    <Td>{x.name}</Td>
+                    <Td>
+                      {printed(x)}
+                      {printed(x) !== x.name ? <span className="block text-caption text-ink-subtle">{x.name}</span> : null}
+                    </Td>
                     <Td muted>{KIND_LABEL[x.kind as ItemKind] ?? x.kind}</Td>
                     <Td num className="whitespace-nowrap">
                       {formatQuantity(x.onHandMilli, x.baseUnit)}

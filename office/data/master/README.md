@@ -20,7 +20,7 @@
 - **Percentages** are integer **basis points** (`pctBp`: 45.3% → 4530). `pctBp: null` = the sheet gave no percent (meaning unconfirmed — currently read as "alternative", never auto-deducted).
 - `resolvesTo: {kind, code}` on every recipe line: `raw_material` | `premix` | `blend`, or `null` if unknown.
 - `flags` on every item list each assumption or gap in plain words. Nothing is guessed silently.
-- Display names fix obvious typos (`caton`→`carton`, `whie`→`white`, `concenterate`→`concentrate`); the original spelling stays as an alias so recipes still match.
+- Display names fix obvious typos (`caton`→`carton`, `whie`→`white`, `concenterate`→`concentrate`). The misspelt original is NOT kept as another name (Sharnya, 16 Dec 2026: other names are offered as print names, and no recipe uses the misspellings).
 - Stock-pool keys use the same `productKey` slug as `products` (`slug(product + " " + grade)`), so pool id = `pool_${productKey}`.
 
 ## What checks out
