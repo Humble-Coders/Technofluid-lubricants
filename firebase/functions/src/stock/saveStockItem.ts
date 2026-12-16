@@ -28,7 +28,8 @@ import {bad, BASE_UNITS, isMixKind, ITEMS, STOCK_MODES, type BaseUnit, type Stoc
  *  - Raw materials and packing (consumables): `costPaise` — the cost price per base unit
  *    (₹ per L / kg / piece, before GST) typed in by an Admin (Sharnya, 16 Dec 2026). Admin
  *    only, and kept apart in stockCosts/{itemId} (Admin-only reads) so Stock & Production
- *    never sees it; every change is logged in stockCosts/{itemId}/changes. null clears it.
+ *    never sees it; every change is logged in stockCosts/{itemId}/changes. null clears it
+ *    (the first price ever typed is kept as firstCostPaise: the running average starts there).
  */
 
 /** A measured density from the request: undefined = not sent, null = clear it. */
@@ -107,8 +108,10 @@ export const saveStockItem = onCall({region: "us-central1"}, async (request) => 
       const before = (await tx.get(costRef)).data();
       const prev = typeof before?.costPaise === "number" ? before.costPaise : null;
       if (prev === c) return {itemId: ref.id};
-      if (c === null) tx.delete(costRef);
-      else tx.set(costRef, {costPaise: c, itemName: existing.name, baseUnit: existing.baseUnit ?? null, updatedAt: now, updatedBy: by});
+      // firstCostPaise: the first price ever typed — the running average starts from it, valuing
+      // the stock that was already in hand before any purchase (Gaurav, 16 Dec 2026).
+      const first = typeof before?.firstCostPaise === "number" ? before.firstCostPaise : c;
+      tx.set(costRef, {costPaise: c, firstCostPaise: first, itemName: existing.name, baseUnit: existing.baseUnit ?? null, updatedAt: now, updatedBy: by});
       tx.create(costRef.collection("changes").doc(), {costPaise: c, previousPaise: prev, at: now, by});
       return {itemId: ref.id};
     }

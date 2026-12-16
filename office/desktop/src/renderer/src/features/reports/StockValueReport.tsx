@@ -7,6 +7,10 @@ import { useStockValueReport } from "@/hooks/useReports";
 import type { ItemKind } from "@/services/stockService";
 import { otherUnitPrice } from "@/features/stock/OtherUnitText";
 import { fileDay, NotReady, PER_UNIT, ReportBar, Stat } from "./reportParts";
+import { useStaff } from "@/features/auth/session";
+import { canSeeCosts } from "@/lib/access";
+
+const COST_FROM = { typed: "cost price", average: "running average", bills: "average of bills" } as const;
 
 const STATE_TEXT = { valued: "", noCost: "No cost yet", belowZero: "Below zero" } as const;
 
@@ -16,7 +20,8 @@ const STATE_TEXT = { valued: "", noCost: "No cost yet", belowZero: "Below zero" 
  * quantity with "no cost yet"; below-zero items are flagged; neither is in the total.
  */
 export function StockValueReportView() {
-  const { state, refresh } = useStockValueReport();
+  const { role } = useStaff();
+  const { state, refresh } = useStockValueReport(canSeeCosts(role));
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState<ItemKind | "">("");
   const [showEmpty, setShowEmpty] = useState(false);
@@ -32,9 +37,9 @@ export function StockValueReportView() {
 
   const csv = r
     ? () => {
-        const out: (string | number | null)[][] = [["Item", "Kind", "Unit", "On hand", "Average purchase price per unit (ex-GST)", "Value", "Note"]];
-        for (const x of r.rows) out.push([x.name, KIND_LABEL[x.kind as ItemKind] ?? x.kind, x.baseUnit, milliCsv(x.onHandMilli), x.avgPricePaise === null ? null : paiseCsv(x.avgPricePaise), x.valuePaise === null ? null : paiseCsv(x.valuePaise), STATE_TEXT[x.state] || null]);
-        out.push(["Total", null, null, null, null, paiseCsv(r.totalPaise), `${r.noCostCount} with no cost yet, ${r.belowZeroCount} below zero (not counted)`]);
+        const out: (string | number | null)[][] = [["Item", "Kind", "Unit", "On hand", "Cost per unit (ex-GST)", "Cost from", "Value", "Note"]];
+        for (const x of r.rows) out.push([x.name, KIND_LABEL[x.kind as ItemKind] ?? x.kind, x.baseUnit, milliCsv(x.onHandMilli), x.costPaise === null ? null : paiseCsv(x.costPaise), x.costFrom ? COST_FROM[x.costFrom] : null, x.valuePaise === null ? null : paiseCsv(x.valuePaise), STATE_TEXT[x.state] || null]);
+        out.push(["Total", null, null, null, null, null, paiseCsv(r.totalPaise), `${r.noCostCount} with no cost yet, ${r.belowZeroCount} below zero (not counted)`]);
         return { fileName: `Stock value ${fileDay(state.status === "ready" ? state.asOf : new Date())}`, text: toCsv(out) };
       }
     : null;
@@ -56,8 +61,8 @@ export function StockValueReportView() {
       {r ? (
         <>
           <StatTiles>
-            <Stat label="Stock value (ex-GST)" value={formatINR(r.totalPaise)} hint="Average purchase price × on hand" />
-            <Stat label="In stock, no cost yet" value={String(noCostInStock)} tone={noCostInStock ? "warning" : undefined} hint="Not in the total (never bought on a bill)" />
+            <Stat label="Stock value (ex-GST)" value={formatINR(r.totalPaise)} hint={canSeeCosts(role) ? "Cost price (else running average) × on hand" : "Average purchase price × on hand"} />
+            <Stat label="In stock, no cost yet" value={String(noCostInStock)} tone={noCostInStock ? "warning" : undefined} hint={canSeeCosts(role) ? "Not in the total (no cost price, never bought)" : "Not in the total (never bought on a bill)"} />
             <Stat label="Below zero" value={String(r.belowZeroCount)} tone={r.belowZeroCount ? "warning" : undefined} hint="Not in the total" />
           </StatTiles>
 
@@ -72,7 +77,7 @@ export function StockValueReportView() {
                   <Th>Item</Th>
                   <Th>Kind</Th>
                   <Th align="right">On hand</Th>
-                  <Th align="right">Average price</Th>
+                  <Th align="right">{canSeeCosts(role) ? "Cost" : "Average price"}</Th>
                   <Th align="right">Value</Th>
                 </tr>
               </thead>
@@ -89,10 +94,11 @@ export function StockValueReportView() {
                       })()}
                     </Td>
                     <Td num className="whitespace-nowrap">
-                      {x.avgPricePaise === null ? "-" : `${formatINR(x.avgPricePaise)}${PER_UNIT[x.baseUnit]}`}
-                      {x.avgPricePaise !== null && otherUnitPrice(x.avgPricePaise, x.baseUnit, r.items.get(x.id)?.densityKgPerL) ? (
-                        <span className="block text-caption text-ink-subtle">{otherUnitPrice(x.avgPricePaise, x.baseUnit, r.items.get(x.id)?.densityKgPerL)}</span>
+                      {x.costPaise === null ? "-" : `${formatINR(x.costPaise)}${PER_UNIT[x.baseUnit]}`}
+                      {x.costPaise !== null && otherUnitPrice(x.costPaise, x.baseUnit, r.items.get(x.id)?.densityKgPerL) ? (
+                        <span className="block text-caption text-ink-subtle">{otherUnitPrice(x.costPaise, x.baseUnit, r.items.get(x.id)?.densityKgPerL)}</span>
                       ) : null}
+                      {x.costFrom && canSeeCosts(role) ? <span className="block text-caption text-ink-subtle">{COST_FROM[x.costFrom]}</span> : null}
                     </Td>
                     <Td num className="whitespace-nowrap">
                       {x.state === "valued" ? formatINR(x.valuePaise ?? 0) : <Badge tone={x.state === "belowZero" ? "danger" : "warning"}>{STATE_TEXT[x.state]}</Badge>}

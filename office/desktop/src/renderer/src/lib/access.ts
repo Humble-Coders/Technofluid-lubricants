@@ -103,3 +103,8 @@ export function canChangeRecipe(role: OfficeRole): boolean {
 export function canEditProducts(role: OfficeRole): boolean {
   return role === "admin";
 }
+
+/** Cost prices of raw materials and packing, and what products cost to make: Admin only (Sharnya, 16 Dec 2026). */
+export function canSeeCosts(role: OfficeRole): boolean {
+  return role === "admin";
+}

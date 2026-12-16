@@ -9,7 +9,9 @@ import {
   formatQuantity,
   densityResolver,
   grossWeight,
+  productCost,
   type GrossWeight,
+  type ProductCost,
   packPricePaise,
   piecesPerPackFromLabel,
   priceBasisFromLabel,
@@ -36,7 +38,7 @@ import {
   TableFooter,
   tableClass,
 } from "@/components/ui";
-import { canEditProducts, canEditStock, canSeePrices } from "@/lib/access";
+import { canEditProducts, canEditStock, canSeeCosts, canSeePrices } from "@/lib/access";
 import { useStaff } from "@/features/auth/session";
 import { useProducts } from "@/hooks/useProducts";
 import { useStockItems } from "@/hooks/useStock";
@@ -48,6 +50,8 @@ import { ProductEditor } from "./ProductEditor";
 import { RecipeSection } from "./RecipeSection";
 import { GrossWeightSection } from "./GrossWeightSection";
 import { DensityDetail } from "./DensityDetail";
+import { ProductCostSection } from "./ProductCostSection";
+import { useCostPrices } from "@/hooks/useCostPrices";
 import { saveProductMeasuredDensity, type StockItem } from "@/services/stockService";
 import { ProductHistory } from "./ProductHistory";
 import { filterMaterials, MaterialsList, type MaterialKind } from "./MaterialsList";
@@ -127,6 +131,13 @@ export function ProductsScreen() {
   // Gross weight of one pack (client, 6 Dec 2026) — updates as packing weights are filled in.
   // A product's measured density is kept on its stock (one per product, shared by its packs).
   const poolByKey = useMemo(() => new Map(allItems.filter((i) => i.kind === "product_pool" && i.productKey).map((i) => [i.productKey!, i])), [allItems]);
+  // Cost prices (Admin only, 16 Dec 2026): what each product costs to make.
+  const costData = useCostPrices(canSeeCosts(role));
+  const recipeOf = useMemo(() => {
+    const m = new Map<string, readonly string[]>();
+    for (const p of products) if (p.productKey && p.recipe.length > 0 && !m.has(p.productKey)) m.set(p.productKey, p.recipe);
+    return m;
+  }, [products]);
   const weights = useMemo(
     () =>
       new Map(
@@ -246,6 +257,16 @@ export function ProductsScreen() {
       product={selected}
       weight={weights.get(selected.sku) ?? null}
       pool={poolByKey.get(selected.productKey ?? "") ?? null}
+      cost={
+        costData?.status === "ready"
+          ? productCost(
+              { ...selected, measuredDensityKgPerL: poolByKey.get(selected.productKey ?? "")?.measuredDensityKgPerL ?? null },
+              allItems,
+              costData.data.prices,
+              (k) => recipeOf.get(k) ?? null,
+            )
+          : null
+      }
       calculatedDensity={densityResolver(allItems).calculate(selected.recipe)?.densityKgPerL ?? null}
       canMeasure={canEditStock(role)}
       showPrices={showPrices}
@@ -588,6 +609,7 @@ function ProductPanel({
   product: p,
   weight,
   pool,
+  cost,
   calculatedDensity,
   canMeasure,
   showPrices,
@@ -601,6 +623,8 @@ function ProductPanel({
   weight: GrossWeight | null;
   /** The product's stock, where its measured density is kept. */
   pool: StockItem | null;
+  /** What one pack costs to make (Admin only), or null. */
+  cost: ProductCost | null;
   calculatedDensity: number | null;
   canMeasure: boolean;
   showPrices: boolean;
@@ -756,6 +780,14 @@ function ProductPanel({
             </section>
           ) : null}
 
+          {cost ? (
+            <ProductCostSection
+              cost={cost}
+              packQty={p.packQty}
+              baseUnit={p.baseUnit}
+              sell={packPrice && packPrice !== "unknown" ? packPrice : null}
+            />
+          ) : null}
           {weight ? <GrossWeightSection weight={weight} /> : null}
 
           <RecipeSection product={p} />
