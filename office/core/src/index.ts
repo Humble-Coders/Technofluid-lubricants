@@ -15,6 +15,7 @@ export * from "./grossWeight";
 export * from "./density";
 export * from "./productCost";
 export * from "./averageCost";
+export * from "./priceFromCost";
 export * from "./company";
 export * from "./bill-reading";
 export * from "./recipeAmounts";

@@ -11,6 +11,7 @@ import {
   grossWeight,
   productCost,
   type GrossWeight,
+  type PricingSettings,
   type ProductCost,
   packPricePaise,
   piecesPerPackFromLabel,
@@ -51,6 +52,9 @@ import { RecipeSection } from "./RecipeSection";
 import { GrossWeightSection } from "./GrossWeightSection";
 import { DensityDetail } from "./DensityDetail";
 import { ProductCostSection } from "./ProductCostSection";
+import { PricesFromCost } from "./PricesFromCost";
+import { PriceListDialog } from "./PriceListDialog";
+import { usePricingSettings } from "@/hooks/usePricingSettings";
 import { useCostPrices } from "@/hooks/useCostPrices";
 import { saveProductMeasuredDensity, type StockItem } from "@/services/stockService";
 import { ProductHistory } from "./ProductHistory";
@@ -102,6 +106,7 @@ export function ProductsScreen() {
   // ?add=TOY (from To fill in → "Add it as a product"): open Add product with that name.
   const [adding, setAdding] = useState<{ from?: Product; name?: string } | null>(() => (params.get("add") ? { name: params.get("add") ?? "" } : null));
   const [bulkTax, setBulkTax] = useState(false);
+  const [priceList, setPriceList] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   // True while the side panel has unsaved edits — switching product asks first.
   const editDirtyRef = useRef(false);
@@ -133,11 +138,14 @@ export function ProductsScreen() {
   const poolByKey = useMemo(() => new Map(allItems.filter((i) => i.kind === "product_pool" && i.productKey).map((i) => [i.productKey!, i])), [allItems]);
   // Cost prices (Admin only, 16 Dec 2026): what each product costs to make.
   const costData = useCostPrices(canSeeCosts(role));
+  const pricing = usePricingSettings(canSeeCosts(role));
   const recipeOf = useMemo(() => {
     const m = new Map<string, readonly string[]>();
     for (const p of products) if (p.productKey && p.recipe.length > 0 && !m.has(p.productKey)) m.set(p.productKey, p.recipe);
     return m;
   }, [products]);
+  const recipeFn = useCallback((k: string) => recipeOf.get(k) ?? null, [recipeOf]);
+  const measuredFn = useCallback((k: string | null) => poolByKey.get(k ?? "")?.measuredDensityKgPerL ?? null, [poolByKey]);
   const weights = useMemo(
     () =>
       new Map(
@@ -267,6 +275,7 @@ export function ProductsScreen() {
             )
           : null
       }
+      pricing={pricing}
       calculatedDensity={densityResolver(allItems).calculate(selected.recipe)?.densityKgPerL ?? null}
       canMeasure={canEditStock(role)}
       showPrices={showPrices}
@@ -289,6 +298,11 @@ export function ProductsScreen() {
           actions={
             showingProducts ? (
               <>
+                {canSeeCosts(role) && costData?.status === "ready" && pricing && filtered.length > 0 ? (
+                  <Button onClick={() => setPriceList(true)} title="Distributor and dealer prices worked out from cost, for the products shown">
+                    Price list from cost
+                  </Button>
+                ) : null}
                 {canEdit && filtered.length > 0 ? (
                   <Button onClick={() => setBulkTax(true)} title="Set the GST % or HSN code on every product shown">
                     Change GST / HSN
@@ -427,6 +441,17 @@ export function ProductsScreen() {
       </Page>
       {panel}
       {bulkTax ? <BulkTaxDialog products={filtered} onClose={() => setBulkTax(false)} /> : null}
+      {priceList && costData?.status === "ready" && pricing ? (
+        <PriceListDialog
+          products={filtered}
+          items={allItems}
+          prices={costData.data.prices}
+          settings={pricing}
+          recipeOf={recipeFn}
+          measuredOf={measuredFn}
+          onClose={() => setPriceList(false)}
+        />
+      ) : null}
     </>
   );
 }
@@ -610,6 +635,7 @@ function ProductPanel({
   weight,
   pool,
   cost,
+  pricing,
   calculatedDensity,
   canMeasure,
   showPrices,
@@ -625,6 +651,8 @@ function ProductPanel({
   pool: StockItem | null;
   /** What one pack costs to make (Admin only), or null. */
   cost: ProductCost | null;
+  /** The % that turn cost into prices (Admin only), or null. */
+  pricing: PricingSettings | null;
   calculatedDensity: number | null;
   canMeasure: boolean;
   showPrices: boolean;
@@ -788,6 +816,7 @@ function ProductPanel({
               sell={packPrice && packPrice !== "unknown" ? packPrice : null}
             />
           ) : null}
+          {cost && pricing && showPrices ? <PricesFromCost product={p} cost={cost} settings={pricing} /> : null}
           {weight ? <GrossWeightSection weight={weight} /> : null}
 
           <RecipeSection product={p} />

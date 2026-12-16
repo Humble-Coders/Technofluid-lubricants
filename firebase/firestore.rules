@@ -176,6 +176,17 @@ service cloud.firestore {
       }
     }
 
+    // The % that turn cost into distributor / dealer prices (16 Dec 2026): Admin only.
+    // Written by savePricingSettings; each change logged under changes/.
+    match /pricingSettings/{docId} {
+      allow read:  if isAdmin();
+      allow write: if false;
+      match /changes/{changeId} {
+        allow read:  if isAdmin();
+        allow write: if false;
+      }
+    }
+
     match /stockMovements/{movementId} {
       allow read:  if canSeeStock();
       allow write: if false;
