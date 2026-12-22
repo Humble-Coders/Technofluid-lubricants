@@ -502,6 +502,20 @@ describe("e-invoice + e-way bill (test provider in the emulators, 22 Dec 2026)",
     assert.equal((await get("sales", r2.saleId)).einvoice.status, "GENERATED");
   });
 
+  test("while billing, a missing HSN + GST can be filled in by Accounts — never changed once set", async () => {
+    const sku = PRODUCTS[0].sku;
+    await rejectsWith(accounts.call("setProductsTax", { skus: [sku], hsnCode: "271019", gstPct: 18 }), "permission-denied");
+    await rejectsWith(accounts.call("setProductsTax", { skus: [sku], hsnCode: "2710", gstPct: 18, fillMissing: true }), "invalid-argument", /6- or 8-digit/);
+    const r = await accounts.call("setProductsTax", { skus: [sku], hsnCode: "27101980", gstPct: 18, fillMissing: true });
+    assert.equal(r.changed, 1);
+    assert.equal((await get("products", sku)).hsnCode, "27101980");
+    const again = await accounts.call("setProductsTax", { skus: [sku], hsnCode: "34039900", gstPct: 5, fillMissing: true });
+    assert.equal(again.unchanged, 1);
+    assert.equal((await get("products", sku)).hsnCode, "27101980");
+    await rejectsWith(stock.call("setProductsTax", { skus: [sku], hsnCode: "27101980", gstPct: 18, fillMissing: true }), "permission-denied");
+    await adminDb.doc(`products/${sku}`).update({ hsnCode: null });
+  });
+
   test("settings: Admin only; the password and key never come back to the app", async () => {
     await rejectsWith(accounts.call("saveEInvoiceSettings", { enabled: true, provider: "fake" }), "permission-denied");
     await admin.call("saveEInvoiceSettings", { enabled: true, provider: "fake", gspUsername: "tf_api", gspPassword: "pw-for-test", apiKey: "test_abcdefghij", freightHsn: "996511" });

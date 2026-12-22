@@ -41,6 +41,18 @@ export function ddmmyyyy(ymd: string): string {
   return `${m[3]}-${m[2]}-${m[1]}`;
 }
 
+/**
+ * The e-invoice acknowledgement date as the portal gives it ("2026-12-22 10:15:00", sometimes
+ * "22/12/2026 10:15:00") → "22-12-2026 10:15". Anything else is printed as given.
+ */
+export function ackDateText(v: string): string {
+  const iso = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}:\d{2}))?/.exec(v);
+  if (iso) return `${iso[3]}-${iso[2]}-${iso[1]}${iso[4] ? ` ${iso[4]}` : ""}`;
+  const dmy = /^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}:\d{2}))?/.exec(v);
+  if (dmy) return `${dmy[1]}-${dmy[2]}-${dmy[3]}${dmy[4] ? ` ${dmy[4]}` : ""}`;
+  return v;
+}
+
 /** 900 → "9.00" (a GST rate in basis points, two decimals). */
 const pct2 = (bp: number) => `${Math.floor(bp / 100)}.${String(bp % 100).padStart(2, "0")}`;
 /** 1800 → "18%", 250 → "2.5%". */
@@ -235,7 +247,7 @@ export function saleToHbeBill(sale: InvoiceSale, x: InvoiceExtras): HbeBill {
     ...billed,
     ...ship,
     irnLine: e ? `IRN : ${e.irn}` : "",
-    ackLine: e ? `Ack.No. : ${e.ackNo}  ·  Ack. Date : ${ddmmyyyy(e.ackDate)}` : "",
+    ackLine: e ? `Ack.No. : ${e.ackNo}  ·  Ack. Date : ${ackDateText(e.ackDate)}` : "",
     notes: sale.note ?? "",
     taxableValue: inr(tot.taxablePaise),
     ...tax,

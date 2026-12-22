@@ -19,6 +19,8 @@ export interface InvoicePdfRequest {
   bill: object;
   /** The e-invoice QR (PNG bytes), once e-invoicing is connected. */
   irnQrPng?: Uint8Array;
+  /** The e-invoice's signed QR text (from the portal); the main process draws the QR image from it. */
+  irnQrText?: string;
   /** Without ".pdf", e.g. "TF/2026-27/0869 Original Copy" (made safe for the file system). */
   fileName: string;
   /** "save": ask where to save it. "open": open it in the computer's PDF app (to view or print). "preview": just return the PDF, to show on screen. */

@@ -36,6 +36,8 @@ export interface SaleRow {
   note: string | null;
   status: "ACTIVE" | "CANCELLED";
   cancel: { reason: string; by: string; day: string; replacedBy: { saleId: string; invoiceNo: string } | null } | null;
+  /** GST e-invoice + e-way bill (22 Dec 2026), written only by the Cloud Functions. */
+  einvoice: SaleEInvoice | null;
   /** This invoice replaced a changed one (22 Dec 2026). */
   replaces: { saleId: string; invoiceNo: string; reason: string } | null;
   syncStatus: SyncStatus;
@@ -46,6 +48,38 @@ export interface SaleRow {
   cancelSyncError: string | null;
   createdBy: string;
   createdAt: Date | null;
+}
+
+export interface SaleEInvoice {
+  status: "SENDING" | "GENERATED" | "FAILED" | "UNKNOWN" | "CANCELLED";
+  irn: string | null;
+  ackNo: string | null;
+  /** As the portal gives it ("2026-12-22 10:15:00"). */
+  ackDate: string | null;
+  signedQr: string | null;
+  test: boolean;
+  at: Date | null;
+  error: string | null;
+  cancel: { reason: string; by: string; at: Date | null } | null;
+  ewb: { status: "GENERATED" | "FAILED" | "CANCELLED"; ewbNo: string | null; validTill: string | null; vehicleNo: string | null; at: Date | null; error: string | null } | null;
+}
+
+function toEInvoice(x: DocumentData | undefined): SaleEInvoice | null {
+  if (!x || typeof x !== "object" || !x.status) return null;
+  const s = (v: unknown) => (typeof v === "string" && v ? v : null);
+  const w = x.ewb as DocumentData | undefined;
+  return {
+    status: ["SENDING", "GENERATED", "FAILED", "UNKNOWN", "CANCELLED"].includes(x.status) ? x.status : "FAILED",
+    irn: s(x.irn),
+    ackNo: s(x.ackNo),
+    ackDate: s(x.ackDate),
+    signedQr: s(x.signedQr),
+    test: x.test === true,
+    at: date(x.at),
+    error: s(x.error),
+    cancel: x.cancel ? { reason: String(x.cancel.reason ?? ""), by: String(x.cancel.by?.name ?? ""), at: date(x.cancel.at) } : null,
+    ewb: w && w.status ? { status: ["GENERATED", "CANCELLED"].includes(w.status) ? w.status : "FAILED", ewbNo: s(w.ewbNo), validTill: s(w.validTill), vehicleNo: s(w.vehicleNo), at: date(w.at), error: s(w.error) } : null,
+  };
 }
 
 const date = (x: unknown): Date | null =>
@@ -73,6 +107,7 @@ export function toSale(id: string, d: DocumentData): SaleRow {
     cancel: d.cancel
       ? { reason: String(d.cancel.reason ?? ""), by: String(d.cancel.by?.name ?? "Someone"), day: String(d.cancel.day ?? ""), replacedBy: d.cancel.replacedBy?.saleId ? { saleId: String(d.cancel.replacedBy.saleId), invoiceNo: String(d.cancel.replacedBy.invoiceNo ?? "") } : null }
       : null,
+    einvoice: toEInvoice(d.einvoice),
     replaces: d.replaces?.saleId ? { saleId: String(d.replaces.saleId), invoiceNo: String(d.replaces.invoiceNo ?? ""), reason: String(d.replaces.reason ?? "") } : null,
     syncStatus: status(d.syncStatus),
     invoiceInBooks: d.syncStatus === "SYNCED" || (typeof d.hlInvoiceId === "string" && d.hlInvoiceId !== ""),

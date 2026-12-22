@@ -11,6 +11,7 @@ import { recordMoneyEntry } from "@/services/moneyService";
 import { cancelSale, type CreateSaleResult, type SaleRow } from "@/services/saleService";
 import { InvoicePdfButtons } from "./InvoicePdfButtons";
 import { BooksStatus, PaidBadge } from "./saleBadges";
+import { EInvoicePanel } from "./EInvoicePanel";
 import { useStaff } from "@/features/auth/session";
 import { cancelAccess } from "@/lib/access";
 
@@ -66,6 +67,9 @@ export function SaleDetail() {
   const intra = s.totals.supplyType === "INTRA_STATE";
   const cancelled = s.status === "CANCELLED";
   const canCancel = cancelAccess(access, "sale", s.createdAt);
+  // A live e-invoice must be cancelled first (24 hours) before the invoice can be changed or cancelled.
+  const einvoiceLive = s.einvoice?.status === "GENERATED" || s.einvoice?.status === "SENDING" || s.einvoice?.status === "UNKNOWN";
+  const einvoiceHint = einvoiceLive ? "It has an e-invoice: cancel the e-invoice first (below)." : undefined;
   const nothingPaid = s.payments.length === 0 && (paid?.later.length ?? 0) === 0;
 
   return (
@@ -93,11 +97,11 @@ export function SaleDetail() {
                 !cancelled && canCancel.show && {
                   label: "Change invoice",
                   icon: <PencilLine />,
-                  disabled: !canCancel.allowed || s.syncStatus !== "SYNCED",
-                  hint: !canCancel.allowed ? canCancel.hint?.replace("cancel", "change") : s.syncStatus !== "SYNCED" ? "It can be changed once it's in the books." : undefined,
+                  disabled: !canCancel.allowed || s.syncStatus !== "SYNCED" || einvoiceLive,
+                  hint: !canCancel.allowed ? canCancel.hint?.replace("cancel", "change") : einvoiceHint ?? (s.syncStatus !== "SYNCED" ? "It can be changed once it's in the books." : undefined),
                   onSelect: () => navigate(`/sales/new?change=${s.id}`),
                 },
-                !cancelled && canCancel.show && { label: "Cancel invoice", icon: <Ban />, danger: true, disabled: !canCancel.allowed, hint: canCancel.hint, onSelect: () => setCancelling(true) },
+                !cancelled && canCancel.show && { label: "Cancel invoice", icon: <Ban />, danger: true, disabled: !canCancel.allowed || einvoiceLive, hint: einvoiceHint ?? canCancel.hint, onSelect: () => setCancelling(true) },
               ]}
             />
           </>
@@ -133,6 +137,7 @@ export function SaleDetail() {
       </div>
 
       <div className="flex flex-col gap-3">
+        <EInvoicePanel sale={s} />
         {!cancelled ? <InvoicePdfButtons sale={s} copy={copy} onCopy={setCopy} ready={pdfReady} /> : null}
 
         {preview.status === "loading" ? (

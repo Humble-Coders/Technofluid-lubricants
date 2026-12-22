@@ -4,6 +4,7 @@ import { checkGstin, COMPANY_ERROR_TEXT, companyError, DEFAULT_INVOICE_PREFIX, f
 import { Banner, Button, Field, Input, LoadingState, Page, PageHeader, Section, Textarea } from "@/components/ui";
 import { useCompany } from "@/hooks/useSales";
 import { saveCompanyProfile } from "@/services/saleService";
+import { EInvoiceSettings } from "./EInvoiceSettings";
 
 type Form = Omit<CompanyProfile, "stateCode" | "tradeName" | "phone" | "email" | "bank" | "invoiceTerms"> & { tradeName: string; phone: string; email: string; bank: CompanyBank; terms: string };
 
@@ -176,6 +177,8 @@ export function SettingsScreen() {
             ) : null}
           </div>
         </div>
+
+        <EInvoiceSettings />
 
         <p className="mt-10 text-label text-ink-muted">Staff logins and what each person can do: Accounts & roles in the sidebar.</p>
       </div>

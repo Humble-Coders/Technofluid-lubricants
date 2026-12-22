@@ -15,6 +15,7 @@
 import { app, dialog, ipcMain, shell, type BrowserWindow } from "electron";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import QRCode from "qrcode";
 import type { InvoicePdfRequest, InvoicePdfResult } from "../../shared/ipc";
 import { HbeError, HbeRender } from "./hbeRender";
 
@@ -107,7 +108,9 @@ function cleanOldTempPdfs(): void {
 async function makePdf(win: BrowserWindow | null, req: InvoicePdfRequest): Promise<InvoicePdfResult> {
   cleanOldTempPdfs();
   try {
-    const images = req.irnQrPng ? { irnQr: req.irnQrPng } : undefined;
+    // The e-invoice QR: drawn here from the portal's signed QR text (22 Dec 2026).
+    const qr = req.irnQrPng ?? (req.irnQrText ? new Uint8Array(await QRCode.toBuffer(req.irnQrText, { errorCorrectionLevel: "M", margin: 1, width: 360 })) : undefined);
+    const images = qr ? { irnQr: qr } : undefined;
     const r = await (await hbe()).render({ ...TEMPLATE, bill: req.bill, images, returnTemplate: false });
     if (!r.pdf) throw new HbeError("Internal", "The PDF maker returned no PDF");
     if (req.action === "preview") {
