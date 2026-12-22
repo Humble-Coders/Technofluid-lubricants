@@ -703,7 +703,7 @@ export function NewSaleScreen() {
               <Input id="ns-station" value={station} onChange={(e) => setStation(e.target.value)} maxLength={40} placeholder="e.g. Jagadhri" />
             </Field>
             <Field label="E-way bill no." htmlFor="ns-eway">
-              <Input id="ns-eway" value={ewayBillNo} onChange={(e) => setEwayBillNo(e.target.value)} inputMode="numeric" maxLength={14} placeholder="12 digits" className="num" />
+              <Input id="ns-eway" value={ewayBillNo} onChange={(e) => setEwayBillNo(e.target.value)} inputMode="numeric" maxLength={20} placeholder="12 or 14 digits" className="num" />
             </Field>
           </div>
           <div className="mt-4">
