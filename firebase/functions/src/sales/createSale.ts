@@ -2,7 +2,7 @@ import * as admin from "firebase-admin";
 import {FieldValue} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 
-import {requireRole, type Caller} from "../auth/requireRole";
+import {requireRight, type OfficeCaller} from "../auth/rights";
 import {ENTITIES, WALK_IN_ENTITY_ID} from "../entities/entityModel";
 import {walkInDoc} from "../entities/ensureSystemEntities";
 import {realBooksFromEmulator} from "../ledger/getHlClient";
@@ -10,6 +10,7 @@ import {REGISTERS} from "../money/moneyModel";
 import {PRICES_COLLECTION, currentPrices} from "../products/prices";
 import {ITEMS, MOVEMENTS, poolId, requestId as parseRequestId} from "../stock/stockModel";
 import {companyRef} from "./company";
+import {StockTally} from "../stock/stockTally";
 
 /** Invoice prefix in a real-books test run (emulators:real-books). */
 const REAL_BOOKS_TEST_PREFIX = "TST";
@@ -46,10 +47,10 @@ import {MAIN_COMPANY_ID, MAIN_LINE} from "../companies/companyModel";
 import {routeToCompany} from "../companies/companyStore";
 
 /**
- * Bill a customer (Admin or Accounts). In ONE transaction:
+ * Bill a customer ("Make sale invoices"). In ONE transaction:
  *  - the next number of the financial year's series ("TF/2026-27/0001"; never reused —
- *    a cancelled invoice keeps its number), refusing a date earlier than the series'
- *    last invoice so numbers stay in date order;
+ *    a cancelled invoice keeps its number). Any past date (Sharnya, 22 Dec 2026): numbers
+ *    no longer have to follow date order;
  *  - the sale, priced HERE from the products and the customer's price list (the app's
  *    figures are only a preview), with GST by place of supply and the round-off;
  *  - stock out: one "Sold" line per stock pool, in base units (may go below zero —
@@ -121,13 +122,41 @@ async function loadProducts(db: admin.firestore.Firestore, skus: string[]): Prom
   return out;
 }
 
-export const createSale = onCall({region: "us-central1"}, async (request) => {
-  const caller: Caller = await requireRole(request, ["admin", "accounts"]);
-  const data = (request.data ?? {}) as Record<string, unknown>;
-  const reqId = parseRequestId(data.requestId);
-  const db = admin.firestore();
-  const day = today();
+/** A payment already received on an invoice that is being changed: it moves to the new one. */
+export interface CarriedPayment {
+  registerId: string;
+  kind: "CASH" | "BANK";
+  name: string;
+  amountPaise: number;
+}
 
+/** Everything a new sale needs, checked and priced, before its transaction. */
+export interface PreparedSale {
+  company: CompanyProfile;
+  customerId: string;
+  customer: admin.firestore.DocumentData;
+  isWalkIn: boolean;
+  priceTier: PriceTier | null;
+  placeOfSupply: string;
+  priced: Extract<ReturnType<typeof priceSale>, {ok: true}>;
+  paymentRows: {registerId: string; kind: "CASH" | "BANK"; name: string; amountPaise: number; hlTxnId: null; carried?: true}[];
+  pools: Map<string, {qtyMilli: number; name: string; baseUnit: string; productKey: string}>;
+  invoiceDate: string;
+  fy: string;
+  booksId: string;
+  dispatch: ReturnType<typeof cleanDispatch>;
+  shipTo: ReturnType<typeof cleanShipTo>;
+  buyer: ReturnType<typeof cleanWalkInBuyer>;
+  note: string | null;
+}
+
+/**
+ * Checks and prices a sale from the app's request (everything but the transaction).
+ * `carried` = money already received on an invoice this one replaces: it counts as paid
+ * here (and is posted again on this invoice), on top of any new payments.
+ */
+export async function prepareSale(db: admin.firestore.Firestore, caller: OfficeCaller, data: Record<string, unknown>, carried: CarriedPayment[] = []): Promise<PreparedSale> {
+  const day = today();
   // The seller.
   const company = (await companyRef(db).get()).data() as CompanyProfile | undefined;
   const companyCode = company ? companyError(company) : "NO_NAME";
@@ -174,21 +203,25 @@ export const createSale = onCall({region: "us-central1"}, async (request) => {
   }
   const buyerCode = walkInBuyerError(isWalkIn, buyer, priced.totals.taxablePaise);
   if (buyerCode) bad(WALK_IN_BUYER_ERROR_TEXT[buyerCode], buyerCode);
-  const payCode = salePaymentError(customerId, priced.totals.grandTotalPaise, payments);
-  if (payCode) bad(SALE_PAYMENT_ERROR_TEXT[payCode], payCode);
+  const all = [...carried.map((p) => ({registerId: p.registerId, amountPaise: p.amountPaise})), ...payments];
+  const payCode = salePaymentError(customerId, priced.totals.grandTotalPaise, all);
+  if (payCode) bad(carried.length && payCode === "PAYMENT_TOO_MUCH" ? "The money already received is more than the new total — lower the new payments." : SALE_PAYMENT_ERROR_TEXT[payCode], payCode);
 
   // The main-business company that owns the invoice date (a closed year is refused here).
   const books = await routeToCompany(db, MAIN_COMPANY_ID, invoiceDate, "The invoice date");
 
   // Payment accounts.
   const regSnaps = payments.length ? await db.getAll(...payments.map((p) => db.collection(REGISTERS).doc(p.registerId))) : [];
-  const paymentRows = payments.map((p, i) => {
-    const r = regSnaps[i].data();
-    if (!regSnaps[i].exists || !r || r.deleted === true) throw new HttpsError("not-found", "That cash / bank account doesn't exist.");
-    if (r.isActive === false) bad(`${r.name} is archived.`);
-    if ((r.line ?? MAIN_LINE) !== MAIN_LINE) bad(`${r.name} belongs to another company's books.`);
-    return {registerId: p.registerId, kind: r.kind === "BANK" ? "BANK" : "CASH", name: String(r.name), amountPaise: p.amountPaise, hlTxnId: null};
-  });
+  const paymentRows: PreparedSale["paymentRows"] = [
+    ...carried.map((p) => ({registerId: p.registerId, kind: p.kind, name: p.name, amountPaise: p.amountPaise, hlTxnId: null, carried: true as const})),
+    ...payments.map((p, i) => {
+      const r = regSnaps[i].data();
+      if (!regSnaps[i].exists || !r || r.deleted === true) throw new HttpsError("not-found", "That cash / bank account doesn't exist.");
+      if (r.isActive === false) bad(`${r.name} is archived.`);
+      if ((r.line ?? MAIN_LINE) !== MAIN_LINE) bad(`${r.name} belongs to another company's books.`);
+      return {registerId: p.registerId, kind: (r.kind === "BANK" ? "BANK" : "CASH") as "CASH" | "BANK", name: String(r.name), amountPaise: p.amountPaise, hlTxnId: null};
+    }),
+  ];
 
   // Stock out, per pool.
   const pools = new Map<string, {qtyMilli: number; name: string; baseUnit: string; productKey: string}>();
@@ -201,110 +234,140 @@ export const createSale = onCall({region: "us-central1"}, async (request) => {
     pools.set(id, {qtyMilli: (prev?.qtyMilli ?? 0) + l.qtyMilli, name: prev?.name ?? own, baseUnit: l.baseUnit, productKey: l.productKey});
   }
 
-  const fy = financialYear(invoiceDate);
-  const seriesRef = db.collection(INVOICE_SERIES).doc(fy);
+  return {company, customerId, customer, isWalkIn, priceTier, placeOfSupply, priced, paymentRows, pools, invoiceDate, fy: financialYear(invoiceDate), booksId: books.id, dispatch, shipTo, buyer, note};
+}
+
+/** What a sale's transaction reads (all before any write). */
+export async function readForSale(tx: admin.firestore.Transaction, db: admin.firestore.Firestore, p: PreparedSale, moreItemIds: string[] = []) {
+  const series = (await tx.get(db.collection(INVOICE_SERIES).doc(p.fy))).data();
+  const ids = [...new Set([...p.pools.keys(), ...moreItemIds])];
+  const snaps = await Promise.all(ids.map((id) => tx.get(db.collection(ITEMS).doc(id))));
+  const walkInMissing = p.isWalkIn && !(await tx.get(db.collection(ENTITIES).doc(WALK_IN_ENTITY_ID))).exists;
+  return {series, tally: new StockTally(snaps), walkInMissing};
+}
+
+/**
+ * Numbers and writes a prepared sale (the next number of its year's series; any date —
+ * Sharnya, 22 Dec 2026: numbers no longer have to be in date order), with its stock out.
+ * Stock changes go into `tally`; the caller writes it once at the end.
+ */
+export function writeSale(
+  tx: admin.firestore.Transaction,
+  db: admin.firestore.Firestore,
+  p: PreparedSale,
+  reads: Awaited<ReturnType<typeof readForSale>>,
+  caller: OfficeCaller,
+  saleRef: admin.firestore.DocumentReference,
+  extra: Record<string, unknown> = {},
+) {
+  const {series, tally} = reads;
+  const fy = p.fy;
+  const seq = Number(series?.lastSeq ?? 0) + 1;
+  // A real-books test run numbers its invoices TST/… so the live series (TF/…) never
+  // finds its numbers already taken in the real ledger (HL refuses a reused number).
+  const prefix = realBooksFromEmulator() ? REAL_BOOKS_TEST_PREFIX : String(series?.prefix ?? p.company.invoicePrefix);
+  let invoiceNo: string;
+  try {
+    invoiceNo = invoiceNumber(prefix, fy, seq);
+  } catch (e) {
+    throw new HttpsError("failed-precondition", `Can't number this invoice: ${(e as Error).message}. Use a shorter prefix from next year.`);
+  }
+  const now = FieldValue.serverTimestamp();
+  const by = {uid: caller.uid, name: caller.name};
+  const lastDate = typeof series?.lastDate === "string" && series.lastDate > p.invoiceDate ? series.lastDate : p.invoiceDate;
+  tx.set(db.collection(INVOICE_SERIES).doc(fy), {fy, prefix, lastSeq: seq, lastDate, updatedAt: now}, {merge: true});
+  if (reads.walkInMissing) {
+    const ref = db.collection(ENTITIES).doc(WALK_IN_ENTITY_ID);
+    tx.create(ref, walkInDoc(by));
+    tx.create(ref.collection("history").doc(), {at: now, by, action: "create", changes: {}});
+  }
+
+  const movementIds: string[] = [];
+  const belowZero: {itemId: string; name: string; onHandMilli: number}[] = [];
+  [...p.pools.keys()].forEach((id, i) => {
+    const pool = p.pools.get(id)!;
+    const item = tally.data(id);
+    const onHand = tally.add(id, -pool.qtyMilli);
+    const name = String(item?.name ?? pool.name);
+    const baseUnit = String(item?.baseUnit ?? pool.baseUnit);
+    if (!tally.has(id)) {
+      tally.createWith(id, {
+        kind: "product_pool", productKey: pool.productKey, name, nameLower: name.toLowerCase(), code: null, baseUnit,
+        densityKgPerL: null, aliases: [], lastMovementAt: now, deleted: false,
+        createdAt: now, createdBy: by, updatedAt: now, updatedBy: by,
+      });
+    }
+    const mId = `sale_${saleRef.id}-${i}`;
+    movementIds.push(mId);
+    tx.create(db.collection(MOVEMENTS).doc(mId), {
+      itemId: id, itemName: name, itemKind: "product_pool", baseUnit, type: "SALE", qtyMilli: -pool.qtyMilli, onHandAfterMilli: onHand,
+      note: `Sold · ${invoiceNo}`, journalDate: p.invoiceDate, requestId: `sale_${saleRef.id}`, reversesId: null, reversedById: null,
+      byUid: caller.uid, byName: caller.name, saleId: saleRef.id, invoiceNo, createdAt: now,
+    });
+    if (onHand < 0) belowZero.push({itemId: id, name, onHandMilli: onHand});
+  });
+
+  const company = p.company;
+  const customer = p.customer;
+  tx.create(saleRef, {
+    invoiceNo, fy, seq, invoiceDate: p.invoiceDate,
+    companyId: p.booksId,
+    line: MAIN_LINE,
+    customer: {
+      entityId: p.customerId,
+      name: String(customer.name),
+      gstin: customer.gstin ?? null,
+      address: customer.address ?? null,
+      isWalkIn: p.isWalkIn,
+      priceTier: p.priceTier,
+      buyer: p.buyer,
+    },
+    placeOfSupply: p.placeOfSupply,
+    dispatch: p.dispatch,
+    shipTo: p.shipTo,
+    seller: {
+      legalName: company.legalName, tradeName: company.tradeName ?? null, gstin: company.gstin, stateCode: company.stateCode,
+      address: company.address, phone: company.phone ?? null, email: company.email ?? null,
+      // Frozen with the sale, so a reprint shows the bank details and terms of the day it was billed.
+      bank: company.bank ?? null, invoiceTerms: company.invoiceTerms ?? [],
+    },
+    lines: p.priced.lines,
+    freight: p.priced.freight,
+    totals: p.priced.totals,
+    missingHsn: p.priced.missingHsn,
+    payments: p.paymentRows,
+    paidAtBillingPaise: p.paymentRows.reduce((s, r) => s + r.amountPaise, 0),
+    note: p.note,
+    status: "ACTIVE",
+    cancel: null,
+    stockMovementIds: movementIds,
+    waitIds: [p.customerId, ...p.paymentRows.map((r) => r.registerId)],
+    syncStatus: "PENDING", hlInvoiceId: null, hlSaleTxnId: null, hlSyncError: null, syncAttempts: 0, lastSyncAttemptAt: null,
+    cancelSyncStatus: null, cancelSyncError: null, cancelSyncAttempts: 0,
+    deleted: false,
+    createdBy: by, createdAt: now, updatedAt: now,
+    ...extra,
+  });
+  return {saleId: saleRef.id, invoiceNo, grandTotalPaise: p.priced.totals.grandTotalPaise, belowZero, missingHsn: p.priced.missingHsn};
+}
+
+export const createSale = onCall({region: "us-central1"}, async (request) => {
+  const caller: OfficeCaller = await requireRight(request, "sales");
+  const data = (request.data ?? {}) as Record<string, unknown>;
+  const reqId = parseRequestId(data.requestId);
+  const db = admin.firestore();
+  const prepared = await prepareSale(db, caller, data);
   const reqRef = db.collection(SALE_REQUESTS).doc(reqId);
   const saleRef = db.collection(SALES).doc();
 
   return db.runTransaction(async (tx) => {
     const prev = await tx.get(reqRef);
     if (prev.exists) return {...(prev.data()?.result as Record<string, unknown>), alreadyDone: true};
-    const series = (await tx.get(seriesRef)).data();
-    const poolIds = [...pools.keys()];
-    const poolSnaps = await Promise.all(poolIds.map((id) => tx.get(db.collection(ITEMS).doc(id))));
-    const walkInMissing = isWalkIn && !(await tx.get(db.collection(ENTITIES).doc(WALK_IN_ENTITY_ID))).exists;
-
+    const reads = await readForSale(tx, db, prepared);
     // ── All reads done; now writes. ──
-    if (series?.lastDate && invoiceDate < series.lastDate) {
-      bad(`Invoice dates can't go backwards — the last invoice of ${fy} is dated ${series.lastDate}.`, "DATE_BEFORE_LAST_INVOICE");
-    }
-    const seq = Number(series?.lastSeq ?? 0) + 1;
-    // A real-books test run numbers its invoices TST/… so the live series (TF/…) never
-    // finds its numbers already taken in the real ledger (HL refuses a reused number).
-    const prefix = realBooksFromEmulator() ? REAL_BOOKS_TEST_PREFIX : String(series?.prefix ?? company.invoicePrefix);
-    let invoiceNo: string;
-    try {
-      invoiceNo = invoiceNumber(prefix, fy, seq);
-    } catch (e) {
-      throw new HttpsError("failed-precondition", `Can't number this invoice: ${(e as Error).message}. Use a shorter prefix from next year.`);
-    }
-    const now = FieldValue.serverTimestamp();
-    const by = {uid: caller.uid, name: caller.name};
-    tx.set(seriesRef, {fy, prefix, lastSeq: seq, lastDate: invoiceDate, updatedAt: now}, {merge: true});
-    if (walkInMissing) {
-      const ref = db.collection(ENTITIES).doc(WALK_IN_ENTITY_ID);
-      tx.create(ref, walkInDoc(by));
-      tx.create(ref.collection("history").doc(), {at: now, by, action: "create", changes: {}});
-    }
-
-    const movementIds: string[] = [];
-    const belowZero: {itemId: string; name: string; onHandMilli: number}[] = [];
-    poolIds.forEach((id, i) => {
-      const pool = pools.get(id)!;
-      const item = poolSnaps[i].data();
-      const itemRef = db.collection(ITEMS).doc(id);
-      const onHand = (typeof item?.onHandMilli === "number" ? item.onHandMilli : 0) - pool.qtyMilli;
-      const name = String(item?.name ?? pool.name);
-      const baseUnit = String(item?.baseUnit ?? pool.baseUnit);
-      if (!poolSnaps[i].exists) {
-        tx.set(itemRef, {
-          kind: "product_pool", productKey: pool.productKey, name, nameLower: name.toLowerCase(), code: null, baseUnit,
-          densityKgPerL: null, aliases: [], onHandMilli: onHand, lastMovementAt: now, deleted: false,
-          createdAt: now, createdBy: by, updatedAt: now, updatedBy: by,
-        });
-      } else {
-        tx.update(itemRef, {onHandMilli: onHand, lastMovementAt: now, updatedAt: now});
-      }
-      const mId = `sale_${saleRef.id}-${i}`;
-      movementIds.push(mId);
-      tx.create(db.collection(MOVEMENTS).doc(mId), {
-        itemId: id, itemName: name, itemKind: "product_pool", baseUnit, type: "SALE", qtyMilli: -pool.qtyMilli, onHandAfterMilli: onHand,
-        note: `Sold · ${invoiceNo}`, journalDate: invoiceDate, requestId: `sale_${saleRef.id}`, reversesId: null, reversedById: null,
-        byUid: caller.uid, byName: caller.name, saleId: saleRef.id, invoiceNo, createdAt: now,
-      });
-      if (onHand < 0) belowZero.push({itemId: id, name, onHandMilli: onHand});
-    });
-
-    tx.create(saleRef, {
-      invoiceNo, fy, seq, invoiceDate,
-      companyId: books.id,
-      line: MAIN_LINE,
-      customer: {
-        entityId: customerId,
-        name: String(customer.name),
-        gstin: customer.gstin ?? null,
-        address: customer.address ?? null,
-        isWalkIn,
-        priceTier,
-        buyer,
-      },
-      placeOfSupply,
-      dispatch,
-      shipTo,
-      seller: {
-        legalName: company.legalName, tradeName: company.tradeName ?? null, gstin: company.gstin, stateCode: company.stateCode,
-        address: company.address, phone: company.phone ?? null, email: company.email ?? null,
-        // Frozen with the sale, so a reprint shows the bank details and terms of the day it was billed.
-        bank: company.bank ?? null, invoiceTerms: company.invoiceTerms ?? [],
-      },
-      lines: priced.lines,
-      freight: priced.freight,
-      totals: priced.totals,
-      missingHsn: priced.missingHsn,
-      payments: paymentRows,
-      paidAtBillingPaise: paymentRows.reduce((s, p) => s + p.amountPaise, 0),
-      note,
-      status: "ACTIVE",
-      cancel: null,
-      stockMovementIds: movementIds,
-      waitIds: [customerId, ...paymentRows.map((p) => p.registerId)],
-      syncStatus: "PENDING", hlInvoiceId: null, hlSaleTxnId: null, hlSyncError: null, syncAttempts: 0, lastSyncAttemptAt: null,
-      cancelSyncStatus: null, cancelSyncError: null, cancelSyncAttempts: 0,
-      deleted: false,
-      createdBy: by, createdAt: now, updatedAt: now,
-    });
-    const result = {saleId: saleRef.id, invoiceNo, grandTotalPaise: priced.totals.grandTotalPaise, belowZero, missingHsn: priced.missingHsn};
-    tx.create(reqRef, {fn: "createSale", result, at: now});
+    const result = writeSale(tx, db, prepared, reads, caller, saleRef);
+    reads.tally.write(tx, db, FieldValue.serverTimestamp());
+    tx.create(reqRef, {fn: "createSale", result, at: FieldValue.serverTimestamp()});
     return {...result, alreadyDone: false};
   });
 });

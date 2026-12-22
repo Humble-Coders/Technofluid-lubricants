@@ -15,7 +15,7 @@ import { canOpen } from "@/lib/access";
  * Shown as a highlighted card: the gross weight big on top, the working underneath.
  */
 export function GrossWeightSection({ weight: g }: { weight: GrossWeight }) {
-  const { role } = useStaff();
+  const { role, access } = useStaff();
   const partial = g.warnings.length > 0;
   const net = g.greaseFilledGrams !== null ? "Grease inside" : g.noDensity ? "Oil" : "Contents";
   const fillIn = partial || g.notes.length > 0;
@@ -80,7 +80,7 @@ export function GrossWeightSection({ weight: g }: { weight: GrossWeight }) {
               {n}
             </p>
           ))}
-          {canOpen(role, "/to-fill") ? (
+          {canOpen(access, "/to-fill") ? (
             <Link to="/to-fill?section=weight" className="inline-block pt-1 text-label font-medium text-accent hover:underline">
               Fill in what's missing →
             </Link>

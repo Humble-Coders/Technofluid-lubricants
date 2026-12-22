@@ -3,6 +3,7 @@ import {FieldValue} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 
 import {requireRole} from "../auth/requireRole";
+import {requireRight} from "../auth/rights";
 import {ENTITIES, formatRupees, hlAmountToPaise} from "../entities/entityModel";
 import {getHlClient, HL_SECRETS} from "../ledger/getHlClient";
 import {MAIN_COMPANY_ID, MAIN_LINE} from "../companies/companyModel";
@@ -130,7 +131,7 @@ const noteOf = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : n
 
 /** Money received, money paid, a transfer, a balance move — or (Admin) a correction. */
 export const recordMoneyEntry = onCall({region: "us-central1"}, async (request) => {
-  const caller = await requireRole(request, ["admin", "accounts"]);
+  const caller = await requireRight(request, "money");
   const data = request.data ?? {};
   const reqId = parseRequestId(data.requestId);
   const isCorrection = data.isCorrection === true;
@@ -209,7 +210,7 @@ async function paidLaterOn(tx: admin.firestore.Transaction, db: admin.firestore.
 
 /** An expense paid from cash or a bank, with its GST bill when there is one. */
 export const recordExpense = onCall({region: "us-central1"}, async (request) => {
-  const caller = await requireRole(request, ["admin", "accounts"]);
+  const caller = await requireRight(request, "money");
   const data = request.data ?? {};
   const reqId = parseRequestId(data.requestId);
   const db = admin.firestore();
@@ -323,7 +324,7 @@ export const correctBalance = onCall({region: "us-central1", secrets: HL_SECRETS
  * correction is Admin only; a second reverse is refused.
  */
 export const reverseMoneyEntry = onCall({region: "us-central1"}, async (request) => {
-  const caller = await requireRole(request, ["admin", "accounts"]);
+  const caller = await requireRight(request, "money");
   const data = request.data ?? {};
   const reqId = parseRequestId(data.requestId);
   const entryId = text(data.entryId, "entryId", 80);
@@ -376,7 +377,7 @@ export const reverseMoneyEntry = onCall({region: "us-central1"}, async (request)
 
 /** "Retry" on an entry that couldn't be saved to the books: back to PENDING. */
 export const retryMoneyEntrySync = onCall({region: "us-central1"}, async (request) => {
-  await requireRole(request, ["admin", "accounts"]);
+  await requireRight(request, "money");
   const entryId = text(request.data?.entryId, "entryId", 80);
   const db = admin.firestore();
   const ref = db.collection(MONEY_ENTRIES).doc(entryId);

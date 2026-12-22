@@ -1,7 +1,7 @@
 import * as admin from "firebase-admin";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 
-import {requireRole} from "../auth/requireRole";
+import {requireRight} from "../auth/rights";
 import {getHlClient, HL_SECRETS} from "../ledger/getHlClient";
 import {companyCustomer, companyToRead} from "../companies/companyStore";
 import {HL_MAX_PAGE, plainHlMessage, type HlLedgerRow} from "../ledger/hlClient";
@@ -59,7 +59,7 @@ export function moneyLabel(m: FirebaseFirestore.DocumentData, entityId: string):
 }
 
 export const getEntityStatement = onCall({region: "us-central1", secrets: HL_SECRETS}, async (request) => {
-  const caller = await requireRole(request, ["admin", "accounts"]);
+  const caller = await requireRight(request, "customers", "reports", "sales", "purchases", "money");
   const data = request.data ?? {};
   const entityId = typeof data.entityId === "string" ? data.entityId.trim() : "";
   if (!entityId) bad("entityId is required.");

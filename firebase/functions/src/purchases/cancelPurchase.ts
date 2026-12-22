@@ -2,7 +2,7 @@ import * as admin from "firebase-admin";
 import {FieldValue} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 
-import {requireRole} from "../auth/requireRole";
+import {assertWithinChangeWindow, requireRight} from "../auth/rights";
 import {ITEMS, MOVEMENTS, indiaToday, requestId as parseRequestId} from "../stock/stockModel";
 import {PURCHASES, PURCHASE_REQUESTS, PURCHASE_SYNC, bad} from "./purchaseModel";
 
@@ -16,7 +16,7 @@ import {PURCHASES, PURCHASE_REQUESTS, PURCHASE_SYNC, bad} from "./purchaseModel"
  * made with it is never lost from the books. Retry-safe on requestId.
  */
 export const cancelPurchase = onCall({region: "us-central1"}, async (request) => {
-  const caller = await requireRole(request, ["admin", "accounts"]);
+  const caller = await requireRight(request, "purchasesChange");
   const data = (request.data ?? {}) as Record<string, unknown>;
   const reqId = parseRequestId(data.requestId);
   const purchaseId = typeof data.purchaseId === "string" ? data.purchaseId.trim() : "";
@@ -38,6 +38,7 @@ export const cancelPurchase = onCall({region: "us-central1"}, async (request) =>
     const progress = (await tx.get(db.collection(PURCHASE_SYNC).doc(purchaseId))).data();
     const billInBooks = p.syncStatus === "SYNCED" || !!p.hlTxnId || !!progress?.hlTxnId;
     if (p.status === "CANCELLED") throw new HttpsError("failed-precondition", `${p.ref} is already cancelled.`);
+    assertWithinChangeWindow(caller, p.createdAt, caller.purchaseChangeDays, "this purchase bill");
     const movements = (await Promise.all(((p.stockMovementIds ?? []) as string[]).map((id) => tx.get(db.collection(MOVEMENTS).doc(id))))).map((m) => m.data());
     const itemIds = [...new Set(movements.map((m) => String(m?.itemId ?? "")).filter(Boolean))];
     const itemSnaps = await Promise.all(itemIds.map((id) => tx.get(db.collection(ITEMS).doc(id))));
@@ -81,7 +82,7 @@ export const cancelPurchase = onCall({region: "us-central1"}, async (request) =>
 
 /** "Retry" on a purchase (or its cancellation) that couldn't be saved to the books. */
 export const retryPurchaseSync = onCall({region: "us-central1"}, async (request) => {
-  await requireRole(request, ["admin", "accounts"]);
+  await requireRight(request, "purchases", "purchasesChange");
   const purchaseId = typeof request.data?.purchaseId === "string" ? request.data.purchaseId.trim() : "";
   if (!purchaseId) bad("Which purchase?");
   const db = admin.firestore();

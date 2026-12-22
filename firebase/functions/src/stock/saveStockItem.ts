@@ -2,7 +2,7 @@ import * as admin from "firebase-admin";
 import {FieldValue} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 
-import {requireRole} from "../auth/requireRole";
+import {requireRight} from "../auth/rights";
 import {bad, BASE_UNITS, isMixKind, ITEMS, STOCK_MODES, type BaseUnit, type StockMode} from "./stockModel";
 
 /**
@@ -68,8 +68,13 @@ function text(value: unknown, label: string, max: number): string {
 }
 
 export const saveStockItem = onCall({region: "us-central1"}, async (request) => {
-  const caller = await requireRole(request, ["admin", "supervisor"]);
+  const caller = await requireRight(request, "stock", "costs");
   const data = request.data ?? {};
+  // A cost price alone needs "See and set cost prices"; everything else "Record stock in & out".
+  const costOnly = Object.keys(data).every((k) => ["itemId", "costPaise"].includes(k)) && data.costPaise !== undefined;
+  if (!caller.rights.has(costOnly ? "costs" : "stock")) {
+    throw new HttpsError("permission-denied", costOnly ? "Only someone allowed to set cost prices can change them." : "You don't have permission to do this.");
+  }
   const itemId = typeof data.itemId === "string" && data.itemId.trim() ? data.itemId.trim() : null;
 
   const db = admin.firestore();
@@ -122,9 +127,6 @@ export const saveStockItem = onCall({region: "us-central1"}, async (request) => 
     }
     // The cost price only (Admin): stockCosts/{itemId}, with a log of every change.
     if (existing && Object.keys(data).every((k) => ["itemId", "costPaise"].includes(k)) && data.costPaise !== undefined) {
-      if (caller.role !== "admin") {
-        throw new HttpsError("permission-denied", "Only an Admin can change cost prices.");
-      }
       if (existing.kind !== "raw_material" && existing.kind !== "consumable") {
         bad("Cost prices are for raw materials and packing items.");
       }

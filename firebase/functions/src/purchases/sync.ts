@@ -247,6 +247,7 @@ export async function cancelPurchaseInBooks(db: admin.firestore.Firestore, hl: H
       // Kept as a supplier bill: HL's own cancel reverses the purchase and marks the bill
       // CANCELLED (idempotent). Money already paid on it stays with the supplier as credit.
       const c = await books.cancelSupplierBill(billId, {reason: `${String(p.cancel?.reason ?? "Cancelled")} (${p.ref})`, date: day < p.billDate ? p.billDate : day});
+      await postPaybacks(db, books, p, id, day < p.billDate ? p.billDate : day);
       await ref.set({cancelSyncStatus: "SYNCED", cancelHlTxnId: c.txnId, cancelSyncError: null, cancelSyncAttempts: 0, lastCancelAttemptAt: FieldValue.serverTimestamp()}, {merge: true});
       return "synced";
     }
@@ -258,9 +259,47 @@ export async function cancelPurchaseInBooks(db: admin.firestore.Firestore, hl: H
       actorRef: String(p.cancel?.by?.uid ?? "system"),
       legs: flipped,
     });
+    await postPaybacks(db, books, p, id, day < p.billDate ? p.billDate : day);
     await ref.set({cancelSyncStatus: "SYNCED", cancelHlTxnId: r.txnId, cancelSyncError: null, cancelSyncAttempts: 0, lastCancelAttemptAt: FieldValue.serverTimestamp()}, {merge: true});
     return "synced";
   } catch (e) {
     return fail(ref, CANCEL, e, prior, opts.fromTrigger === true);
   }
+}
+
+/**
+ * A bill that was changed (cancel + new number, 22 Dec 2026): the money paid on it moves to the
+ * new bill. HL has no supplier refund, so each payment is reversed here (DR our cash / bank, CR the
+ * supplier — idempotent on sourceId) and paid again on the new bill, from the same account, so the
+ * money itself doesn't move.
+ */
+async function postPaybacks(db: admin.firestore.Firestore, books: HlClient, p: admin.firestore.DocumentData, id: string, date: string) {
+  const backs = (Array.isArray(p.paybacks) ? p.paybacks : []) as {registerId: string; kind: "CASH" | "BANK"; name: string; amountPaise: number; hlTxnId?: string | null}[];
+  if (!backs.length) return;
+  const other = isMainCompany(p.companyId) ? null : String(p.companyId);
+  const s = (await db.collection(ENTITIES).doc(String(p.supplier.entityId)).get()).data();
+  if (!s || s.deleted === true) throw new Permanent(`${p.supplier.name} no longer exists.`);
+  const supplierAccount = other ? (await companyCustomer(db, books, other, String(p.supplier.entityId), s)).accountId : s.hlAccountId ? String(s.hlAccountId) : null;
+  if (!supplierAccount) throw new Permanent(`${p.supplier.name} isn't in the books yet.`);
+  const txns: (string | null)[] = [];
+  for (let i = 0; i < backs.length; i++) {
+    const reg = await db.collection(REGISTERS).doc(backs[i].registerId).get();
+    const d = reg.data();
+    if (!d || d.deleted === true) throw new Permanent(`${backs[i].name} no longer exists.`);
+    const account = other ? ((await companyAccount(db, books, other, reg.id, "ASSET", registerAccountName(d.kind, String(d.name), reg.id))) as string) : d.hlAccountId ? String(d.hlAccountId) : null;
+    if (!account) throw new Permanent(`${d.name} isn't in the books yet.`);
+    const r = await books.postTransaction({
+      postingType: "REVERSAL",
+      description: `${p.ref} changed — payment moved to ${String(p.cancel?.replacedBy?.ref ?? "the new bill")}`.slice(0, 250),
+      date,
+      sourceId: purchaseSourceIds.payback(id, i),
+      actorRef: String(p.cancel?.by?.uid ?? "system"),
+      legs: [
+        {accountId: account, type: "DEBIT", amountPaise: backs[i].amountPaise},
+        {accountId: supplierAccount, type: "CREDIT", amountPaise: backs[i].amountPaise},
+      ],
+    });
+    txns.push(r.txnId);
+  }
+  await db.collection(PURCHASES).doc(id).set({paybacks: backs.map((b, i) => ({...b, hlTxnId: txns[i] ?? null}))}, {merge: true});
 }

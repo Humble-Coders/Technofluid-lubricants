@@ -517,7 +517,7 @@ function ProductionCard({
   onRecipeDialog: (open: boolean) => void;
 }) {
   const pool = g.made.item!;
-  const { role } = useStaff();
+  const { role, access } = useStaff();
   const listId = useId();
   const [changing, setChanging] = useState(false);
   const [recipeNote, setRecipeNote] = useState<string | null>(null);
@@ -535,7 +535,7 @@ function ProductionCard({
   const currentAlternates = mix
     ? pool.recipeAlternates
     : (owner?.recipeAlternates ?? []);
-  const canChange = canChangeRecipe(role) && (mix || Boolean(pool.productKey));
+  const canChange = canChangeRecipe(access) && (mix || Boolean(pool.productKey));
   const changed = recipeChanged(g);
   const total = recipeTotalBp(recipeOf(g));
   const codes = useMemo(

@@ -2,7 +2,7 @@ import * as admin from "firebase-admin";
 import {FieldValue} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 
-import {requireRole} from "../auth/requireRole";
+import {requireRight} from "../auth/rights";
 import {currentPrices, isPriceField, legacyPriceDeletes, pricesRef} from "./prices";
 import {
   currentValue,
@@ -28,7 +28,7 @@ import {rebuildFamilyProjection} from "./rebuildFamilyProjection";
  *    nothing and logs nothing.
  */
 export const editProduct = onCall({region: "us-central1"}, async (request) => {
-  const caller = await requireRole(request, ["admin"]);
+  const caller = await requireRight(request, "products");
 
   const sku = typeof request.data?.sku === "string" ? request.data.sku.trim() : "";
   if (!sku) throw new HttpsError("invalid-argument", "sku is required.");

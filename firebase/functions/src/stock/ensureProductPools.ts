@@ -2,7 +2,7 @@ import * as admin from "firebase-admin";
 import {FieldValue} from "firebase-admin/firestore";
 import {onCall} from "firebase-functions/v2/https";
 
-import {requireRole} from "../auth/requireRole";
+import {requireRight} from "../auth/rights";
 import {ITEMS, poolId} from "./stockModel";
 
 /**
@@ -16,7 +16,7 @@ import {ITEMS, poolId} from "./stockModel";
  *  - Safe to call any number of times.
  */
 export const ensureProductPools = onCall({region: "us-central1"}, async (request) => {
-  const caller = await requireRole(request, ["admin", "supervisor"]);
+  const caller = await requireRight(request, "stock", "products");
   const db = admin.firestore();
 
   const [products, pools] = await Promise.all([

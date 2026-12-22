@@ -23,8 +23,8 @@ const EMPTY: Form = {
 
 /**
  * Settings (Admin). For now: who the seller is — printed on every invoice — the
- * invoice-number prefix, and the bank details and terms printed on the invoice. Sales are refused until this is complete. Staff logins and roles
- * come next.
+ * invoice-number prefix, and the bank details and terms printed on the invoice. Sales are refused until this is complete. Staff logins and
+ * roles are on their own screen (Accounts & roles).
  */
 export function SettingsScreen() {
   const company = useCompany();
@@ -177,7 +177,7 @@ export function SettingsScreen() {
           </div>
         </div>
 
-        <p className="mt-10 text-label text-ink-muted">Staff logins and roles come next.</p>
+        <p className="mt-10 text-label text-ink-muted">Staff logins and what each person can do: Accounts & roles in the sidebar.</p>
       </div>
     </Page>
   );

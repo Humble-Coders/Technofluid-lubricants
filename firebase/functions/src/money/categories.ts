@@ -2,7 +2,7 @@ import * as admin from "firebase-admin";
 import {FieldValue} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 
-import {requireRole} from "../auth/requireRole";
+import {requireRight} from "../auth/rights";
 import {requestId as parseRequestId} from "../stock/stockModel";
 import {onceInTx, text} from "./common";
 import {EXPENSE_CATEGORIES, bad} from "./moneyModel";
@@ -13,7 +13,7 @@ import {EXPENSE_CATEGORIES, bad} from "./moneyModel";
  * onExpenseCategoryWritten (resolved by id, never by name). Never hard-deleted.
  */
 export const saveExpenseCategory = onCall({region: "us-central1"}, async (request) => {
-  const caller = await requireRole(request, ["admin", "accounts"]);
+  const caller = await requireRight(request, "money");
   const data = request.data ?? {};
   const reqId = parseRequestId(data.requestId);
   const categoryId = typeof data.categoryId === "string" && data.categoryId.trim() ? data.categoryId.trim() : null;

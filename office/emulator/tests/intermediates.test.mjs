@@ -46,16 +46,18 @@ after(async () => {
 });
 
 describe("premixes and blends", () => {
-  test("a blend is added like any stock item, mixed on the spot by default, with an empty recipe", async () => {
+  test("a blend is added like any stock item, kept in stock by default (Gaurav, 13 Dec 2026), with an empty recipe", async () => {
     ({ itemId: blendId } = await stock.call("saveStockItem", { kind: "blend", name: "TEST INT BLEND", code: "tibl", baseUnit: "L" }));
     const b = await item(blendId);
     assert.equal(b.kind, "blend");
-    assert.equal(b.stockMode, "breakDown");
+    assert.equal(b.stockMode, "stocked");
     assert.deepEqual(b.recipe, []);
   });
 
-  test("only an Admin switches it to kept in stock (and back)", async () => {
-    await rejectsWith(stock.call("saveStockItem", { itemId: blendId, name: "TEST INT BLEND", code: "tibl", baseUnit: "L", stockMode: "stocked" }), "invalid-argument", /Only an Admin/);
+  test("only an Admin switches it to mixed on the spot (and back)", async () => {
+    await rejectsWith(stock.call("saveStockItem", { itemId: blendId, name: "TEST INT BLEND", code: "tibl", baseUnit: "L", stockMode: "breakDown" }), "invalid-argument", /Only an Admin/);
+    await admin.call("saveStockItem", { itemId: blendId, name: "TEST INT BLEND", code: "tibl", baseUnit: "L", stockMode: "breakDown" });
+    assert.equal((await item(blendId)).stockMode, "breakDown");
     await admin.call("saveStockItem", { itemId: blendId, name: "TEST INT BLEND", code: "tibl", baseUnit: "L", stockMode: "stocked" });
     assert.equal((await item(blendId)).stockMode, "stocked");
     // An edit that doesn't mention it keeps it.

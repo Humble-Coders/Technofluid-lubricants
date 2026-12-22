@@ -19,6 +19,7 @@ import { SalesScreen } from "@/features/sales/SalesScreen";
 import { NewPurchaseScreen } from "@/features/purchases/NewPurchaseScreen";
 import { PurchaseDetail } from "@/features/purchases/PurchaseDetail";
 import { PurchasesScreen } from "@/features/purchases/PurchasesScreen";
+import { TeamScreen } from "@/features/team/TeamScreen";
 import { SettingsScreen } from "@/features/settings/SettingsScreen";
 import { UpdatePrompt } from "@/features/updates/UpdatePrompt";
 import { EntitiesScreen } from "@/features/entities/EntitiesScreen";
@@ -29,9 +30,9 @@ import { ReportsScreen } from "@/features/reports/ReportsScreen";
 
 /** Shows a screen only to roles allowed to open it (UX only — rules + Functions are the real gate). */
 function Guarded() {
-  const { role } = useStaff();
+  const { role, access } = useStaff();
   const { pathname } = useLocation();
-  return canOpen(role, pathname) ? <Outlet /> : <NoAccess />;
+  return canOpen(access, pathname) ? <Outlet /> : <NoAccess />;
 }
 
 // Hash routing: the shipped app loads from a local file, where path routing can't work.
@@ -62,6 +63,7 @@ const router = createHashRouter([
           { path: "companies", element: <CompaniesScreen /> },
           { path: "companies/report", element: <GroupReportScreen /> },
           { path: "settings", element: <SettingsScreen /> },
+          { path: "team", element: <TeamScreen /> },
           { path: "*", element: <NoAccess /> },
         ],
       },

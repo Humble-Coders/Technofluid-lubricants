@@ -411,7 +411,7 @@ export const DISPATCH_ERROR_TEXT: Record<DispatchErrorCode, string> = {
   TRANSPORT_TOO_LONG: "Keep the transport name under 60 characters.",
   BAD_VEHICLE_NO: "The vehicle number should be letters and digits, like HR99X0001.",
   STATION_TOO_LONG: "Keep the station under 40 characters.",
-  BAD_EWAY_BILL: "An e-way bill number is 12 digits.",
+  BAD_EWAY_BILL: "An e-way bill number is 12 digits (14 digits from 1 Jan 2027).",
   SHIP_TO_NO_NAME: "Give the name of who the goods are shipped to.",
   SHIP_TO_TOO_LONG: "Keep the ship-to name under 120 and the address under 200 characters.",
   SHIP_TO_NO_STATE: "Choose the state the goods are shipped to.",
@@ -451,7 +451,8 @@ export function dispatchError(d: SaleDispatch | null, t: SaleShipTo | null, isWa
   if (d?.transport && d.transport.length > 60) return "TRANSPORT_TOO_LONG";
   if (d?.vehicleNo && !/^[A-Z0-9]{4,15}$/.test(d.vehicleNo)) return "BAD_VEHICLE_NO";
   if (d?.station && d.station.length > 40) return "STATION_TOO_LONG";
-  if (d?.ewayBillNo && !/^\d{12}$/.test(d.ewayBillNo)) return "BAD_EWAY_BILL";
+  // 12 digits; 14 for e-way bills made from 1 Jan 2027 (GSTN advisory, 4 Nov 2026) — both stay valid.
+  if (d?.ewayBillNo && !/^(\d{12}|\d{14})$/.test(d.ewayBillNo)) return "BAD_EWAY_BILL";
   if (t) {
     if (isWalkIn) return "SHIP_TO_WALK_IN";
     if (!t.name) return "SHIP_TO_NO_NAME";

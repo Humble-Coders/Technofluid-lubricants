@@ -2,7 +2,7 @@ import * as admin from "firebase-admin";
 import {FieldValue} from "firebase-admin/firestore";
 import {onCall} from "firebase-functions/v2/https";
 
-import {requireRole} from "../auth/requireRole";
+import {requireRight} from "../auth/rights";
 import {applyRecipe, readTarget, reasonText, sameRecipe, targetFields} from "../recipes/recipeModel";
 import {parseJournalLines, readJournalItems, writeJournal, type ParsedLine} from "../stock/journalWriter";
 import {bad, journalDate, poolId, requestId as parseRequestId} from "../stock/stockModel";
@@ -18,7 +18,7 @@ import {parseRecipeChanges, PRODUCTION_REQUESTS} from "./productionModel";
  *  - Retry-safe: the request id is the record's id; sending it again changes nothing.
  */
 export const requestProduction = onCall({region: "us-central1"}, async (request) => {
-  const caller = await requireRole(request, ["admin", "supervisor"]);
+  const caller = await requireRight(request, "production");
   const isAdmin = caller.role === "admin";
   const reqId = parseRequestId(request.data?.requestId);
   const date = journalDate(request.data?.journalDate);

@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { Plus, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import {
   amountInWords,
@@ -36,11 +36,12 @@ import { useEntities, useEntityBalances } from "@/hooks/useEntities";
 import { useRegisters } from "@/hooks/useMoney";
 import { useProducts } from "@/hooks/useProducts";
 import { useStaff } from "@/features/auth/session";
-import { useCompany, useNextInvoiceNo } from "@/hooks/useSales";
+import { useCompany, useNextInvoiceNo, useSale, useSalesPaid } from "@/hooks/useSales";
+import { cancelAccess } from "@/lib/access";
 import { useStockItems } from "@/hooks/useStock";
 import type { EntityRow } from "@/services/entityService";
 import type { Product } from "@/services/productService";
-import { createSale } from "@/services/saleService";
+import { createSale, editSale, type SaleRow } from "@/services/saleService";
 import { newRequestId } from "@/services/stockService";
 import { SearchPicker } from "./SearchPicker";
 
@@ -128,9 +129,16 @@ const WALK_IN_STAND_IN = (stateCode: string): EntityRow => ({
 export function NewSaleScreen() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const { role } = useStaff();
+  const { role, access } = useStaff();
   const isAdmin = role === "admin";
   const today = indiaDate();
+  // Changing an invoice (22 Dec 2026): the form starts as the old invoice; saving cancels it
+  // and a new invoice with the next number takes its place (with the stock and the money).
+  const changeId = params.get("change");
+  const original = useSale(changeId ?? undefined);
+  const orig = changeId && original.status === "ready" ? original.data : null;
+  const origList = useMemo(() => (orig ? [orig] : []), [orig]);
+  const origPaid = useSalesPaid(origList).get(changeId ?? "");
   const company = useCompany();
   const seller = company.status === "ready" ? company.data : null;
   const entities = useEntities();
@@ -173,6 +181,38 @@ export function NewSaleScreen() {
   const [requestId, setRequestId] = useState(newRequestId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
+  const [prefilled, setPrefilled] = useState(false);
+
+  useEffect(() => {
+    if (!orig || prefilled || products.status !== "ready") return;
+    const bySku = new Map(products.data.map((p) => [p.sku, p]));
+    setCustomerId(orig.customer.entityId);
+    setInvoiceDate(orig.invoiceDate);
+    const ls = orig.lines.map((l, i) => ({
+      key: i,
+      product: bySku.get(l.sku) ?? null,
+      packs: String(l.packs),
+      discount: l.discountBp ? String(l.discountBp / 100) : "",
+      manualPrice: l.manualPrice ? String(l.packPricePaise / 100) : "",
+    }));
+    setLines(ls.length ? ls : [{ key: 0, ...EMPTY_LINE }]);
+    setNextKey(ls.length + 1);
+    setFreight(orig.freight ? String(orig.freight.taxablePaise / 100) : "");
+    setNote(orig.note ?? "");
+    setBuyerName(orig.customer.buyer?.name ?? "");
+    setBuyerPhone(orig.customer.buyer?.phone ?? "");
+    setBuyerAddress(orig.customer.buyer?.address ?? "");
+    setTransport(orig.dispatch?.transport ?? "");
+    setVehicleNo(orig.dispatch?.vehicleNo ?? "");
+    setStation(orig.dispatch?.station ?? "");
+    setEwayBillNo(orig.dispatch?.ewayBillNo ?? "");
+    if (orig.shipTo) {
+      setShipElsewhere(true);
+      setShip({ name: orig.shipTo.name, address: orig.shipTo.address ?? "", city: orig.shipTo.city ?? "", pincode: orig.shipTo.pincode ?? "", stateCode: orig.shipTo.stateCode ?? "", gstin: orig.shipTo.gstin ?? "" });
+    }
+    setPrefilled(true);
+  }, [orig, prefilled, products]);
 
   const tier = customer?.priceTier ?? null;
   const placeOfSupply = customer ? (customer.isWalkIn ? (seller?.stateCode ?? null) : customer.address.stateCode) : null;
@@ -235,7 +275,13 @@ export function NewSaleScreen() {
     return { short, onHand };
   }, [filled, stock]);
 
+  const changing = Boolean(changeId);
+  const receivedOnOld = orig ? (origPaid?.paidPaise ?? orig.paidAtBillingPaise) : 0;
+  const changeBlocked = changeId ? whyNotChangeable(original.status === "ready" ? original.data : null, original.status, access) : null;
+
   const problem = (() => {
+    if (changeBlocked) return changeBlocked;
+    if (changing && !prefilled) return "Loading the invoice…";
     if (company.status === "ready" && !seller) return "The company details aren't set up yet. An Admin must fill them in under Settings.";
     if (!customer) return "Choose a customer.";
     const head = saleError({ customerEntityId: customer.id, priceTier: tier, placeOfSupplyStateCode: placeOfSupply, invoiceDate, lineCount: filled.length, freightPaise, payments, note: note.trim() || null }, today);
@@ -251,13 +297,18 @@ export function NewSaleScreen() {
     if (shipElsewhere && !customer.isWalkIn && !shipTo) return DISPATCH_ERROR_TEXT.SHIP_TO_NO_NAME;
     const dis = dispatchError(dispatch, shipTo, customer.isWalkIn);
     if (dis) return DISPATCH_ERROR_TEXT[dis];
-    const pay = salePaymentError(customer.id, priced.totals.grandTotalPaise, payments);
-    return pay ? SALE_PAYMENT_ERROR_TEXT[pay] : null;
+    const carriedNow = changing && customer.id === orig?.customer.entityId ? Math.min(receivedOnOld, priced.totals.grandTotalPaise) : 0;
+    const pay = salePaymentError(customer.id, priced.totals.grandTotalPaise, carriedNow ? [{ registerId: "moved", amountPaise: carriedNow }, ...payments] : payments);
+    if (pay) return SALE_PAYMENT_ERROR_TEXT[pay];
+    if (changing && !reason.trim()) return "Say why the invoice is being changed.";
+    return null;
   })();
 
   const t = priced?.ok ? priced.totals : null;
   const balance = customer ? (balances.balances?.[customer.id]?.balancePaise ?? null) : null;
-  const paidNow = payments.reduce((s, p) => s + (Number.isInteger(p.amountPaise) ? p.amountPaise : 0), 0);
+  const moved = changing && customer && orig && customer.id === orig.customer.entityId && t ? Math.min(receivedOnOld, t.grandTotalPaise) : 0;
+  const paidNow = moved + payments.reduce((s, p) => s + (Number.isInteger(p.amountPaise) ? p.amountPaise : 0), 0);
+  const changes = orig && prefilled ? changesFrom(orig, { customerName: customer?.name ?? "-", customerId: customer?.id ?? null, invoiceDate, lines: filled.map((l) => ({ sku: l.product!.sku, name: `${l.product!.name} ${l.product!.grade}`.trim(), packs: packsOf(l.packs), discountBp: percentToBp(l.discount) })), freightPaise, note: note.trim() || null, totalPaise: t?.grandTotalPaise ?? null, buyerName: buyer?.name ?? null, dispatch, shipTo }) : [];
   const overLimit = customer?.creditLimitPaise != null && t && balance !== null && balance + t.grandTotalPaise - paidNow > customer.creditLimitPaise;
 
   const save = async () => {
@@ -265,7 +316,7 @@ export function NewSaleScreen() {
     setBusy(true);
     setError(null);
     try {
-      const r = await createSale(requestId, {
+      const input = {
         customerEntityId: customer.id,
         invoiceDate,
         lines: lineInputs(),
@@ -275,7 +326,8 @@ export function NewSaleScreen() {
         walkInBuyer: buyer,
         dispatch,
         shipTo,
-      });
+      };
+      const r = changing && orig ? await editSale(requestId, orig.id, reason.trim(), input) : await createSale(requestId, input);
       navigate(`/sales/${r.saleId}`, { state: { justCreated: r } });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -318,6 +370,7 @@ export function NewSaleScreen() {
               </div>
               {t && paidNow > 0 ? (
                 <div className="space-y-1 text-label">
+                  {moved > 0 ? <Row label={`Moved from ${orig?.invoiceNo}`} value={formatINR(moved)} /> : null}
                   <Row label="Paid now" value={formatINR(paidNow)} />
                   {paidNow < t.grandTotalPaise ? <Row label="Left on credit" value={formatINR(t.grandTotalPaise - paidNow)} /> : null}
                 </div>
@@ -329,12 +382,43 @@ export function NewSaleScreen() {
                   Cancel
                 </Button>
                 <Button variant="primary" className="flex-1" onClick={() => void save()} loading={busy} disabled={Boolean(problem)}>
-                  {busy ? "Saving…" : "Save invoice"}
+                  {busy ? "Saving…" : changing ? "Save as new invoice" : "Save invoice"}
                 </Button>
               </div>
             </>
           }
         >
+          {changing && orig ? (
+            <div className="space-y-3">
+              <Banner tone="info" title={`Changing ${orig.invoiceNo}`}>
+                Saving cancels {orig.invoiceNo} and makes a new invoice with the next number, with its stock and the money received.
+              </Banner>
+              <div>
+                <p className="text-label font-medium text-ink">Changes</p>
+                {changes.length ? (
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4 text-label text-ink-muted">
+                    {changes.map((c) => (
+                      <li key={c}>{c}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-0.5 text-label text-ink-subtle">Nothing changed yet.</p>
+                )}
+              </div>
+              <Field label="Why is it being changed?" htmlFor="ns-reason">
+                <Input id="ns-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} placeholder="e.g. Wrong quantity typed" />
+              </Field>
+              {receivedOnOld > 0 ? (
+                <p className="text-caption text-ink-muted">
+                  {customer && customer.id !== orig.customer.entityId
+                    ? `${formatINR(receivedOnOld)} received on ${orig.invoiceNo} stays as ${orig.customer.name}'s credit (billed to someone else now).`
+                    : t && receivedOnOld > t.grandTotalPaise
+                      ? `${formatINR(receivedOnOld)} was received on ${orig.invoiceNo}: ${formatINR(t.grandTotalPaise)} moves to the new invoice, the rest ${customer?.isWalkIn ? "is given back to the buyer" : "stays as the customer's credit"}.`
+                      : `${formatINR(receivedOnOld)} received on ${orig.invoiceNo} moves to the new invoice.`}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           <Field label="Customer" htmlFor="ns-customer">
             <div className="[&_[role=listbox]]:max-w-full">
               <SearchPicker
@@ -412,7 +496,7 @@ export function NewSaleScreen() {
           </Field>
           <div className="space-y-2">
             <div>
-              <p className="text-label font-medium text-ink">Paid now</p>
+              <p className="text-label font-medium text-ink">{changing ? "More paid now" : "Paid now"}</p>
               <p className="mt-0.5 text-caption text-ink-subtle">{customer?.isWalkIn ? "A walk-in pays the full amount" : "Leave empty if on credit"}</p>
             </div>
             {pays.map((p, i) => (
@@ -451,12 +535,12 @@ export function NewSaleScreen() {
       <div className="@container px-8 pt-6 pb-10">
         <PageHeader
           back={{ to: "/sales", label: "Sales" }}
-          title="New sale"
+          title={changing ? `Change ${orig?.invoiceNo ?? "invoice"}` : "New sale"}
           badge={loading ? <Spinner /> : null}
           subtitle={
             nextInvoiceNo ? (
               <span title="The number is given when the invoice is saved. If someone else saves one first, this one takes the next number.">
-                Invoice no. <span className="num font-medium text-ink">{nextInvoiceNo}</span> (given on save)
+                {changing ? "New invoice no." : "Invoice no."} <span className="num font-medium text-ink">{nextInvoiceNo}</span> (given on save)
               </span>
             ) : undefined
           }
@@ -619,7 +703,7 @@ export function NewSaleScreen() {
               <Input id="ns-station" value={station} onChange={(e) => setStation(e.target.value)} maxLength={40} placeholder="e.g. Jagadhri" />
             </Field>
             <Field label="E-way bill no." htmlFor="ns-eway">
-              <Input id="ns-eway" value={ewayBillNo} onChange={(e) => setEwayBillNo(e.target.value)} inputMode="numeric" maxLength={14} placeholder="12 digits" className="num" />
+              <Input id="ns-eway" value={ewayBillNo} onChange={(e) => setEwayBillNo(e.target.value)} inputMode="numeric" maxLength={20} placeholder="12 or 14 digits" className="num" />
             </Field>
           </div>
           <div className="mt-4">
@@ -691,4 +775,62 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
       <span className={clsx("num text-ink", strong && "font-medium")}>{value}</span>
     </div>
   );
+}
+
+/** Why this invoice can't be changed by this person now (null = it can). */
+function whyNotChangeable(s: SaleRow | null, loadStatus: string, access: Parameters<typeof cancelAccess>[0]): string | null {
+  if (loadStatus === "loading") return null;
+  if (!s) return "That invoice doesn't exist.";
+  if (s.cancel?.replacedBy) return `${s.invoiceNo} was already changed — change ${s.cancel.replacedBy.invoiceNo} instead.`;
+  if (s.status === "CANCELLED") return `${s.invoiceNo} is cancelled.`;
+  if (s.syncStatus !== "SYNCED") return `${s.invoiceNo} isn't in the books yet — wait a moment, then try again.`;
+  const a = cancelAccess(access, "sale", s.createdAt);
+  if (!a.show) return "You can't change invoices.";
+  return a.allowed ? null : (a.hint ?? "Only an Admin can change it now.").replace("cancel", "change");
+}
+
+type ChangedSale = {
+  customerName: string;
+  customerId: string | null;
+  invoiceDate: string;
+  lines: { sku: string; name: string; packs: number; discountBp: number }[];
+  freightPaise: number;
+  note: string | null;
+  totalPaise: number | null;
+  buyerName: string | null;
+  dispatch: ReturnType<typeof cleanDispatch>;
+  shipTo: ReturnType<typeof cleanShipTo>;
+};
+
+/** What differs from the old invoice, in words, for the "Changes" list. */
+function changesFrom(o: SaleRow, n: ChangedSale): string[] {
+  const out: string[] = [];
+  if (n.customerId !== o.customer.entityId) out.push(`Customer: ${o.customer.name} → ${n.customerName}`);
+  if (n.invoiceDate !== o.invoiceDate) out.push(`Date: ${o.invoiceDate} → ${n.invoiceDate}`);
+  const was = new Map<string, { packs: number; discountBp: number; name: string }>();
+  for (const l of o.lines) {
+    const p = was.get(l.sku);
+    was.set(l.sku, { packs: (p?.packs ?? 0) + l.packs, discountBp: l.discountBp, name: l.productName });
+  }
+  const now = new Map<string, { packs: number; discountBp: number; name: string }>();
+  for (const l of n.lines) {
+    const p = now.get(l.sku);
+    now.set(l.sku, { packs: (p?.packs ?? 0) + (Number.isInteger(l.packs) ? l.packs : 0), discountBp: l.discountBp, name: l.name });
+  }
+  for (const [sku, w] of was) {
+    const x = now.get(sku);
+    if (!x) out.push(`Removed: ${w.name} (${sku})`);
+    else {
+      if (x.packs !== w.packs) out.push(`${w.name}: ${w.packs} → ${x.packs} packs`);
+      if (x.discountBp !== w.discountBp) out.push(`${w.name}: discount ${w.discountBp / 100}% → ${x.discountBp / 100}%`);
+    }
+  }
+  for (const [sku, x] of now) if (!was.has(sku)) out.push(`Added: ${x.name} (${sku}), ${x.packs} pack${x.packs === 1 ? "" : "s"}`);
+  if (n.freightPaise !== (o.freight?.taxablePaise ?? 0)) out.push(`Freight: ${formatINR(o.freight?.taxablePaise ?? 0)} → ${formatINR(n.freightPaise)}`);
+  if ((n.note ?? "") !== (o.note ?? "")) out.push("Note changed");
+  if ((n.buyerName ?? "") !== (o.customer.buyer?.name ?? "")) out.push("Buyer details changed");
+  if (JSON.stringify(n.dispatch ?? null) !== JSON.stringify(o.dispatch ?? null) && (n.dispatch || o.dispatch)) out.push("Dispatch details changed");
+  if (JSON.stringify(n.shipTo ?? null) !== JSON.stringify(o.shipTo ?? null)) out.push("Ship-to address changed");
+  if (n.totalPaise !== null && n.totalPaise !== o.totals.grandTotalPaise) out.push(`Total: ${formatINR(o.totals.grandTotalPaise)} → ${formatINR(n.totalPaise)}`);
+  return out;
 }

@@ -20,6 +20,7 @@ import {
   type HlLedgerRow,
   type HlLeg,
   type HlMoneyMove,
+  type HlRefund,
   type HlPostingType,
   type HlProfilePayload,
   type HlPurchase,
@@ -109,6 +110,8 @@ interface StoredInvoice {
   issueDate: string;
   totalPaise: number;
   amountPaidPaise: number;
+  /** Given back with refundInvoice. */
+  refundedPaise?: number;
   status: "PENDING" | "PARTIAL" | "PAID" | "CANCELLED";
 }
 interface StoredBill {
@@ -602,6 +605,29 @@ export class FakeHlClient implements HlClient {
       legs: sale.legs.map((l) => ({...l, type: l.type === "DEBIT" ? "CREDIT" : "DEBIT"})),
     });
     await invRef.set({status: "CANCELLED"}, {merge: true});
+  }
+
+  async refundInvoice(p: HlRefund) {
+    await this.gate("refundInvoice", p.sourceId);
+    if ((await this.txnRef(p.sourceId).get()).exists) return {txnId: this.txnRef(p.sourceId).id, idempotent: true};
+    if (!p.reason?.trim()) throw new HlError("reason is required", 400, false);
+    const invRef = this.invoices().doc(p.invoiceId);
+    const inv = (await invRef.get()).data() as StoredInvoice | undefined;
+    if (!inv) throw new HlError(`Invoice ${p.invoiceId} not found`, 404, false);
+    const left = inv.amountPaidPaise - (inv.refundedPaise ?? 0);
+    if (left <= 0) throw new HlError("Nothing paid to refund", 422, false, "NOTHING_TO_REFUND");
+    if (p.amountPaise > left) throw new HlError("More than was paid", 422, false, "EXCESS_REFUND");
+    if (p.date < inv.issueDate) throw new HlError("Can't be dated before the invoice", 400, false, "DATE_BEFORE_ORIGINAL");
+    const c = await this.load(inv.customerId);
+    const r = await this.post({
+      postingType: "REFUND" as HlPostingType, sourceId: p.sourceId, date: p.date, description: `Refund on ${inv.invoiceNumber}: ${p.reason}`, actorRef: p.actorRef,
+      legs: [
+        {accountId: c.accountId, type: "DEBIT", amountPaise: p.amountPaise},
+        {accountId: p.paymentAccountId, type: "CREDIT", amountPaise: p.amountPaise},
+      ],
+    });
+    if (!r.idempotent) await invRef.set({refundedPaise: (inv.refundedPaise ?? 0) + p.amountPaise}, {merge: true});
+    return r;
   }
 
   // ─── Bill matching (customer side) ────────────────────────────────────────────

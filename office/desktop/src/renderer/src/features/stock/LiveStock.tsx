@@ -295,8 +295,8 @@ export function ItemPanel({ item, items, products, canEdit, onClose }: {
   const history = useMovements({ itemId: item.id });
   const packs = packsSummary(item, products);
   const isPool = item.kind === "product_pool";
-  const { role } = useStaff();
-  const costed = canSeeCosts(role) && (item.kind === "raw_material" || item.kind === "consumable");
+  const { role, access } = useStaff();
+  const costed = canSeeCosts(access) && (item.kind === "raw_material" || item.kind === "consumable");
   const costData = useCostPrices(costed);
 
   if (editing) {

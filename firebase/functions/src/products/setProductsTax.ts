@@ -2,7 +2,7 @@ import * as admin from "firebase-admin";
 import {FieldValue} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 
-import {requireRole} from "../auth/requireRole";
+import {requireRight} from "../auth/rights";
 import {bad, currentValue, parseField, type EditValue} from "./productEdit";
 
 /** At most this many products in one call (the app sends what's shown on screen). */
@@ -24,7 +24,7 @@ const CHUNK = 150;
  * (send `hsnCode` only to change it). Returns {changed, unchanged, missing}.
  */
 export const setProductsTax = onCall({region: "us-central1"}, async (request) => {
-  const caller = await requireRole(request, ["admin"]);
+  const caller = await requireRight(request, "products");
   const data = (request.data ?? {}) as Record<string, unknown>;
 
   const raw = Array.isArray(data.skus) ? data.skus : [];

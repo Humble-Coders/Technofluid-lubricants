@@ -211,9 +211,38 @@ export async function cancelSaleInBooks(db: admin.firestore.Firestore, hl: HlCli
   try {
     const books = await booksFor(db, hl, s.companyId);
     const inv = await books.getInvoice(invoiceId);
+    const day = String(s.cancel?.day ?? s.invoiceDate);
+    const date = day < s.invoiceDate ? s.invoiceDate : day;
     if (inv.status !== "CANCELLED") {
-      const day = String(s.cancel?.day ?? s.invoiceDate);
-      await books.cancelInvoice(invoiceId, {reason: String(s.cancel?.reason ?? "Cancelled"), date: day < s.invoiceDate ? s.invoiceDate : day});
+      await books.cancelInvoice(invoiceId, {reason: String(s.cancel?.reason ?? "Cancelled"), date});
+    }
+    // Changed (cancel + new number, 22 Dec 2026): what was received on it is given back here and
+    // received again on the new invoice — same cash / bank account, so the money doesn't move.
+    const refunds = (Array.isArray(s.refunds) ? s.refunds : []) as {registerId: string; kind: "CASH" | "BANK"; name: string; amountPaise: number; hlTxnId?: string | null}[];
+    if (refunds.length) {
+      const other = isMainCompany(s.companyId) ? null : String(s.companyId);
+      const done = ((await db.collection(SALE_SYNC).doc(saleId).get()).data()?.refundTxns ?? []) as (string | null | true)[];
+      for (let i = 0; i < refunds.length; i++) {
+        if (done[i]) continue;
+        const reg = await db.collection(REGISTERS).doc(refunds[i].registerId).get();
+        const d = reg.data();
+        if (!d || d.deleted === true) throw new Permanent(`${refunds[i].name} no longer exists.`);
+        const account = other ? ((await companyAccount(db, books, other, reg.id, "ASSET", registerAccountName(d.kind, String(d.name), reg.id))) as string) : d.hlAccountId ? String(d.hlAccountId) : null;
+        if (!account) throw new Permanent(`${d.name} isn't in the books yet.`);
+        const r = await books.refundInvoice({
+          invoiceId,
+          amountPaise: refunds[i].amountPaise,
+          reason: `${s.invoiceNo} changed${s.cancel?.replacedBy?.invoiceNo ? ` — moved to ${s.cancel.replacedBy.invoiceNo}` : ""}`,
+          paymentAccountId: account,
+          method: refunds[i].kind,
+          date,
+          sourceId: saleSourceIds.refund(saleId, i),
+          actorRef: String(s.cancel?.by?.uid ?? "system"),
+        });
+        done[i] = r.txnId ?? true;
+        await db.collection(SALE_SYNC).doc(saleId).set({refundTxns: done}, {merge: true});
+      }
+      await ref.set({refunds: refunds.map((x, i) => ({...x, hlTxnId: typeof done[i] === "string" ? done[i] : null}))}, {merge: true});
     }
     await ref.set({cancelSyncStatus: "SYNCED", cancelSyncError: null, cancelSyncAttempts: 0, lastCancelAttemptAt: FieldValue.serverTimestamp()}, {merge: true});
     return "synced";

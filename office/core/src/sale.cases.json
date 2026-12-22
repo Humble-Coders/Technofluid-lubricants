@@ -179,6 +179,8 @@
     { "case": "nothing given: nothing printed", "dispatch": null, "shipTo": null, "expect": null, "cleaned": { "dispatch": null, "shipTo": null } },
     { "case": "vehicle and e-way bill lose spaces; vehicle in capitals", "dispatch": { "transport": " Sample Cargo ", "vehicleNo": "hr 99 x-0001", "station": "Raipur", "ewayBillNo": "3000 0000 0002" }, "shipTo": null, "expect": null, "cleaned": { "dispatch": { "transport": "Sample Cargo", "vehicleNo": "HR99X0001", "station": "Raipur", "ewayBillNo": "300000000002" }, "shipTo": null } },
     { "case": "an e-way bill is 12 digits", "dispatch": { "ewayBillNo": "30000000000" }, "shipTo": null, "expect": "BAD_EWAY_BILL" },
+    { "case": "a 14-digit e-way bill (from 1 Jan 2027) is accepted, spaces dropped", "dispatch": { "ewayBillNo": "30 0000 0000 0003" }, "shipTo": null, "expect": null, "cleaned": { "dispatch": { "transport": null, "vehicleNo": null, "station": null, "ewayBillNo": "30000000000003" }, "shipTo": null } },
+    { "case": "13 digits is neither", "dispatch": { "ewayBillNo": "3000000000000" }, "shipTo": null, "expect": "BAD_EWAY_BILL" },
     { "case": "a vehicle number is letters and digits", "dispatch": { "vehicleNo": "HR/45" }, "shipTo": null, "expect": "BAD_VEHICLE_NO" },
     { "case": "a ship-to needs a name and a state", "dispatch": null, "shipTo": { "address": "Sample Road, Raipur", "stateCode": "22" }, "expect": "SHIP_TO_NO_NAME" },
     { "case": "a ship-to state must be real", "dispatch": null, "shipTo": { "name": "Godown", "stateCode": "99" }, "expect": "SHIP_TO_NO_STATE" },

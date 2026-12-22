@@ -30,7 +30,9 @@ export interface PurchaseRow {
   stockAlreadyCounted: boolean;
   note: string | null;
   status: "ACTIVE" | "CANCELLED";
-  cancel: { reason: string; by: string; day: string } | null;
+  cancel: { reason: string; by: string; day: string; replacedBy: { purchaseId: string; ref: string } | null } | null;
+  /** This bill replaced a changed one (22 Dec 2026). */
+  replaces: { purchaseId: string; ref: string; reason: string } | null;
   syncStatus: SyncStatus;
   /** The bill itself is in the books (also true when a later payment couldn't be saved). */
   billInBooks: boolean;
@@ -62,7 +64,10 @@ export function toPurchase(id: string, d: DocumentData): PurchaseRow {
     stockAlreadyCounted: d.stockAlreadyCounted === true,
     note: typeof d.note === "string" ? d.note : null,
     status: d.status === "CANCELLED" ? "CANCELLED" : "ACTIVE",
-    cancel: d.cancel ? { reason: String(d.cancel.reason ?? ""), by: String(d.cancel.by?.name ?? "Someone"), day: String(d.cancel.day ?? "") } : null,
+    cancel: d.cancel
+      ? { reason: String(d.cancel.reason ?? ""), by: String(d.cancel.by?.name ?? "Someone"), day: String(d.cancel.day ?? ""), replacedBy: d.cancel.replacedBy?.purchaseId ? { purchaseId: String(d.cancel.replacedBy.purchaseId), ref: String(d.cancel.replacedBy.ref ?? "") } : null }
+      : null,
+    replaces: d.replaces?.purchaseId ? { purchaseId: String(d.replaces.purchaseId), ref: String(d.replaces.ref ?? ""), reason: String(d.replaces.reason ?? "") } : null,
     syncStatus: status(d.syncStatus),
     billInBooks: d.syncStatus === "SYNCED" || (typeof d.hlTxnId === "string" && d.hlTxnId !== ""),
     hlSyncError: typeof d.hlSyncError === "string" ? d.hlSyncError : null,
@@ -127,6 +132,11 @@ export interface CreatePurchaseResult {
 /** One request id per attempt the person makes — a double click or a retry can't record the bill twice. */
 export function createPurchase(requestId: string, input: CreatePurchaseInput) {
   return call<unknown, CreatePurchaseResult>("createPurchase", { requestId, ...input });
+}
+
+/** Change a bill: the old one is cancelled and a new PB number replaces it (with the stock and money). */
+export function editPurchase(requestId: string, purchaseId: string, reason: string, input: CreatePurchaseInput) {
+  return call<unknown, CreatePurchaseResult & { oldRef: string; movedPaise: number }>("editPurchase", { requestId, purchaseId, reason, purchase: input });
 }
 
 export function cancelPurchase(purchaseId: string, reason: string) {

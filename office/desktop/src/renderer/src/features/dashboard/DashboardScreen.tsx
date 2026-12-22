@@ -2,7 +2,7 @@ import { ArrowRight, Boxes, Package, ReceiptIndianRupee, Users } from "lucide-re
 import { useMemo } from "react";
 import { Link } from "react-router";
 import { Page, PageHeader, Section, StatTile, StatTiles } from "@/components/ui";
-import { ROLE_LABEL, canOpen, canSeePrices, navFor } from "@/lib/access";
+import { canOpen, canSeePrices, navFor } from "@/lib/access";
 import { useStaff } from "@/features/auth/session";
 import { useProducts } from "@/hooks/useProducts";
 import { FinanceSections } from "./FinanceSections";
@@ -14,10 +14,10 @@ function greeting(): string {
 }
 
 export function DashboardScreen() {
-  const { profile, role } = useStaff();
-  const products = useProducts({ withPrices: canSeePrices(role) });
-  const items = navFor(role);
-  const seesMoney = canOpen(role, "/payments");
+  const { profile, role, access } = useStaff();
+  const products = useProducts({ withPrices: canSeePrices(access) });
+  const items = navFor(access);
+  const seesMoney = canOpen(access, "/payments");
 
   const stats = useMemo(() => {
     if (products.status !== "ready") return null;
@@ -38,7 +38,7 @@ export function DashboardScreen() {
 
   return (
     <Page>
-      <PageHeader title={`${greeting()}, ${profile.name.split(" ")[0]}`} subtitle={ROLE_LABEL[role]} />
+      <PageHeader title={`${greeting()}, ${profile.name.split(" ")[0]}`} subtitle={access.roleName} />
       <CompanySwitcher variant="page" />
 
       {/* Money first for Admin and Accounts; Stock & Production never sees money. */}
@@ -47,7 +47,7 @@ export function DashboardScreen() {
       <StatTiles>
         <StatTile label="Products on sale" value={stats?.variants.toLocaleString("en-IN")} loading={!stats} hint="Grade × pack combinations" />
         <StatTile label="Stock pools" value={stats?.pools.toLocaleString("en-IN")} loading={!stats} hint="Product + grade; all packs share one" />
-        {role !== "supervisor" ? (
+        {canSeePrices(access) ? (
           <StatTile
             label="Still need a price"
             value={stats?.unpriced.toLocaleString("en-IN")}

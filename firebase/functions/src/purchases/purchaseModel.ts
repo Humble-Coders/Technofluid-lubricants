@@ -45,6 +45,8 @@ export const purchaseSourceIds = {
   bill: (id: string) => `purchase_${id}:bill`,
   payout: (id: string, i: number) => `purchase_${id}:payout_${i}`,
   cancel: (id: string) => `purchase_${id}:cancel`,
+  /** Money paid on a bill that was changed, moved back before it is paid on the new bill (22 Dec 2026). */
+  payback: (id: string, i: number) => `purchase_${id}:payback_${i}`,
 };
 
 // ─── The bits of core money / gst the purchase maths uses ────────────────────────

@@ -2,7 +2,7 @@ import * as admin from "firebase-admin";
 import {FieldValue} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 
-import {requireRole} from "../auth/requireRole";
+import {assertWithinChangeWindow, requireRight} from "../auth/rights";
 import {ITEMS, MOVEMENTS, requestId as parseRequestId} from "../stock/stockModel";
 import {SALES, SALE_REQUESTS, SALE_SYNC, bad} from "./saleModel";
 
@@ -19,7 +19,7 @@ import {SALES, SALE_REQUESTS, SALE_SYNC, bad} from "./saleModel";
 const today = () => new Intl.DateTimeFormat("en-CA", {timeZone: "Asia/Kolkata"}).format(new Date());
 
 export const cancelSale = onCall({region: "us-central1"}, async (request) => {
-  const caller = await requireRole(request, ["admin", "accounts"]);
+  const caller = await requireRight(request, "salesChange");
   const data = (request.data ?? {}) as Record<string, unknown>;
   const reqId = parseRequestId(data.requestId);
   const saleId = typeof data.saleId === "string" ? data.saleId.trim() : "";
@@ -38,6 +38,7 @@ export const cancelSale = onCall({region: "us-central1"}, async (request) => {
     const sale = (await tx.get(saleRef)).data();
     if (!sale || sale.deleted === true) throw new HttpsError("not-found", "That sale doesn't exist.");
     if (sale.status === "CANCELLED") throw new HttpsError("failed-precondition", `${sale.invoiceNo} is already cancelled.`);
+    assertWithinChangeWindow(caller, sale.createdAt, caller.saleChangeDays, "this invoice");
     // The invoice's own posting may be in the books even when a later payment failed.
     const progress = (await tx.get(db.collection(SALE_SYNC).doc(saleId))).data();
     const invoiceInBooks = sale.syncStatus === "SYNCED" || !!sale.hlInvoiceId || !!(progress?.hlSaleTxnId && progress?.hlInvoiceId);
@@ -78,7 +79,7 @@ export const cancelSale = onCall({region: "us-central1"}, async (request) => {
 
 /** "Retry" on a sale (or its cancellation) that couldn't be saved to the books. */
 export const retrySaleSync = onCall({region: "us-central1"}, async (request) => {
-  await requireRole(request, ["admin", "accounts"]);
+  await requireRight(request, "sales", "salesChange");
   const saleId = typeof request.data?.saleId === "string" ? request.data.saleId.trim() : "";
   if (!saleId) bad("Which sale?");
   const db = admin.firestore();

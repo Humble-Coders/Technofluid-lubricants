@@ -16,8 +16,8 @@ type Tab = "live" | "journal" | "history";
  * record; Accounts looks. Quantities only — no money on any of these screens.
  */
 export function StockScreen() {
-  const { role } = useStaff();
-  const canEdit = canEditStock(role);
+  const { role, access } = useStaff();
+  const canEdit = canEditStock(access);
   const [tab, setTab] = useState<Tab>("live");
   const items = useStockItems();
   const products = useProducts({ withPrices: false });

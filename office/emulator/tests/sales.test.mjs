@@ -251,9 +251,6 @@ describe("billing", () => {
     assert.equal(s.totals.supplyType, "INTER_STATE");
     assert.equal(s.lines[0].listPricePaise, 13_800); // the Distributor price list
     assert.equal(s.totals.igstPaise, 64_584);
-    if (model.financialYear(yesterday) === fy) {
-      await rejectsWith(sell(accounts, haryana, lines, { invoiceDate: yesterday }), "invalid-argument", /can't go backwards/);
-    }
     const next = await sell(accounts, haryana, lines);
     assert.equal(next.invoiceNo, `TF/${fy}/0003`);
     ids.third = next.saleId;
@@ -323,6 +320,16 @@ describe("cancelling", () => {
     assert.equal(Number(next.invoiceNo.slice(-4)), Number(r.invoiceNo.slice(-4)) + 1);
   });
 
+  test("Accounts may cancel only for 3 days after saving (Gaurav, 22 Dec 2026); Admin any time", async () => {
+    const r = await sell(accounts, haryana, [{ sku: PRODUCTS[0].sku, packs: 1, discountBp: 0 }]);
+    await status("sales", r.saleId, "SYNCED");
+    await adminDb.doc(`sales/${r.saleId}`).update({ createdAt: new Date(Date.now() - 3 * 86_400_000 - 60_000) });
+    await rejectsWith(accounts.call("cancelSale", { requestId: rid(), saleId: r.saleId, reason: "Too late" }), "permission-denied", /Only an Admin.*3 days/);
+    assert.equal((await get("sales", r.saleId)).status, "ACTIVE");
+    await admin.call("cancelSale", { requestId: rid(), saleId: r.saleId, reason: "Admin fixes it" });
+    assert.equal((await get("sales", r.saleId)).status, "CANCELLED");
+  });
+
   test("cancelled before it reached the books: it is posted (with the cash taken) and then cancelled", async () => {
     await control({ down: true });
     const r = await sell(accounts, "walk-in-customer", [{ sku: PRODUCTS[1].sku, packs: 1, discountBp: 0 }], { payments: [{ registerId: "default-cash", amountPaise: 755_200 }] });
@@ -372,6 +379,70 @@ describe("cancelling", () => {
     assert.equal(await syncSale(libDb, brokenPayment(), b.saleId), "failed");
     const done = await status("sales", b.saleId, "SYNCED", "cancelSyncStatus");
     assert.equal((await invoiceOf(done)).status, "CANCELLED");
+  });
+});
+
+describe("changing an invoice (cancel + new number, 22 Dec 2026)", () => {
+  const one = [{ sku: PRODUCTS[0].sku, packs: 1, discountBp: 0 }];
+  const two = [{ sku: PRODUCTS[0].sku, packs: 2, discountBp: 0 }];
+  const change = (who, saleId, sale, reason = "Wrong quantity") => who.call("editSale", { requestId: rid(), saleId, reason, sale });
+  const body = (customerEntityId, lines, extra = {}) => ({ customerEntityId, invoiceDate: today, lines, freightPaise: 0, payments: [], note: null, ...extra });
+
+  test("the old one is cancelled, a new number replaces it, stock and the money received move across", async () => {
+    const r = await sell(accounts, haryana, one, { payments: [{ registerId: "default-cash", amountPaise: 100_000 }] });
+    const old = await status("sales", r.saleId, "SYNCED");
+    const before = (await get("stockItems", "pool_test-sal-hyd68")).onHandMilli;
+    const e = await change(accounts, r.saleId, body(haryana, two));
+    assert.equal(Number(e.invoiceNo.slice(-4)), Number(r.invoiceNo.slice(-4)) + 1);
+    assert.equal(e.movedPaise, 100_000);
+    // Stock: one pack back, two out.
+    assert.equal((await get("stockItems", "pool_test-sal-hyd68")).onHandMilli, before + 26_000 - 52_000);
+    const o = await status("sales", r.saleId, "SYNCED", "cancelSyncStatus");
+    assert.equal(o.status, "CANCELLED");
+    assert.deepEqual(o.cancel.replacedBy, { saleId: e.saleId, invoiceNo: e.invoiceNo });
+    assert.match(o.cancel.reason, /Changed: Wrong quantity/);
+    const n = await status("sales", e.saleId, "SYNCED");
+    assert.equal(n.replaces.invoiceNo, r.invoiceNo);
+    assert.equal(n.paidAtBillingPaise, 100_000);
+    assert.equal(n.payments[0].carried, true);
+    // In the books: refunded on the old invoice, received again on the new one.
+    assert.equal((await invoiceOf(old)).status, "CANCELLED");
+    assert.equal((await invoiceOf(old)).refundedPaise, 100_000);
+    assert.equal((await invoiceOf(n)).amountPaidPaise, 100_000);
+    // Only once.
+    await rejectsWith(change(accounts, r.saleId, body(haryana, one)), "failed-precondition", /already changed/);
+  });
+
+  test("a lower total keeps the extra as credit; another customer takes no money; any past date", async () => {
+    const r = await sell(accounts, haryana, two, { payments: [{ registerId: "default-cash", amountPaise: 800_000 }] });
+    await status("sales", r.saleId, "SYNCED");
+    const e = await change(accounts, r.saleId, body(haryana, one));
+    const n = await status("sales", e.saleId, "SYNCED");
+    assert.equal(n.paidAtBillingPaise, n.totals.grandTotalPaise);
+    assert.equal((await status("sales", r.saleId, "SYNCED", "cancelSyncStatus")).refunds[0].amountPaise, n.totals.grandTotalPaise);
+
+    const r2 = await sell(accounts, haryana, one, { payments: [{ registerId: "default-cash", amountPaise: 100_000 }] });
+    await status("sales", r2.saleId, "SYNCED");
+    const back = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(Date.now() - 2 * 86_400_000));
+    const e2 = await change(accounts, r2.saleId, body(punjab, one, { invoiceDate: model.financialYear(back) === fy ? back : today }));
+    const n2 = await status("sales", e2.saleId, "SYNCED");
+    assert.equal(n2.paidAtBillingPaise, 0);
+    assert.deepEqual((await get("sales", r2.saleId)).refunds, []);
+  });
+
+  test("refused: not in the books yet, past the days limit (Admin still can), without the right", async () => {
+    await control({ down: true });
+    const r = await sell(accounts, haryana, one);
+    await status("sales", r.saleId, "FAILED");
+    await rejectsWith(change(accounts, r.saleId, body(haryana, two)), "failed-precondition", /isn't in the books yet/);
+    await control({});
+    await accounts.call("retrySaleSync", { saleId: r.saleId });
+    await status("sales", r.saleId, "SYNCED");
+    await adminDb.doc(`sales/${r.saleId}`).update({ createdAt: new Date(Date.now() - 4 * 86_400_000) });
+    await rejectsWith(change(accounts, r.saleId, body(haryana, two)), "permission-denied", /Only an Admin/);
+    await rejectsWith(change(stock, r.saleId, body(haryana, two)), "permission-denied");
+    const e = await change(admin, r.saleId, body(haryana, two));
+    assert.ok(e.invoiceNo);
   });
 });
 

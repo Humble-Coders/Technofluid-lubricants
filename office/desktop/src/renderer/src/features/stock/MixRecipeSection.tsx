@@ -20,12 +20,12 @@ const MODE_HELP: Record<StockMode, string> = {
  * the Admin's switch between "Mixed on the spot" and "Kept in stock".
  */
 export function MixRecipeSection({ item }: { item: StockItem }) {
-  const { role } = useStaff();
+  const { role, access } = useStaff();
   const isAdmin = role === "admin";
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const requests = useRecipeRequests(canChangeRecipe(role) ? { itemId: item.id } : null);
+  const requests = useRecipeRequests(canChangeRecipe(access) ? { itemId: item.id } : null);
   const waiting = requests.status === "ready" ? requests.data.find((r) => r.status === "pending") : undefined;
   const recipe = parseRecipe(item.recipe);
   const alternates = parseAlternates(item.recipeAlternates);
@@ -83,7 +83,7 @@ export function MixRecipeSection({ item }: { item: StockItem }) {
       <Section
         title="Recipe"
         action={
-          canChangeRecipe(role) ? (
+          canChangeRecipe(access) ? (
             <Button size="sm" variant="ghost" onClick={() => setOpen(true)} icon={<Pencil />}>
               Change recipe
             </Button>

@@ -29,8 +29,8 @@ export function RecipeSection({ product: p }: { product: Product }) {
 }
 
 function RecipeSectionInner({ product: p }: { product: Product }) {
-  const { role } = useStaff();
-  const allowed = canChangeRecipe(role);
+  const { role, access } = useStaff();
+  const allowed = canChangeRecipe(access);
   const [open, setOpen] = useState(false);
   const requests = useRecipeRequests(allowed && p.productKey ? { productKey: p.productKey } : null);
   const latest = requests.status === "ready" ? requests.data[0] : undefined;
