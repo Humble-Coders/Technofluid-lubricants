@@ -78,9 +78,9 @@ function haystack(e: MoneyEntryRow): string {
  * the entry just saved is in the books (never against a stale balance, Aromex #173).
  */
 export function MoneyScreen() {
-  const { role } = useStaff();
+  const { role, access } = useStaff();
   const isAdmin = role === "admin";
-  const canRecord = role === "admin" || role === "accounts";
+  const canRecord = access.rights.has("money");
   const today = indiaDate();
   const registers = useRegisters();
   const regs = useMemo(() => (registers.status === "ready" ? registers.data : []), [registers]);

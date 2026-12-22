@@ -2,7 +2,7 @@ import * as admin from "firebase-admin";
 import {FieldValue} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 
-import {requireRole} from "../auth/requireRole";
+import {requireRight} from "../auth/rights";
 import {pricesRef} from "./prices";
 import {bad, parseField, text, type EditValue} from "./productEdit";
 import {rebuildFamilyProjection} from "./rebuildFamilyProjection";
@@ -41,7 +41,7 @@ function oneOf<T extends string>(value: unknown, options: readonly T[], label: s
 }
 
 export const addProduct = onCall({region: "us-central1"}, async (request) => {
-  const caller = await requireRole(request, ["admin"]);
+  const caller = await requireRight(request, "products");
   const input = request.data?.product;
   if (typeof input !== "object" || input === null) bad("product is required.");
 

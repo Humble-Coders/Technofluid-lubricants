@@ -2,7 +2,7 @@ import * as admin from "firebase-admin";
 import {FieldValue} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 
-import {requireRole} from "../auth/requireRole";
+import {requireRight} from "../auth/rights";
 import {getHlClient, HL_SECRETS} from "../ledger/getHlClient";
 import {hasBalanceError, isNotFound, plainHlMessage} from "../ledger/hlClient";
 import {requestId as parseRequestId} from "../stock/stockModel";
@@ -18,7 +18,7 @@ import {ENTITIES, WALK_IN_ENTITY_ID, bad, formatRupees, hlAmountToPaise} from ".
  * archived. Retry-safe on requestId.
  */
 export const setEntityActive = onCall({region: "us-central1", secrets: HL_SECRETS}, async (request) => {
-  const caller = await requireRole(request, ["admin", "accounts"]);
+  const caller = await requireRight(request, "customers");
   const data = request.data ?? {};
   const reqId = parseRequestId(data.requestId);
   const entityId = typeof data.entityId === "string" ? data.entityId.trim() : "";

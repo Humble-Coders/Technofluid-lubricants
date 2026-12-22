@@ -2,7 +2,7 @@ import * as admin from "firebase-admin";
 import {FieldValue} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 
-import {requireRole} from "../auth/requireRole";
+import {requireRight} from "../auth/rights";
 import {
   applyRecipe,
   bad,
@@ -30,7 +30,7 @@ import {
  *    may be sent by an Admin only; anyone else's change keeps the current ones.
  */
 export const requestRecipeChange = onCall({region: "us-central1"}, async (request) => {
-  const caller = await requireRole(request, ["admin", "supervisor"]);
+  const caller = await requireRight(request, "recipes");
   const target = parseTarget(request.data);
   const key = targetFields(target);
   const recipe = parseRecipeInput(request.data?.recipe);

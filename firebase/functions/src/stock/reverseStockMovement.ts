@@ -2,7 +2,7 @@ import * as admin from "firebase-admin";
 import {FieldValue} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 
-import {requireRole} from "../auth/requireRole";
+import {requireRight} from "../auth/rights";
 import {DOCUMENT_TYPES, ITEMS, MOVEMENTS, note, positiveMilli, nonNegativeMilli} from "./stockModel";
 
 /**
@@ -20,7 +20,7 @@ import {DOCUMENT_TYPES, ITEMS, MOVEMENTS, note, positiveMilli, nonNegativeMilli}
  *    so a repeated request finds them already there and changes nothing.
  */
 export const reverseStockMovement = onCall({region: "us-central1"}, async (request) => {
-  const caller = await requireRole(request, ["admin", "supervisor"]);
+  const caller = await requireRight(request, "stock");
   const id = typeof request.data?.movementId === "string" ? request.data.movementId.trim() : "";
   if (!id) throw new HttpsError("invalid-argument", "movementId is required.");
   const why = note(request.data?.note, "Undo") as string;

@@ -12,6 +12,8 @@ import { newRequestId } from "@/services/stockService";
 import { cancelPurchase, type PurchaseRow } from "@/services/purchaseService";
 import { OtherUnitText, otherUnitPrice, useDensities } from "@/features/stock/OtherUnitText";
 import { PurchaseBooksStatus } from "./purchaseBadges";
+import { useStaff } from "@/features/auth/session";
+import { cancelAccess } from "@/lib/access";
 
 const perUnit = (u: string) => (u === "piece" ? "piece" : u);
 
@@ -28,6 +30,7 @@ export function PurchaseDetail() {
   const paid = usePurchasesPaid(list).get(purchaseId ?? "");
   const [paying, setPaying] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const { access } = useStaff();
   const densities = useDensities();
 
   if (purchase.status === "loading") {
@@ -55,6 +58,7 @@ export function PurchaseDetail() {
   }
 
   const cancelled = p.status === "CANCELLED";
+  const canCancel = cancelAccess(access, "purchase", p.createdAt);
   const t = p.totals;
   const nothingPaid = p.payments.length === 0 && (paid?.later.length ?? 0) === 0;
 
@@ -77,7 +81,7 @@ export function PurchaseDetail() {
                 Pay
               </Button>
             ) : null}
-            <Menu items={[!cancelled && { label: "Cancel purchase", icon: <Ban />, danger: true, onSelect: () => setCancelling(true) }]} />
+            <Menu items={[!cancelled && canCancel.show && { label: "Cancel purchase", icon: <Ban />, danger: true, disabled: !canCancel.allowed, hint: canCancel.hint, onSelect: () => setCancelling(true) }]} />
           </>
         }
       />

@@ -2,7 +2,7 @@ import * as admin from "firebase-admin";
 import {FieldValue} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 
-import {requireRole} from "../auth/requireRole";
+import {requireRight} from "../auth/rights";
 
 /**
  * The markups that turn a product's cost into its prices (Gaurav & Sharnya, 16 Dec 2026):
@@ -35,7 +35,7 @@ const key = (value: unknown, label: string): string => {
 };
 
 export const savePricingSettings = onCall({region: "us-central1"}, async (request) => {
-  const caller = await requireRole(request, ["admin"]);
+  const caller = await requireRight(request, "products");
   const data = request.data ?? {};
   const db = admin.firestore();
   const ref = db.doc(DOC);

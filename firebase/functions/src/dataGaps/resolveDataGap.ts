@@ -2,7 +2,7 @@ import * as admin from "firebase-admin";
 import {FieldValue, Timestamp} from "firebase-admin/firestore";
 import {HttpsError, onCall} from "firebase-functions/v2/https";
 
-import {requireRole} from "../auth/requireRole";
+import {requireRight} from "../auth/rights";
 
 /**
  * "To fill in" (Technofluid Office, Sharnya 27 Nov 2026): Admin records a decision about
@@ -64,7 +64,7 @@ function allowed(section: string): readonly Action[] {
 }
 
 export const resolveDataGap = onCall({region: "us-central1"}, async (request) => {
-  const caller = await requireRole(request, ["admin"]);
+  const caller = await requireRight(request, "products");
   const data = request.data ?? {};
   const gapId = typeof data.gapId === "string" ? data.gapId.trim() : "";
   const m = GAP_ID.exec(gapId);

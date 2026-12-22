@@ -21,8 +21,8 @@ const STATE_TEXT = { valued: "", noCost: "No cost yet", belowZero: "Below zero" 
  * quantity with "no cost yet"; below-zero items are flagged; neither is in the total.
  */
 export function StockValueReportView() {
-  const { role } = useStaff();
-  const { state, refresh } = useStockValueReport(canSeeCosts(role));
+  const { role, access } = useStaff();
+  const { state, refresh } = useStockValueReport(canSeeCosts(access));
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState<ItemKind | "">("");
   const [showEmpty, setShowEmpty] = useState(false);
@@ -67,8 +67,8 @@ export function StockValueReportView() {
       {r ? (
         <>
           <StatTiles>
-            <Stat label="Stock value (ex-GST)" value={formatINR(r.totalPaise)} hint={canSeeCosts(role) ? "Cost price (else running average) × on hand" : "Average purchase price × on hand"} />
-            <Stat label="In stock, no cost yet" value={String(noCostInStock)} tone={noCostInStock ? "warning" : undefined} hint={canSeeCosts(role) ? "Not in the total (no cost price, never bought)" : "Not in the total (never bought on a bill)"} />
+            <Stat label="Stock value (ex-GST)" value={formatINR(r.totalPaise)} hint={canSeeCosts(access) ? "Cost price (else running average) × on hand" : "Average purchase price × on hand"} />
+            <Stat label="In stock, no cost yet" value={String(noCostInStock)} tone={noCostInStock ? "warning" : undefined} hint={canSeeCosts(access) ? "Not in the total (no cost price, never bought)" : "Not in the total (never bought on a bill)"} />
             <Stat label="Below zero" value={String(r.belowZeroCount)} tone={r.belowZeroCount ? "warning" : undefined} hint="Not in the total" />
           </StatTiles>
 
@@ -83,7 +83,7 @@ export function StockValueReportView() {
                   <Th>Item</Th>
                   <Th>Kind</Th>
                   <Th align="right">On hand</Th>
-                  <Th align="right">{canSeeCosts(role) ? "Cost" : "Average price"}</Th>
+                  <Th align="right">{canSeeCosts(access) ? "Cost" : "Average price"}</Th>
                   <Th align="right">Value</Th>
                 </tr>
               </thead>
@@ -107,7 +107,7 @@ export function StockValueReportView() {
                       {x.costPaise !== null && otherUnitPrice(x.costPaise, x.baseUnit, r.items.get(x.id)?.densityKgPerL) ? (
                         <span className="block text-caption text-ink-subtle">{otherUnitPrice(x.costPaise, x.baseUnit, r.items.get(x.id)?.densityKgPerL)}</span>
                       ) : null}
-                      {x.costFrom && canSeeCosts(role) ? <span className="block text-caption text-ink-subtle">{COST_FROM[x.costFrom]}</span> : null}
+                      {x.costFrom && canSeeCosts(access) ? <span className="block text-caption text-ink-subtle">{COST_FROM[x.costFrom]}</span> : null}
                     </Td>
                     <Td num className="whitespace-nowrap">
                       {x.state === "valued" ? formatINR(x.valuePaise ?? 0) : <Badge tone={x.state === "belowZero" ? "danger" : "warning"}>{STATE_TEXT[x.state]}</Badge>}

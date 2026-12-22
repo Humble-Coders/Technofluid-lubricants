@@ -1,7 +1,7 @@
 import * as admin from "firebase-admin";
 import {onCall} from "firebase-functions/v2/https";
 
-import {requireRole} from "../auth/requireRole";
+import {requireRight} from "../auth/rights";
 import {parseJournalLines, readJournalItems, writeJournal} from "./journalWriter";
 import {journalDate, requestId as parseRequestId} from "./stockModel";
 
@@ -29,7 +29,7 @@ import {journalDate, requestId as parseRequestId} from "./stockModel";
  */
 
 export const recordStockMovements = onCall({region: "us-central1"}, async (request) => {
-  const caller = await requireRole(request, ["admin", "supervisor"]);
+  const caller = await requireRight(request, "stock");
   const reqId = parseRequestId(request.data?.requestId);
   const date = journalDate(request.data?.journalDate);
   const lines = parseJournalLines(request.data?.lines);

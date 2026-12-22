@@ -2,7 +2,7 @@ import * as admin from "firebase-admin";
 import {FieldValue} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 
-import {requireRole, type Caller} from "../auth/requireRole";
+import {requireRight, type OfficeCaller} from "../auth/rights";
 import {ENTITIES, WALK_IN_ENTITY_ID} from "../entities/entityModel";
 import {walkInDoc} from "../entities/ensureSystemEntities";
 import {realBooksFromEmulator} from "../ledger/getHlClient";
@@ -122,7 +122,7 @@ async function loadProducts(db: admin.firestore.Firestore, skus: string[]): Prom
 }
 
 export const createSale = onCall({region: "us-central1"}, async (request) => {
-  const caller: Caller = await requireRole(request, ["admin", "accounts"]);
+  const caller: OfficeCaller = await requireRight(request, "sales");
   const data = (request.data ?? {}) as Record<string, unknown>;
   const reqId = parseRequestId(data.requestId);
   const db = admin.firestore();

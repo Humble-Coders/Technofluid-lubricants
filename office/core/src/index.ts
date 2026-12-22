@@ -19,3 +19,4 @@ export * from "./priceFromCost";
 export * from "./company";
 export * from "./bill-reading";
 export * from "./recipeAmounts";
+export * from "./rights";

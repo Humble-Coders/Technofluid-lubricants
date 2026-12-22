@@ -2,7 +2,7 @@ import * as admin from "firebase-admin";
 import {FieldValue} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 
-import {requireRole} from "../auth/requireRole";
+import {requireRight} from "../auth/rights";
 import {applyRecipe, bad, readTarget, reasonText, sameRecipe} from "../recipes/recipeModel";
 import {parseJournalLines, readJournalItems, writeJournal} from "../stock/journalWriter";
 import {PRODUCTION_REQUESTS} from "./productionModel";
@@ -17,7 +17,7 @@ import {PRODUCTION_REQUESTS} from "./productionModel";
  *  - Only a pending entry can be decided.
  */
 export const decideProductionRequest = onCall({region: "us-central1"}, async (request) => {
-  const caller = await requireRole(request, ["admin"]);
+  const caller = await requireRight(request, "approvals");
   const id = typeof request.data?.requestId === "string" ? request.data.requestId.trim() : "";
   if (!id) bad("requestId is required.");
   const decision = request.data?.decision;

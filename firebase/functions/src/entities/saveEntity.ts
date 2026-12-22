@@ -2,7 +2,7 @@ import * as admin from "firebase-admin";
 import {FieldValue} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 
-import {requireRole} from "../auth/requireRole";
+import {requireRight} from "../auth/rights";
 import {refuseOpeningOnRealBooks} from "../ledger/getHlClient";
 import {requestId as parseRequestId} from "../stock/stockModel";
 import {actorOf, historyRef, onceInTx} from "./common";
@@ -31,7 +31,7 @@ function gstVerifiedOf(value: unknown) {
 }
 
 export const saveEntity = onCall({region: "us-central1"}, async (request) => {
-  const caller = await requireRole(request, ["admin", "accounts"]);
+  const caller = await requireRight(request, "customers");
   const data = request.data ?? {};
   const reqId = parseRequestId(data.requestId);
   const entityId = typeof data.entityId === "string" && data.entityId.trim() ? data.entityId.trim() : null;

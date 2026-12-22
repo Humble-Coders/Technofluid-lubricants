@@ -5,6 +5,7 @@ import {logger} from "firebase-functions/v2";
 import {HttpsError, onCall} from "firebase-functions/v2/https";
 
 import {requireRole} from "../auth/requireRole";
+import {requireRight} from "../auth/rights";
 import {currentProjectId} from "../ledger/getHlClient";
 import {BILL_MEDIA_TYPES, keyWorks, practiceReading, readBill, readingProblem, type BillMediaType} from "./billReader";
 
@@ -53,7 +54,7 @@ function walletRef(db: admin.firestore.Firestore) {
  * → {reading, costMicroUsd, balanceMicroUsd, retried}. Refused when the wallet is empty.
  */
 export const readPurchaseDocument = onCall({region: "us-central1", timeoutSeconds: 180, memory: "512MiB"}, async (request) => {
-  const caller = await requireRole(request, ["admin", "accounts"]);
+  const caller = await requireRight(request, "purchases");
   const d = (request.data ?? {}) as Record<string, unknown>;
   const requestId = typeof d.requestId === "string" && /^[A-Za-z0-9_-]{8,80}$/.test(d.requestId) ? d.requestId : bad("requestId is missing.");
   const mediaType = BILL_MEDIA_TYPES.includes(d.mediaType as BillMediaType) ? (d.mediaType as BillMediaType) : bad("Use a photo (JPG, PNG, WEBP) or a PDF of the bill.");

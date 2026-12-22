@@ -2,7 +2,7 @@ import * as admin from "firebase-admin";
 import {FieldValue} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 
-import {requireRole} from "../auth/requireRole";
+import {requireRight} from "../auth/rights";
 import {rebuildFamilyProjection} from "./rebuildFamilyProjection";
 
 /**
@@ -19,7 +19,7 @@ import {rebuildFamilyProjection} from "./rebuildFamilyProjection";
  *    state the product is already in changes and logs nothing.
  */
 export const setProductDeleted = onCall({region: "us-central1"}, async (request) => {
-  const caller = await requireRole(request, ["admin"]);
+  const caller = await requireRight(request, "products");
 
   const sku = typeof request.data?.sku === "string" ? request.data.sku.trim() : "";
   if (!sku) throw new HttpsError("invalid-argument", "sku is required.");

@@ -2,8 +2,9 @@ import { onAuthStateChanged, signInWithEmailAndPassword, signOut as fbSignOut, t
 import { FirebaseError } from "firebase/app";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { auth } from "@/lib/firebase";
-import { isOfficeRole, type OfficeRole } from "@/lib/access";
-import { watchStaffProfile, type StaffProfile } from "@/services/staffService";
+import { accessOf } from "@technofluid/core";
+import { type Access } from "@/lib/access";
+import { watchOfficeRole, watchStaffProfile, type StaffProfile } from "@/services/staffService";
 
 /**
  * Who is signed in, and whether they may use Technofluid Office.
@@ -11,14 +12,14 @@ import { watchStaffProfile, type StaffProfile } from "@/services/staffService";
  * States:
  *  - loading   → still asking Firebase
  *  - signedOut → show the sign-in screen
- *  - blocked   → signed in, but not an approved, active admin/accounts/supervisor
- *  - ready     → signed in with an office role
+ *  - blocked   → signed in, but not an approved, active office account
+ *  - ready     → signed in with an office role; `access` = its role's rights + their own
  */
 export type Session =
   | { status: "loading" }
   | { status: "signedOut" }
   | { status: "blocked"; user: User; reason: string }
-  | { status: "ready"; user: User; profile: StaffProfile; role: OfficeRole };
+  | { status: "ready"; user: User; profile: StaffProfile; role: string; access: Access };
 
 interface SessionApi {
   session: Session;
@@ -32,6 +33,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const [profile, setProfile] = useState<StaffProfile | null | undefined>(undefined);
   const [profileError, setProfileError] = useState<string | null>(null);
+  // The role's document: undefined = loading, null = none (a built-in role not yet saved).
+  const [roleDoc, setRoleDoc] = useState<{ id: string; doc: Record<string, unknown> | null } | undefined>(undefined);
+  // Only an approved, active account may read its role (the rules say so too).
+  const roleId = profile && !profile.deleted && profile.isActive && profile.status === "approved" ? profile.role : null;
 
   useEffect(() => onAuthStateChanged(auth, (u) => setUser(u)), []);
 
@@ -46,6 +51,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     );
   }, [user]);
 
+  useEffect(() => {
+    setRoleDoc(undefined);
+    if (!user || !roleId || roleId === "admin" || roleId === "salesperson" || roleId === "distributor") return;
+    return watchOfficeRole(
+      roleId,
+      (doc) => setRoleDoc({ id: roleId, doc }),
+      (err) => setProfileError(err.message),
+    );
+  }, [user, roleId]);
+
   const session = useMemo<Session>(() => {
     if (user === undefined) return { status: "loading" };
     if (user === null) return { status: "signedOut" };
@@ -57,15 +72,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (profile.status !== "approved" || !profile.isActive) {
       return { status: "blocked", user, reason: "This account is not active. Ask the admin to activate it." };
     }
-    if (!isOfficeRole(profile.role)) {
+    const websiteOnly = profile.role === "salesperson" || profile.role === "distributor";
+    if (!websiteOnly && profile.role !== "admin" && roleDoc?.id !== profile.role) return { status: "loading" };
+    const access = websiteOnly ? null : accessOf(profile.role, profile.role === "admin" ? null : roleDoc?.doc, profile.extraRights);
+    if (!access) {
       return {
         status: "blocked",
         user,
-        reason: "Technofluid Office is for Admin, Accounts and Stock & Production staff. Your account uses the Technofluid website instead.",
+        reason: websiteOnly
+          ? "Technofluid Office is for office staff. Your account uses the Technofluid website instead."
+          : "Your role has been removed. Ask the admin to give you a role.",
       };
     }
-    return { status: "ready", user, profile, role: profile.role };
-  }, [user, profile, profileError]);
+    return { status: "ready", user, profile, role: profile.role, access };
+  }, [user, profile, profileError, roleDoc]);
 
   const api = useMemo<SessionApi>(
     () => ({

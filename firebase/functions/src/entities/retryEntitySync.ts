@@ -2,7 +2,7 @@ import * as admin from "firebase-admin";
 import {FieldValue} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 
-import {requireRole} from "../auth/requireRole";
+import {requireRight} from "../auth/rights";
 import {ENTITIES, bad} from "./entityModel";
 
 /**
@@ -10,7 +10,7 @@ import {ENTITIES, bad} from "./entityModel";
  * attempt count reset, which wakes onEntityWritten (clients can't write entities).
  */
 export const retryEntitySync = onCall({region: "us-central1"}, async (request) => {
-  await requireRole(request, ["admin", "accounts"]);
+  await requireRight(request, "customers");
   const entityId = typeof request.data?.entityId === "string" ? request.data.entityId.trim() : "";
   if (!entityId) bad("entityId is required.");
   const db = admin.firestore();

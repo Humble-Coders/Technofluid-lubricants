@@ -323,6 +323,16 @@ describe("cancelling", () => {
     assert.equal(Number(next.invoiceNo.slice(-4)), Number(r.invoiceNo.slice(-4)) + 1);
   });
 
+  test("Accounts may cancel only for 3 days after saving (Gaurav, 22 Dec 2026); Admin any time", async () => {
+    const r = await sell(accounts, haryana, [{ sku: PRODUCTS[0].sku, packs: 1, discountBp: 0 }]);
+    await status("sales", r.saleId, "SYNCED");
+    await adminDb.doc(`sales/${r.saleId}`).update({ createdAt: new Date(Date.now() - 3 * 86_400_000 - 60_000) });
+    await rejectsWith(accounts.call("cancelSale", { requestId: rid(), saleId: r.saleId, reason: "Too late" }), "permission-denied", /Only an Admin.*3 days/);
+    assert.equal((await get("sales", r.saleId)).status, "ACTIVE");
+    await admin.call("cancelSale", { requestId: rid(), saleId: r.saleId, reason: "Admin fixes it" });
+    assert.equal((await get("sales", r.saleId)).status, "CANCELLED");
+  });
+
   test("cancelled before it reached the books: it is posted (with the cash taken) and then cancelled", async () => {
     await control({ down: true });
     const r = await sell(accounts, "walk-in-customer", [{ sku: PRODUCTS[1].sku, packs: 1, discountBp: 0 }], { payments: [{ registerId: "default-cash", amountPaise: 755_200 }] });

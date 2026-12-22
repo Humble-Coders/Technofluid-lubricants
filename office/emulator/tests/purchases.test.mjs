@@ -352,6 +352,17 @@ describe("cancelling", () => {
   });
 });
 
+describe("time limit for cancelling", () => {
+  test("Accounts may cancel only for 2 days after saving (Gaurav, 22 Dec 2026); Admin any time", async () => {
+    const r = await buy(accounts, oilBill(haryana, { billNo: "TP-LIMIT" }));
+    await status("purchases", r.purchaseId, "SYNCED");
+    await adminDb.doc(`purchases/${r.purchaseId}`).update({ createdAt: new Date(Date.now() - 2 * 86_400_000 - 60_000) });
+    await rejectsWith(accounts.call("cancelPurchase", { requestId: rid(), purchaseId: r.purchaseId, reason: "Too late" }), "permission-denied", /Only an Admin.*2 days/);
+    await admin.call("cancelPurchase", { requestId: rid(), purchaseId: r.purchaseId, reason: "Admin fixes it" });
+    assert.equal((await get("purchases", r.purchaseId)).status, "CANCELLED");
+  });
+});
+
 describe("review fixes", () => {
   const payFor = (purchaseId, amountPaise, requestId = rid()) =>
     accounts.call("recordMoneyEntry", {

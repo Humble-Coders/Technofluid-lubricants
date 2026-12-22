@@ -5,7 +5,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import mark from "@/assets/logo-mark.png";
 import { modKey, SheetOverlayContext } from "@/components/ui";
 import { updateActions, useUpdate } from "@/features/updates/updateStore";
-import { navFor, ROLE_LABEL, type NavItem } from "@/lib/access";
+import { navFor, type NavItem } from "@/lib/access";
 import { usingEmulators } from "@/lib/firebase";
 import { useOnline } from "@/hooks/useConnection";
 import { useProductionRequests } from "@/hooks/useProductionRequests";
@@ -51,7 +51,7 @@ export function AppShell() {
 }
 
 function Shell() {
-  const { role, user, profile } = useStaff();
+  const { role, user, profile, access } = useStaff();
   // Our record of the computers using the app: on sign-in, then every 5 minutes while open.
   useEffect(() => {
     const who = { uid: user.uid, name: profile.name, role };
@@ -62,7 +62,7 @@ function Shell() {
   const { companyId, company } = useCompany();
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const items = useMemo(() => navFor(role), [role]);
+  const items = useMemo(() => navFor(access), [role]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [overlay, setOverlay] = useState<HTMLDivElement | null>(null);
@@ -267,12 +267,13 @@ function Sidebar({
   );
 }
 
-/** Admin only: how many approvals are waiting (shown on the Approvals row). */
+/** Whoever approves requests: how many are waiting (shown on the Approvals row). */
 function useApprovalsWaiting(): number {
-  const { role } = useStaff();
-  const pending = useRecipeRequests(role === "admin" ? { pending: true } : null);
-  const runs = useProductionRequests(role === "admin" ? { pending: true } : null);
-  if (role !== "admin") return 0;
+  const { access } = useStaff();
+  const approves = access.rights.has("approvals");
+  const pending = useRecipeRequests(approves ? { pending: true } : null);
+  const runs = useProductionRequests(approves ? { pending: true } : null);
+  if (!approves) return 0;
   return (pending.status === "ready" ? pending.data.length : 0) + (runs.status === "ready" ? runs.data.length : 0);
 }
 
@@ -309,7 +310,7 @@ function StatusNotes({ collapsed }: { collapsed: boolean }) {
 }
 
 function UserMenu({ collapsed }: { collapsed: boolean }) {
-  const { profile, role } = useStaff();
+  const { profile, role, access } = useStaff();
   const { signOut } = useSession();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -347,7 +348,7 @@ function UserMenu({ collapsed }: { collapsed: boolean }) {
         >
           <div className="px-2.5 py-2">
             <p className="truncate text-body font-medium">{profile.name}</p>
-            <p className="truncate text-caption text-ink-muted">{profile.email || ROLE_LABEL[role]}</p>
+            <p className="truncate text-caption text-ink-muted">{profile.email || access.roleName}</p>
           </div>
           <div className="my-1 h-px bg-line" />
           <button
@@ -364,8 +365,8 @@ function UserMenu({ collapsed }: { collapsed: boolean }) {
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        aria-label={collapsed ? `${profile.name}, ${ROLE_LABEL[role]}` : undefined}
-        title={collapsed ? `${profile.name} · ${ROLE_LABEL[role]}` : undefined}
+        aria-label={collapsed ? `${profile.name}, ${access.roleName}` : undefined}
+        title={collapsed ? `${profile.name} · ${access.roleName}` : undefined}
         className={clsx(
           "flex w-full items-center gap-2.5 rounded-control py-1.5 text-left transition-colors hover:bg-white/[0.06]",
           collapsed ? "justify-center" : "px-2",
@@ -378,7 +379,7 @@ function UserMenu({ collapsed }: { collapsed: boolean }) {
           <>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-label font-medium text-white">{profile.name}</span>
-              <span className="block truncate text-caption text-white/45">{ROLE_LABEL[role]}</span>
+              <span className="block truncate text-caption text-white/45">{access.roleName}</span>
             </span>
             <ChevronsUpDown className="size-4 text-white/40" />
           </>

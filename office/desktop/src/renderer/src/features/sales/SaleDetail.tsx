@@ -11,6 +11,8 @@ import { recordMoneyEntry } from "@/services/moneyService";
 import { cancelSale, type CreateSaleResult, type SaleRow } from "@/services/saleService";
 import { InvoicePdfButtons } from "./InvoicePdfButtons";
 import { BooksStatus, PaidBadge } from "./saleBadges";
+import { useStaff } from "@/features/auth/session";
+import { cancelAccess } from "@/lib/access";
 
 const PRICE_PER_SHORT: Record<string, string> = { "per litre": "/L", "per liter": "/L", "per kg": "/kg", "per case": "/case", "per bucket": "/bucket", "per barrel": "/barrel", "per piece": "/pc" };
 
@@ -31,6 +33,7 @@ export function SaleDetail() {
   const paid = useSalesPaid(list).get(saleId ?? "");
   const [receiving, setReceiving] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const { access } = useStaff();
   const [copy, setCopy] = useState<string>(INVOICE_COPIES[0]);
   const pdfReady = usePdfReady();
   const preview = useInvoicePreview(s, copy, pdfReady);
@@ -61,6 +64,7 @@ export function SaleDetail() {
 
   const intra = s.totals.supplyType === "INTRA_STATE";
   const cancelled = s.status === "CANCELLED";
+  const canCancel = cancelAccess(access, "sale", s.createdAt);
   const nothingPaid = s.payments.length === 0 && (paid?.later.length ?? 0) === 0;
 
   return (
@@ -82,7 +86,7 @@ export function SaleDetail() {
                 Receive payment
               </Button>
             ) : null}
-            <Menu items={[!cancelled && { label: "Cancel invoice", icon: <Ban />, danger: true, onSelect: () => setCancelling(true) }]} />
+            <Menu items={[!cancelled && canCancel.show && { label: "Cancel invoice", icon: <Ban />, danger: true, disabled: !canCancel.allowed, hint: canCancel.hint, onSelect: () => setCancelling(true) }]} />
           </>
         }
       />

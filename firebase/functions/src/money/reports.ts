@@ -1,7 +1,7 @@
 import * as admin from "firebase-admin";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 
-import {requireRole} from "../auth/requireRole";
+import {requireRight} from "../auth/rights";
 import {hlAmountToPaise} from "../entities/entityModel";
 import {getHlClient, HL_SECRETS} from "../ledger/getHlClient";
 import {HL_MAX_PAGE, plainHlMessage} from "../ledger/hlClient";
@@ -19,7 +19,7 @@ import {registerAccountName} from "./hlAccounts";
  * Books unreachable → an error, never ₹0.
  */
 export const getRegisterBalances = onCall({region: "us-central1", secrets: HL_SECRETS}, async (request) => {
-  const caller = await requireRole(request, ["admin", "accounts"]);
+  const caller = await requireRight(request, "money", "reports");
   const db = admin.firestore();
   const {company, books, isMain} = await companyToRead(db, caller.role, request.data?.companyId, getHlClient());
   // Only the cash / bank of this company's line; in another company each is found by its id.
@@ -55,7 +55,7 @@ export function kindOf(e: {from: MoneyAccountRef; to: MoneyAccountRef; isCorrect
 
 /** One register's statement for a date range: HL's running/closing balances, as given. */
 export const getRegisterStatement = onCall({region: "us-central1", secrets: HL_SECRETS}, async (request) => {
-  const caller = await requireRole(request, ["admin", "accounts"]);
+  const caller = await requireRight(request, "money", "reports");
   const data = request.data ?? {};
   const registerId = text(data.registerId, "registerId", 80);
   const from = realDay(data.from, "The start date");

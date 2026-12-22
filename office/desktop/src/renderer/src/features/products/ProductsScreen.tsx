@@ -80,10 +80,10 @@ const CATEGORY_LABEL: Record<string, string> = { bulk_oil: "Bulk oil", grease: "
 const ROW_HEIGHT = 44;
 
 export function ProductsScreen() {
-  const { role } = useStaff();
-  const showPrices = canSeePrices(role);
+  const { role, access } = useStaff();
+  const showPrices = canSeePrices(access);
   const state = useProducts({ withPrices: showPrices });
-  const canEdit = canEditProducts(role);
+  const canEdit = canEditProducts(access);
   const stockItems = useStockItems();
 
   // "To fill in" opens a product here with ?sku=…
@@ -138,8 +138,8 @@ export function ProductsScreen() {
   // A product's measured density is kept on its stock (one per product, shared by its packs).
   const poolByKey = useMemo(() => new Map(allItems.filter((i) => i.kind === "product_pool" && i.productKey).map((i) => [i.productKey!, i])), [allItems]);
   // Cost prices (Admin only, 16 Dec 2026): what each product costs to make.
-  const costData = useCostPrices(canSeeCosts(role));
-  const pricing = usePricingSettings(canSeeCosts(role));
+  const costData = useCostPrices(canSeeCosts(access));
+  const pricing = usePricingSettings(canSeeCosts(access));
   const recipeOf = useMemo(() => {
     const m = new Map<string, readonly string[]>();
     for (const p of products) if (p.productKey && p.recipe.length > 0 && !m.has(p.productKey)) m.set(p.productKey, p.recipe);
@@ -238,7 +238,7 @@ export function ProductsScreen() {
 
   const panel = !showingProducts ? (
     selectedItem ? (
-      <ItemPanel key={selectedItem.id} item={selectedItem} items={allItems} products={products} canEdit={canEditStock(role)} onClose={() => setSelectedItemId(null)} />
+      <ItemPanel key={selectedItem.id} item={selectedItem} items={allItems} products={products} canEdit={canEditStock(access)} onClose={() => setSelectedItemId(null)} />
     ) : null
   ) : adding ? (
     <SidePanel label={adding.from ? `Copy of ${adding.from.name}` : "New product"} onClose={() => select(null)}>
@@ -278,7 +278,7 @@ export function ProductsScreen() {
       }
       pricing={pricing}
       calculatedDensity={densityResolver(allItems).calculate(selected.recipe)?.densityKgPerL ?? null}
-      canMeasure={canEditStock(role)}
+      canMeasure={canEditStock(access)}
       showPrices={showPrices}
       canEdit={canEdit}
       onDirtyChange={onDirtyChange}
@@ -299,7 +299,7 @@ export function ProductsScreen() {
           actions={
             showingProducts ? (
               <>
-                {canSeeCosts(role) && costData?.status === "ready" && pricing && filtered.length > 0 ? (
+                {canSeeCosts(access) && costData?.status === "ready" && pricing && filtered.length > 0 ? (
                   <Button onClick={() => setPriceList(true)} title="Distributor and dealer prices worked out from cost, for the products shown">
                     Price list from cost
                   </Button>
