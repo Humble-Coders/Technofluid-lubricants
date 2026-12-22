@@ -15,7 +15,8 @@ import { friendlyError } from "./callErrors";
  *    security rules let only an Admin write, and check every field.
  *  - Accounts: users/{uid} — role + extraRights. A new login goes through the existing
  *    createUserByAdminCallable (Admin only, also used by the website); changes are written to
- *    users/{uid}, which the rules allow an Admin only.
+ *    users/{uid}, which the rules allow an Admin only. Switching a login off / on goes through
+ *    setOfficeAccountActive, which also disables it in Firebase Auth.
  */
 
 export interface OfficeRoleRow {
@@ -164,15 +165,23 @@ export interface AccountChanges {
 export async function updateOfficeAccount(uid: string, changes: AccountChanges, by: { uid: string }): Promise<void> {
   if (changes.active === false && uid === by.uid) throw new Error("You can't switch off your own login.");
   if (changes.role !== undefined && changes.role !== "admin" && uid === by.uid) throw new Error("You can't take Admin away from yourself — another Admin has to.");
+  if (changes.active !== undefined) {
+    // Switched off / on in Firebase Auth too (they can't sign in at all) — a Cloud Function, Admin only.
+    try {
+      await httpsCallable(functions, "setOfficeAccountActive")({ uid, active: changes.active });
+    } catch (e) {
+      throw new Error(await friendlyError(e));
+    }
+    const { active: _done, ...rest } = changes;
+    void _done;
+    if (Object.keys(rest).length === 0) return;
+    changes = rest;
+  }
   const patch: Record<string, unknown> = { updatedAt: serverTimestamp() };
   if (changes.name !== undefined) patch.name = changes.name.replace(/\s+/g, " ").trim();
   if (changes.phone !== undefined) patch.phone = changes.phone.trim();
   if (changes.role !== undefined) patch.role = changes.role;
   if (changes.extraRights !== undefined) patch.extraRights = [...new Set(changes.extraRights)];
-  if (changes.active !== undefined) {
-    patch.isActive = changes.active;
-    patch.status = "approved";
-  }
   try {
     await updateDoc(doc(db, "users", uid), patch);
   } catch (e) {

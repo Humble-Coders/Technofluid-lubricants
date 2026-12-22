@@ -80,6 +80,21 @@ describe("a role an Admin made", () => {
   });
 });
 
+describe("switching a login off", () => {
+  test("Admin only; disabled in Firebase Auth AND users/{uid}; can't sign in; back on works; never yourself", async () => {
+    await rejectsWith(accounts.call("setOfficeAccountActive", { uid: CLERK.uid, active: false }), "permission-denied");
+    await rejectsWith(admin.call("setOfficeAccountActive", { uid: STAFF.admin.uid, active: false }), "failed-precondition", /your own/);
+    await admin.call("setOfficeAccountActive", { uid: CLERK.uid, active: false });
+    assert.equal((await adminAuth.getUser(CLERK.uid)).disabled, true);
+    assert.equal((await adminDb.doc(`users/${CLERK.uid}`).get()).data().isActive, false);
+    await assert.rejects(as("clerk"), /user-disabled/);
+    await admin.call("setOfficeAccountActive", { uid: CLERK.uid, active: true });
+    assert.equal((await adminAuth.getUser(CLERK.uid)).disabled, false);
+    assert.equal((await adminDb.doc(`users/${CLERK.uid}`).get()).data().isActive, true);
+    await as("clerk");
+  });
+});
+
 describe("built-in roles", () => {
   test("work from their defaults until saved; a saved Accounts role replaces them", async () => {
     await readOne(accounts.db, "sales");
