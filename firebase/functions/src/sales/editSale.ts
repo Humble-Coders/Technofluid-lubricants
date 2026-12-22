@@ -8,7 +8,7 @@ import {routeToCompany} from "../companies/companyStore";
 import {MONEY_ENTRIES, REGISTERS} from "../money/moneyModel";
 import {MOVEMENTS, requestId as parseRequestId} from "../stock/stockModel";
 import {prepareSale, readForSale, writeSale, type CarriedPayment} from "./createSale";
-import {SALES, SALE_REQUESTS, bad} from "./saleModel";
+import {SALES, SALE_REQUESTS, assertNoLiveEInvoice, bad} from "./saleModel";
 
 /**
  * Change an invoice (Sharnya + Gaurav, 22 Dec 2026; the way Aromex does it — Ansh). Humble
@@ -141,4 +141,5 @@ function checkChangeable(s: admin.firestore.DocumentData | undefined, saleId: st
     throw new HttpsError("failed-precondition", `${s.invoiceNo} isn't in the books yet — wait a moment (or press Retry on it), then change it.`);
   }
   if (!Array.isArray(s.stockMovementIds)) throw new HttpsError("failed-precondition", `${saleId} has no stock lines.`);
+  assertNoLiveEInvoice(s);
 }

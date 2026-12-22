@@ -4,7 +4,7 @@ import {onCall, HttpsError} from "firebase-functions/v2/https";
 
 import {assertWithinChangeWindow, requireRight} from "../auth/rights";
 import {ITEMS, MOVEMENTS, requestId as parseRequestId} from "../stock/stockModel";
-import {SALES, SALE_REQUESTS, SALE_SYNC, bad} from "./saleModel";
+import {SALES, SALE_REQUESTS, SALE_SYNC, assertNoLiveEInvoice, bad} from "./saleModel";
 
 /**
  * Cancel an invoice (Admin or Accounts), with a reason. GST doesn't allow editing an
@@ -39,6 +39,7 @@ export const cancelSale = onCall({region: "us-central1"}, async (request) => {
     if (!sale || sale.deleted === true) throw new HttpsError("not-found", "That sale doesn't exist.");
     if (sale.status === "CANCELLED") throw new HttpsError("failed-precondition", `${sale.invoiceNo} is already cancelled.`);
     assertWithinChangeWindow(caller, sale.createdAt, caller.saleChangeDays, "this invoice");
+    assertNoLiveEInvoice(sale);
     // The invoice's own posting may be in the books even when a later payment failed.
     const progress = (await tx.get(db.collection(SALE_SYNC).doc(saleId))).data();
     const invoiceInBooks = sale.syncStatus === "SYNCED" || !!sale.hlInvoiceId || !!(progress?.hlSaleTxnId && progress?.hlInvoiceId);
