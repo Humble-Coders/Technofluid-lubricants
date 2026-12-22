@@ -44,6 +44,7 @@ export { editSale } from "./sales/editSale";
 export { cancelSale, retrySaleSync } from "./sales/cancelSale";
 export { onSaleWritten } from "./sales/triggers";
 export { createPurchase } from "./purchases/createPurchase";
+export { editPurchase } from "./purchases/editPurchase";
 export { cancelPurchase, retryPurchaseSync } from "./purchases/cancelPurchase";
 export { onPurchaseWritten } from "./purchases/triggers";
 export { refreshCompaniesList, createCompany, getCompanyInfo, updateCompany, setCompanyArchived, closeCompanyYear, getGroupReport, deleteCompany } from "./companies/companyFunctions";

@@ -3,7 +3,7 @@ import { Plus, Truck } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { financialYear, formatINR, indiaDate } from "@technofluid/core";
-import { Button, EmptyState, ErrorState, FilterSelect, Input, LoadingState, Page, PageHeader, SearchInput, StatTile, StatTiles, Table, TableFooter, Td, Th, Tr } from "@/components/ui";
+import { Button, EmptyState, ErrorState, FilterSelect, Input, LoadingState, Page, PageHeader, SearchInput, StatTile, StatTiles, Table, TableFooter, Td, Th, Tr, Badge } from "@/components/ui";
 import { rangeFor } from "@/features/money/MoneyScreen";
 import { PaidBadge } from "@/features/sales/saleBadges";
 import { usePurchases, usePurchasesPaid } from "@/hooks/usePurchases";
@@ -126,7 +126,16 @@ export function PurchasesScreen() {
                 const off = p.status === "CANCELLED" ? "text-ink-subtle" : undefined;
                 return (
                   <Tr key={p.id} onOpen={() => navigate(`/purchases/${p.id}`)}>
-                    <Td className={clsx("num font-medium whitespace-nowrap", off, p.status === "CANCELLED" && "line-through")}>{p.ref}</Td>
+                    <Td className={clsx("num font-medium whitespace-nowrap", off)}>
+                      <span className={clsx(p.status === "CANCELLED" && "line-through")}>{p.ref}</span>
+                      {p.replaces ? (
+                        <Badge tone="info" className="ml-1.5" title={`Changed from ${p.replaces.ref}`}>
+                          Edited
+                        </Badge>
+                      ) : p.cancel?.replacedBy ? (
+                        <span className="ml-1.5 text-caption font-normal text-ink-subtle">→ {p.cancel.replacedBy.ref}</span>
+                      ) : null}
+                    </Td>
                     <Td className={clsx("whitespace-nowrap", off)}>{p.billNo}</Td>
                     <Td className={clsx("num whitespace-nowrap", off)}>{p.billDate}</Td>
                     <Td className={off}>{p.supplier.name}</Td>

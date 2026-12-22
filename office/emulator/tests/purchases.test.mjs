@@ -363,6 +363,41 @@ describe("time limit for cancelling", () => {
   });
 });
 
+describe("changing a bill (cancel + new number, 22 Dec 2026)", () => {
+  const change = (who, purchaseId, purchase, reason = "Wrong quantity") => who.call("editPurchase", { requestId: rid(), purchaseId, reason, purchase });
+  const strip = ({ requestId, ...rest }) => rest;
+
+  test("the old one is cancelled, a new PB number replaces it, stock and the money paid move across", async () => {
+    const r = await buy(accounts, oilBill(haryana, { billNo: "TP-CH1", payments: [{ registerId: "default-cash", amountPaise: 1_000_000 }] }));
+    await status("purchases", r.purchaseId, "SYNCED");
+    const before = (await get("stockItems", itemId("oil"))).onHandMilli;
+    const bigger = strip(oilBill(haryana, { billNo: "TP-CH1", lines: [{ itemId: itemId("oil"), qtyMilli: 600_000, taxablePaise: 5_400_000, gstRateBp: 1800 }], supplierBillTotalPaise: 6_372_000 }));
+    const e = await change(accounts, r.purchaseId, bigger);
+    assert.equal(e.movedPaise, 1_000_000);
+    assert.equal((await get("stockItems", itemId("oil"))).onHandMilli, before - 500_000 + 600_000);
+    const o = await status("purchases", r.purchaseId, "SYNCED", "cancelSyncStatus");
+    assert.equal(o.status, "CANCELLED");
+    assert.deepEqual(o.cancel.replacedBy, { purchaseId: e.purchaseId, ref: e.ref });
+    assert.ok(o.paybacks[0].hlTxnId);
+    const n = await status("purchases", e.purchaseId, "SYNCED");
+    assert.equal(n.replaces.ref, o.ref);
+    assert.equal(n.paidAtPurchasePaise, 1_000_000);
+    const back = (await adminDb.doc(`_fakeHl/books/txns/${o.paybacks[0].hlTxnId}`).get()).data();
+    assert.equal(back.postingType, "REVERSAL");
+    await rejectsWith(change(accounts, r.purchaseId, bigger), "failed-precondition", /already changed/);
+  });
+
+  test("refused past the 2-day limit for Accounts; Admin still can", async () => {
+    const r = await buy(accounts, oilBill(haryana, { billNo: "TP-CH2" }));
+    await status("purchases", r.purchaseId, "SYNCED");
+    await adminDb.doc(`purchases/${r.purchaseId}`).update({ createdAt: new Date(Date.now() - 3 * 86_400_000) });
+    const same = strip(oilBill(haryana, { billNo: "TP-CH2", note: "fixed" }));
+    await rejectsWith(change(accounts, r.purchaseId, same), "permission-denied", /Only an Admin/);
+    const e = await change(admin, r.purchaseId, same);
+    assert.ok(e.ref);
+  });
+});
+
 describe("review fixes", () => {
   const payFor = (purchaseId, amountPaise, requestId = rid()) =>
     accounts.call("recordMoneyEntry", {

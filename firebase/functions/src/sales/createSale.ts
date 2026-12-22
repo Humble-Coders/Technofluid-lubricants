@@ -10,6 +10,7 @@ import {REGISTERS} from "../money/moneyModel";
 import {PRICES_COLLECTION, currentPrices} from "../products/prices";
 import {ITEMS, MOVEMENTS, poolId, requestId as parseRequestId} from "../stock/stockModel";
 import {companyRef} from "./company";
+import {StockTally} from "../stock/stockTally";
 
 /** Invoice prefix in a real-books test run (emulators:real-books). */
 const REAL_BOOKS_TEST_PREFIX = "TST";
@@ -234,41 +235,6 @@ export async function prepareSale(db: admin.firestore.Firestore, caller: OfficeC
   }
 
   return {company, customerId, customer, isWalkIn, priceTier, placeOfSupply, priced, paymentRows, pools, invoiceDate, fy: financialYear(invoiceDate), booksId: books.id, dispatch, shipTo, buyer, note};
-}
-
-/** Stock on hand of the items a transaction touches, changed in memory and written once at the end. */
-export class StockTally {
-  private readonly rows = new Map<string, {onHand: number; exists: boolean; data: admin.firestore.DocumentData | undefined; touched: boolean; create?: Record<string, unknown>}>();
-  constructor(snaps: admin.firestore.DocumentSnapshot[]) {
-    for (const s of snaps) this.rows.set(s.id, {onHand: typeof s.data()?.onHandMilli === "number" ? (s.data()!.onHandMilli as number) : 0, exists: s.exists, data: s.data(), touched: false});
-  }
-  has(id: string) {
-    return this.rows.get(id)?.exists === true;
-  }
-  data(id: string) {
-    return this.rows.get(id)?.data;
-  }
-  /** Adds (or takes away) and returns the new on-hand. */
-  add(id: string, deltaMilli: number): number {
-    const r = this.rows.get(id) ?? {onHand: 0, exists: false, data: undefined, touched: false};
-    r.onHand += deltaMilli;
-    r.touched = true;
-    this.rows.set(id, r);
-    return r.onHand;
-  }
-  /** A product pool that doesn't exist yet: made with this document when written. */
-  createWith(id: string, doc: Record<string, unknown>) {
-    const r = this.rows.get(id);
-    if (r && !r.exists) r.create = doc;
-  }
-  write(tx: admin.firestore.Transaction, db: admin.firestore.Firestore, now: FieldValue) {
-    for (const [id, r] of this.rows) {
-      if (!r.touched) continue;
-      const ref = db.collection(ITEMS).doc(id);
-      if (!r.exists && r.create) tx.set(ref, {...r.create, onHandMilli: r.onHand});
-      else tx.update(ref, {onHandMilli: r.onHand, lastMovementAt: now, updatedAt: now});
-    }
-  }
 }
 
 /** What a sale's transaction reads (all before any write). */

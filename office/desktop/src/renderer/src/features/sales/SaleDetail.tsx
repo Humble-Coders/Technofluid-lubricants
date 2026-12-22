@@ -1,7 +1,7 @@
 import clsx from "clsx";
-import { Ban, IndianRupee } from "lucide-react";
+import { Ban, IndianRupee, PencilLine } from "lucide-react";
 import { useMemo, useState } from "react";
-import { useLocation, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { amountInWords, formatINR, formatQuantity, formatRate, GST_STATES, indiaDate, INVOICE_COPIES, rupeesToPaise } from "@technofluid/core";
 import { Badge, Banner, Button, Dialog, EmptyState, ErrorState, Field, Input, LoadingState, Menu, MoneyInput, Page, PageHeader, Section, Select, Spinner, Table, Td, Th, Tr } from "@/components/ui";
 import { useInvoicePreview, usePdfReady } from "@/hooks/useInvoicePreview";
@@ -34,6 +34,7 @@ export function SaleDetail() {
   const [receiving, setReceiving] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const { access } = useStaff();
+  const navigate = useNavigate();
   const [copy, setCopy] = useState<string>(INVOICE_COPIES[0]);
   const pdfReady = usePdfReady();
   const preview = useInvoicePreview(s, copy, pdfReady);
@@ -86,7 +87,19 @@ export function SaleDetail() {
                 Receive payment
               </Button>
             ) : null}
-            <Menu items={[!cancelled && canCancel.show && { label: "Cancel invoice", icon: <Ban />, danger: true, disabled: !canCancel.allowed, hint: canCancel.hint, onSelect: () => setCancelling(true) }]} />
+            <Menu
+              items={[
+                // Changing = this one is cancelled and a new number replaces it (22 Dec 2026).
+                !cancelled && canCancel.show && {
+                  label: "Change invoice",
+                  icon: <PencilLine />,
+                  disabled: !canCancel.allowed || s.syncStatus !== "SYNCED",
+                  hint: !canCancel.allowed ? canCancel.hint?.replace("cancel", "change") : s.syncStatus !== "SYNCED" ? "It can be changed once it's in the books." : undefined,
+                  onSelect: () => navigate(`/sales/new?change=${s.id}`),
+                },
+                !cancelled && canCancel.show && { label: "Cancel invoice", icon: <Ban />, danger: true, disabled: !canCancel.allowed, hint: canCancel.hint, onSelect: () => setCancelling(true) },
+              ]}
+            />
           </>
         }
       />
@@ -102,7 +115,17 @@ export function SaleDetail() {
             The price of {s.lines.filter((l) => l.manualPrice).map((l) => `${l.productName} · ${l.packLabel}`).join(", ")} was typed by an Admin for this sale (no price on the price list).
           </Banner>
         ) : null}
-        {cancelled && s.cancel ? (
+        {s.replaces ? (
+          <Banner tone="info" title={`Changed from ${s.replaces.invoiceNo}`}>
+            This invoice replaces <Link className="font-medium underline" to={`/sales/${s.replaces.saleId}`}>{s.replaces.invoiceNo}</Link> (now cancelled): {s.replaces.reason}
+          </Banner>
+        ) : null}
+        {cancelled && s.cancel?.replacedBy ? (
+          <Banner tone="warning" title={`Changed — replaced by ${s.cancel.replacedBy.invoiceNo}`}>
+            Changed on {s.cancel.day} by {s.cancel.by}. The stock and the money received moved to{" "}
+            <Link className="font-medium underline" to={`/sales/${s.cancel.replacedBy.saleId}`}>{s.cancel.replacedBy.invoiceNo}</Link>; this number stays used.
+          </Banner>
+        ) : cancelled && s.cancel ? (
           <Banner tone="danger">
             Cancelled on {s.cancel.day} by {s.cancel.by}: {s.cancel.reason}. The stock came back; the number stays used.
           </Banner>

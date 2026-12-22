@@ -30,7 +30,10 @@ import { useEntities } from "@/hooks/useEntities";
 import { useRegisters } from "@/hooks/useMoney";
 import type { RegisterRow } from "@/services/moneyService";
 import { useStockItems } from "@/hooks/useStock";
-import { createPurchase } from "@/services/purchaseService";
+import { createPurchase, editPurchase, type PurchaseRow } from "@/services/purchaseService";
+import { usePurchase, usePurchasesPaid } from "@/hooks/usePurchases";
+import { useStaff } from "@/features/auth/session";
+import { cancelAccess } from "@/lib/access";
 import { newRequestId, type StockItem } from "@/services/stockService";
 import { billToPurchaseDraft, type BillMatch, type BillSupplierDetails, type ReadBill } from "@technofluid/core";
 import { AI_BILL_READING_ENABLED, watchBillMatches } from "@/services/aiBillService";
@@ -126,6 +129,36 @@ export function NewPurchaseScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Changing a bill (22 Dec 2026): the form starts as the old bill; saving cancels it and a new
+  // PB/… number takes its place (with the stock and the money paid).
+  const { access } = useStaff();
+  const changeId = params.get("change");
+  const changing = Boolean(changeId);
+  const original = usePurchase(changeId ?? undefined);
+  const orig = changeId && original.status === "ready" ? original.data : null;
+  const origList = useMemo(() => (orig ? [orig] : []), [orig]);
+  const origPaid = usePurchasesPaid(origList).get(changeId ?? "");
+  const [reason, setReason] = useState("");
+  const [prefilled, setPrefilled] = useState(false);
+  useEffect(() => {
+    if (!orig || prefilled || stock.status !== "ready") return;
+    const byId = new Map(stock.data.map((i) => [i.id, i]));
+    setSupplierId(orig.supplier.entityId);
+    setBillNo(orig.billNo);
+    setBillDate(orig.billDate);
+    const ls = orig.lines.map((l, i) => ({ key: i, item: byId.get(l.itemId) ?? null, qty: String(l.qtyMilli / 1000), taxable: String(l.taxablePaise / 100), gst: String(l.gstRateBp / 100) }));
+    setLines(ls.length ? ls : [{ key: 0, ...EMPTY_LINE }]);
+    setNextKey(ls.length + 1);
+    setFreight(orig.freight ? String(orig.freight.taxablePaise / 100) : "");
+    setRoundOff(String((orig.totals.roundOffPaise ?? 0) / 100));
+    setSupplierTotal(String(orig.billTotalPaise / 100));
+    setAlreadyCounted(orig.stockAlreadyCounted);
+    setNote(orig.note ?? "");
+    setPrefilled(true);
+  }, [orig, prefilled, stock]);
+  const paidOnOld = orig ? (origPaid?.paidPaise ?? orig.paidAtPurchasePaise) : 0;
+  const changeBlocked = changeId ? whyNotChangeable(orig, original.status, access) : null;
+
   // Until the supplier is chosen, the GSTIN read off the bill gives a preview of the GST.
   const gstState = supplierGstState(supplier ? supplier.gstin : billGstin);
   const registered = gstState !== null;
@@ -192,7 +225,10 @@ export function NewPurchaseScreen() {
   };
   const pricedLine = (l: Line) => (priced?.ok ? priced.lines[filled.indexOf(l)] : undefined);
 
+  const moved = changing && orig && supplier && supplier.id === orig.supplier.entityId && t ? Math.min(paidOnOld, t.billTotalPaise) : 0;
   const problem = (() => {
+    if (changeBlocked) return changeBlocked;
+    if (changing && !prefilled) return "Loading the bill…";
     if (!supplier) return PURCHASE_ERROR_TEXT.NO_SUPPLIER;
     const head = purchaseError(
       { supplierEntityId: supplier.id, billNo, billDate, lineCount: filled.length, lineRatesBp: lineInputs.map((l) => l.gstRateBp), supplierGstin: supplier.gstin, freightPaise, roundOffPaise, payments, note: note.trim() || null },
@@ -207,12 +243,14 @@ export function NewPurchaseScreen() {
     }
     if (!supplierTotal.trim()) return "Type the total printed on the supplier's bill.";
     if (!Number.isInteger(supplierTotalPaise)) return "The supplier's bill total isn't an amount.";
-    const tot = purchaseTotalsError(priced.totals, supplierTotalPaise, payments);
+    const tot = purchaseTotalsError(priced.totals, supplierTotalPaise, moved ? [{ registerId: "moved", amountPaise: moved }, ...payments] : payments);
     if (tot === "TOTAL_MISMATCH") return `Our total is ${formatINR(priced.totals.billTotalPaise)} but the supplier's bill says ${formatINR(supplierTotalPaise)}. Check the lines, freight and round-off.`;
-    return tot ? PURCHASE_ERROR_TEXT[tot] : null;
+    if (tot) return PURCHASE_ERROR_TEXT[tot];
+    if (changing && !reason.trim()) return "Say why the bill is being changed.";
+    return null;
   })();
 
-  const paidNow = payments.reduce((s, p) => s + (Number.isInteger(p.amountPaise) ? p.amountPaise : 0), 0);
+  const paidNow = moved + payments.reduce((s, p) => s + (Number.isInteger(p.amountPaise) ? p.amountPaise : 0), 0);
   const matches = t && Number.isInteger(supplierTotalPaise) && t.billTotalPaise === supplierTotalPaise;
 
   const save = async () => {
@@ -220,7 +258,7 @@ export function NewPurchaseScreen() {
     setBusy(true);
     setError(null);
     try {
-      const r = await createPurchase(requestId, {
+      const input = {
         supplierEntityId: supplier.id,
         billNo: billNo.trim(),
         billDate,
@@ -231,7 +269,8 @@ export function NewPurchaseScreen() {
         payments,
         stockAlreadyCounted: alreadyCounted,
         note: note.trim() || null,
-      });
+      };
+      const r = changing && orig ? await editPurchase(requestId, orig.id, reason.trim(), input) : await createPurchase(requestId, input);
       navigate(`/purchases/${r.purchaseId}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -283,12 +322,31 @@ export function NewPurchaseScreen() {
                     Cancel
                   </Button>
                   <Button variant="primary" className="flex-1" onClick={() => void save()} loading={busy} disabled={Boolean(problem)}>
-                    {busy ? "Saving…" : "Save purchase"}
+                    {busy ? "Saving…" : changing ? "Save as new bill" : "Save purchase"}
                   </Button>
                 </div>
               </>
             }
           >
+            {changing && orig ? (
+              <div className="mb-4 space-y-3">
+                <Banner tone="info" title={`Changing ${orig.ref}`}>
+                  Saving cancels {orig.ref} and makes a new bill with the next PB number, with its stock and the money paid.
+                </Banner>
+                <Field label="Why is it being changed?" htmlFor="np-reason">
+                  <Input id="np-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} placeholder="e.g. Wrong rate typed" />
+                </Field>
+                {paidOnOld > 0 ? (
+                  <p className="text-caption text-ink-muted">
+                    {supplier && supplier.id !== orig.supplier.entityId
+                      ? `${formatINR(paidOnOld)} paid on ${orig.ref} stays with ${orig.supplier.name} as an advance (another supplier now).`
+                      : t && paidOnOld > t.billTotalPaise
+                        ? `${formatINR(paidOnOld)} was paid on ${orig.ref}: ${formatINR(t.billTotalPaise)} moves to the new bill, the rest stays with the supplier as an advance.`
+                        : `${formatINR(paidOnOld)} paid on ${orig.ref} moves to the new bill.`}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
             <StepTabs
               value={tab}
               onChange={setTab}
@@ -416,12 +474,13 @@ export function NewPurchaseScreen() {
                 </Field>
                 <div className="space-y-2">
                   <p className="text-label font-medium text-ink">
-                    Paid now <span className="font-normal text-ink-subtle">· 0 if on credit</span>
+                    {changing ? "More paid now" : "Paid now"} <span className="font-normal text-ink-subtle">· 0 if on credit</span>
                   </p>
                   <PayRow label="Cash" pay={cash} onChange={setCash} accounts={cashRegs} />
                   <PayRow label="Bank" pay={bank} onChange={setBank} accounts={bankRegs} />
                   {t ? (
                     <div className="space-y-1 text-label">
+                      {moved > 0 ? <Row label={`Moved from ${orig?.ref}`} value={formatINR(moved)} /> : null}
                       <Row label="Still to pay" value={formatINR(Math.max(0, t.billTotalPaise - paidNow))} />
                     </div>
                   ) : null}
@@ -432,7 +491,7 @@ export function NewPurchaseScreen() {
         }
       >
         <div className="@container px-8 pt-6 pb-10">
-          <PageHeader back={{ to: "/purchases", label: "Purchases" }} title="New purchase" badge={loading ? <Spinner /> : null} subtitle="Our reference (PB/…) is given on save." />
+          <PageHeader back={{ to: "/purchases", label: "Purchases" }} title={changing ? `Change ${orig?.ref ?? "bill"}` : "New purchase"} badge={loading ? <Spinner /> : null} subtitle={changing ? "The new bill gets the next PB number when it's saved." : "Our reference (PB/…) is given on save."} />
           {AI_BILL_READING_ENABLED ? <AiBillBar onRead={applyReading} /> : null}
 
           <table className={clsx(tableClass.table, stackTable)}>
@@ -644,4 +703,16 @@ function Row({ label, value }: { label: string; value: string }) {
       <span className="num text-ink">{value}</span>
     </div>
   );
+}
+
+/** Why this bill can't be changed by this person now (null = it can). */
+function whyNotChangeable(p: PurchaseRow | null, loadStatus: string, access: Parameters<typeof cancelAccess>[0]): string | null {
+  if (loadStatus === "loading") return null;
+  if (!p) return "That purchase doesn't exist.";
+  if (p.cancel?.replacedBy) return `${p.ref} was already changed — change ${p.cancel.replacedBy.ref} instead.`;
+  if (p.status === "CANCELLED") return `${p.ref} is cancelled.`;
+  if (p.syncStatus !== "SYNCED") return `${p.ref} isn't in the books yet — wait a moment, then try again.`;
+  const a = cancelAccess(access, "purchase", p.createdAt);
+  if (!a.show) return "You can't change purchase bills.";
+  return a.allowed ? null : (a.hint ?? "Only an Admin can change it now.").replace("cancel", "change");
 }

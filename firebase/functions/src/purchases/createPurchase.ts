@@ -6,6 +6,7 @@ import {requireRight, type OfficeCaller} from "../auth/rights";
 import {ENTITIES, WALK_IN_ENTITY_ID, formatRupees} from "../entities/entityModel";
 import {REGISTERS} from "../money/moneyModel";
 import {ITEMS, MOVEMENTS, indiaToday, requestId as parseRequestId} from "../stock/stockModel";
+import {StockTally} from "../stock/stockTally";
 import {
   PURCHASES,
   PURCHASE_ERROR_TEXT,
@@ -88,11 +89,16 @@ async function loadItems(db: admin.firestore.Firestore, ids: string[]): Promise<
   return out;
 }
 
-export const createPurchase = onCall({region: "us-central1"}, async (request) => {
-  const caller: OfficeCaller = await requireRight(request, "purchases");
-  const data = (request.data ?? {}) as Record<string, unknown>;
-  const reqId = parseRequestId(data.requestId);
-  const db = admin.firestore();
+/** Money already paid on a bill that is being changed: it moves to the new one. */
+export interface CarriedPayout {
+  registerId: string;
+  kind: "CASH" | "BANK";
+  name: string;
+  amountPaise: number;
+}
+
+/** Everything a new purchase needs, checked and priced, before its transaction. */
+export async function preparePurchase(db: admin.firestore.Firestore, caller: OfficeCaller, data: Record<string, unknown>, carried: CarriedPayout[] = []) {
   const day = indiaToday();
 
   // The supplier (any customer / supplier record — kinds are labels).
@@ -136,31 +142,31 @@ export const createPurchase = onCall({region: "us-central1"}, async (request) =>
     throw new HttpsError("invalid-argument", `Line ${first.line + 1} (${name}): ${PURCHASE_LINE_ERROR_TEXT[first.code]}`, {code: first.code, errors: priced.errors});
   }
   const supplierTotal = int(data.supplierBillTotalPaise);
-  const totalsCode = purchaseTotalsError(priced.totals, supplierTotal, payments);
+  const all = [...carried.map((c) => ({registerId: c.registerId, amountPaise: c.amountPaise})), ...payments];
+  const totalsCode = purchaseTotalsError(priced.totals, supplierTotal, all);
   if (totalsCode === "TOTAL_MISMATCH") {
     bad(`Our total is ${formatRupees(priced.totals.billTotalPaise)} but the supplier's bill says ${Number.isInteger(supplierTotal) ? formatRupees(supplierTotal) : "nothing"} — check the lines, freight and round-off.`, totalsCode);
   }
-  if (totalsCode) bad(PURCHASE_ERROR_TEXT[totalsCode], totalsCode);
+  if (totalsCode) bad(carried.length && totalsCode === "PAYMENT_TOO_MUCH" ? "The money already paid is more than the new total — lower the new payments." : PURCHASE_ERROR_TEXT[totalsCode], totalsCode);
 
   // The main-business company that owns the bill date (a closed year is refused here).
   const company = await routeToCompany(db, MAIN_COMPANY_ID, billDate, "The bill date");
 
   // Payment accounts.
   const regSnaps = payments.length ? await db.getAll(...payments.map((p) => db.collection(REGISTERS).doc(p.registerId))) : [];
-  const paymentRows = payments.map((p, i) => {
-    const r = regSnaps[i].data();
-    if (!regSnaps[i].exists || !r || r.deleted === true) throw new HttpsError("not-found", "That cash / bank account doesn't exist.");
-    if (r.isActive === false) bad(`${r.name} is archived.`);
-    if ((r.line ?? MAIN_LINE) !== MAIN_LINE) bad(`${r.name} belongs to another company's books.`);
-    return {registerId: p.registerId, kind: r.kind === "BANK" ? "BANK" : "CASH", name: String(r.name), amountPaise: p.amountPaise, hlTxnId: null};
-  });
+  const paymentRows: {registerId: string; kind: "CASH" | "BANK"; name: string; amountPaise: number; hlTxnId: null; carried?: true}[] = [
+    ...carried.map((c) => ({registerId: c.registerId, kind: c.kind, name: c.name, amountPaise: c.amountPaise, hlTxnId: null, carried: true as const})),
+    ...payments.map((p, i) => {
+      const r = regSnaps[i].data();
+      if (!regSnaps[i].exists || !r || r.deleted === true) throw new HttpsError("not-found", "That cash / bank account doesn't exist.");
+      if (r.isActive === false) bad(`${r.name} is archived.`);
+      if ((r.line ?? MAIN_LINE) !== MAIN_LINE) bad(`${r.name} belongs to another company's books.`);
+      return {registerId: p.registerId, kind: (r.kind === "BANK" ? "BANK" : "CASH") as "CASH" | "BANK", name: String(r.name), amountPaise: p.amountPaise, hlTxnId: null};
+    }),
+  ];
 
   const key = billNoKey(billNo);
   const fy = purchaseFinancialYear(billDate);
-  const seriesRef = db.collection(PURCHASE_SERIES).doc(fy);
-  const reqRef = db.collection(PURCHASE_REQUESTS).doc(reqId);
-  const purchaseRefDoc = db.collection(PURCHASES).doc();
-  const id = purchaseRefDoc.id;
   const itemIds = stockAlreadyCounted ? [] : [...new Set(priced.lines.map((l) => l.itemId))];
   // What each bill line was printed as → the item chosen (one per supplier + printed text).
   const learned = new Map<string, {text: string; key: string; itemId: string; itemName: string}>();
@@ -170,76 +176,113 @@ export const createPurchase = onCall({region: "us-central1"}, async (request) =>
     const line = priced.lines[i];
     if (k.length >= 3 && line) learned.set(`${supplierId}_${k}`, {text, key: k, itemId: line.itemId, itemName: line.itemName});
   });
+  return {supplierId, supplierName: String(s?.name ?? ""), supplierGstin, gstState, supplierStateCode: gstState ?? (s?.address?.stateCode ?? null), priced, paymentRows, billNo, billDate, key, fy, itemIds, items, learned, note, roundOffPaise, stockAlreadyCounted, companyId: company.id};
+}
+
+export type PreparedPurchase = Awaited<ReturnType<typeof preparePurchase>>;
+
+/** What a purchase's transaction reads (all before any write). */
+export async function readForPurchase(tx: admin.firestore.Transaction, db: admin.firestore.Firestore, p: PreparedPurchase, moreItemIds: string[] = []) {
+  const dupes = await tx.get(db.collection(PURCHASES).where("supplier.entityId", "==", p.supplierId).where("billNoKey", "==", p.key));
+  const series = (await tx.get(db.collection(PURCHASE_SERIES).doc(p.fy))).data();
+  const ids = [...new Set([...p.itemIds, ...moreItemIds])];
+  const snaps = await Promise.all(ids.map((itemId) => tx.get(db.collection(ITEMS).doc(itemId))));
+  return {dupes, series, tally: new StockTally(snaps)};
+}
+
+/**
+ * Numbers and writes a prepared purchase (PB/…), with its stock in. Stock changes go into
+ * `tally`; the caller writes it once at the end. `replacing` = the purchase this one replaces
+ * (it doesn't count as a duplicate bill).
+ */
+export function writePurchase(
+  tx: admin.firestore.Transaction,
+  db: admin.firestore.Firestore,
+  p: PreparedPurchase,
+  reads: Awaited<ReturnType<typeof readForPurchase>>,
+  caller: OfficeCaller,
+  docRef: admin.firestore.DocumentReference,
+  extra: Record<string, unknown> = {},
+  replacing: string | null = null,
+) {
+  const active = reads.dupes.docs.filter((d) => d.id !== replacing).map((d) => d.data()).find((d) => d.status !== "CANCELLED" && d.deleted !== true);
+  if (active) {
+    throw new HttpsError("already-exists", `Bill ${p.billNo} from ${p.supplierName} is already recorded as ${active.ref} (${active.billDate}).`, {code: "DUPLICATE_BILL", purchaseRef: active.ref});
+  }
+  // An item removed between the price check and now can't take stock in.
+  const gone = p.itemIds.findIndex((itemId) => !reads.tally.has(itemId) || reads.tally.data(itemId)?.deleted === true);
+  if (gone >= 0) throw new HttpsError("not-found", `${p.items[p.itemIds[gone]]?.name ?? "An item on this bill"} was just removed — refresh and check the bill.`);
+  const id = docRef.id;
+  const seq = Number(reads.series?.lastSeq ?? 0) + 1;
+  const ref = purchaseRef(p.fy, seq);
+  const now = FieldValue.serverTimestamp();
+  const by = {uid: caller.uid, name: caller.name};
+  tx.set(db.collection(PURCHASE_SERIES).doc(p.fy), {fy: p.fy, lastSeq: seq, updatedAt: now}, {merge: true});
+
+  // Stock in, one line per bill line.
+  const movementIds: string[] = [];
+  if (!p.stockAlreadyCounted) {
+    p.priced.lines.forEach((l, i) => {
+      const after = reads.tally.add(l.itemId, l.qtyMilli);
+      const mId = `purchase_${id}-${i}`;
+      movementIds.push(mId);
+      tx.create(db.collection(MOVEMENTS).doc(mId), {
+        itemId: l.itemId, itemName: l.itemName, itemKind: l.itemKind, baseUnit: l.baseUnit, type: "PURCHASE", qtyMilli: l.qtyMilli, onHandAfterMilli: after,
+        note: `Bought · ${ref}`, journalDate: p.billDate, requestId: `purchase_${id}`, reversesId: null, reversedById: null,
+        byUid: caller.uid, byName: caller.name, purchaseId: id, purchaseRef: ref, purchaseLine: i, createdAt: now,
+      });
+    });
+  }
+
+  tx.create(docRef, {
+    ref, fy: p.fy, seq,
+    companyId: p.companyId,
+    line: MAIN_LINE,
+    billNo: p.billNo, billNoKey: p.key, billDate: p.billDate,
+    supplier: {entityId: p.supplierId, name: p.supplierName, gstin: p.supplierGstin, stateCode: p.supplierStateCode},
+    supplyType: p.priced.totals.supplyType,
+    lines: p.priced.lines.map((l) => ({...l, lineCostPaise: l.taxablePaise})),
+    freight: p.priced.freight,
+    roundOffPaise: p.roundOffPaise,
+    totals: p.priced.totals,
+    billTotalPaise: p.priced.totals.billTotalPaise,
+    payments: p.paymentRows,
+    paidAtPurchasePaise: p.paymentRows.reduce((sum, r) => sum + r.amountPaise, 0),
+    stockAlreadyCounted: p.stockAlreadyCounted,
+    stockMovementIds: movementIds,
+    note: p.note,
+    status: "ACTIVE",
+    cancel: null,
+    syncStatus: "PENDING", hlTxnId: null, hlLegs: null, paymentTxnIds: [], hlSyncError: null, syncAttempts: 0, lastSyncAttemptAt: null,
+    cancelSyncStatus: null, cancelHlTxnId: null, cancelSyncError: null, cancelSyncAttempts: 0,
+    waitIds: [p.supplierId, ...p.paymentRows.map((r) => r.registerId)],
+    deleted: false,
+    createdBy: by, createdAt: now, updatedAt: now,
+    ...extra,
+  });
+  for (const [docId, m] of p.learned) {
+    tx.set(db.collection(BILL_ITEM_MATCHES).doc(docId), {supplierEntityId: p.supplierId, text: m.text, key: m.key, itemId: m.itemId, itemName: m.itemName, updatedBy: by, updatedAt: now});
+  }
+  return {purchaseId: id, ref, billTotalPaise: p.priced.totals.billTotalPaise};
+}
+
+export const createPurchase = onCall({region: "us-central1"}, async (request) => {
+  const caller: OfficeCaller = await requireRight(request, "purchases");
+  const data = (request.data ?? {}) as Record<string, unknown>;
+  const reqId = parseRequestId(data.requestId);
+  const db = admin.firestore();
+  const prepared = await preparePurchase(db, caller, data);
+  const reqRef = db.collection(PURCHASE_REQUESTS).doc(reqId);
+  const docRef = db.collection(PURCHASES).doc();
 
   return db.runTransaction(async (tx) => {
     const prev = await tx.get(reqRef);
     if (prev.exists) return {...(prev.data()?.result as Record<string, unknown>), alreadyDone: true};
-    const dupes = await tx.get(db.collection(PURCHASES).where("supplier.entityId", "==", supplierId).where("billNoKey", "==", key));
-    const series = (await tx.get(seriesRef)).data();
-    const itemSnaps = await Promise.all(itemIds.map((itemId) => tx.get(db.collection(ITEMS).doc(itemId))));
-
+    const reads = await readForPurchase(tx, db, prepared);
     // ── All reads done; now writes. ──
-    const active = dupes.docs.map((d) => d.data()).find((d) => d.status !== "CANCELLED" && d.deleted !== true);
-    if (active) {
-      throw new HttpsError("already-exists", `Bill ${billNo} from ${s?.name} is already recorded as ${active.ref} (${active.billDate}).`, {code: "DUPLICATE_BILL", purchaseRef: active.ref});
-    }
-    // An item removed between the price check and now can't take stock in.
-    const gone = itemSnaps.findIndex((snap) => !snap.exists || snap.data()?.deleted === true);
-    if (gone >= 0) throw new HttpsError("not-found", `${items[itemIds[gone]]?.name ?? "An item on this bill"} was just removed — refresh and check the bill.`);
-    const seq = Number(series?.lastSeq ?? 0) + 1;
-    const ref = purchaseRef(fy, seq);
-    const now = FieldValue.serverTimestamp();
-    const by = {uid: caller.uid, name: caller.name};
-    tx.set(seriesRef, {fy, lastSeq: seq, updatedAt: now}, {merge: true});
-
-    // Stock in, one line per bill line.
-    const onHand = new Map(itemSnaps.map((snap, i) => [itemIds[i], typeof snap.data()?.onHandMilli === "number" ? (snap.data()!.onHandMilli as number) : 0]));
-    const movementIds: string[] = [];
-    if (!stockAlreadyCounted) {
-      priced.lines.forEach((l, i) => {
-        const after = (onHand.get(l.itemId) ?? 0) + l.qtyMilli;
-        onHand.set(l.itemId, after);
-        const mId = `purchase_${id}-${i}`;
-        movementIds.push(mId);
-        tx.create(db.collection(MOVEMENTS).doc(mId), {
-          itemId: l.itemId, itemName: l.itemName, itemKind: l.itemKind, baseUnit: l.baseUnit, type: "PURCHASE", qtyMilli: l.qtyMilli, onHandAfterMilli: after,
-          note: `Bought · ${ref}`, journalDate: billDate, requestId: `purchase_${id}`, reversesId: null, reversedById: null,
-          byUid: caller.uid, byName: caller.name, purchaseId: id, purchaseRef: ref, purchaseLine: i, createdAt: now,
-        });
-      });
-      for (const itemId of itemIds) tx.update(db.collection(ITEMS).doc(itemId), {onHandMilli: onHand.get(itemId), lastMovementAt: now, updatedAt: now});
-    }
-
-    tx.create(purchaseRefDoc, {
-      ref, fy, seq,
-      companyId: company.id,
-      line: MAIN_LINE,
-      billNo, billNoKey: key, billDate,
-      supplier: {entityId: supplierId, name: String(s?.name ?? ""), gstin: supplierGstin, stateCode: gstState ?? (s?.address?.stateCode ?? null)},
-      supplyType: priced.totals.supplyType,
-      lines: priced.lines.map((l) => ({...l, lineCostPaise: l.taxablePaise})),
-      freight: priced.freight,
-      roundOffPaise,
-      totals: priced.totals,
-      billTotalPaise: priced.totals.billTotalPaise,
-      payments: paymentRows,
-      paidAtPurchasePaise: paymentRows.reduce((sum, p) => sum + p.amountPaise, 0),
-      stockAlreadyCounted,
-      stockMovementIds: movementIds,
-      note,
-      status: "ACTIVE",
-      cancel: null,
-      syncStatus: "PENDING", hlTxnId: null, hlLegs: null, paymentTxnIds: [], hlSyncError: null, syncAttempts: 0, lastSyncAttemptAt: null,
-      cancelSyncStatus: null, cancelHlTxnId: null, cancelSyncError: null, cancelSyncAttempts: 0,
-      waitIds: [supplierId, ...paymentRows.map((p) => p.registerId)],
-      deleted: false,
-      createdBy: by, createdAt: now, updatedAt: now,
-    });
-    for (const [docId, m] of learned) {
-      tx.set(db.collection(BILL_ITEM_MATCHES).doc(docId), {supplierEntityId: supplierId, text: m.text, key: m.key, itemId: m.itemId, itemName: m.itemName, updatedBy: by, updatedAt: now});
-    }
-    const result = {purchaseId: id, ref, billTotalPaise: priced.totals.billTotalPaise};
-    tx.create(reqRef, {fn: "createPurchase", result, at: now});
+    const result = writePurchase(tx, db, prepared, reads, caller, docRef);
+    reads.tally.write(tx, db, FieldValue.serverTimestamp());
+    tx.create(reqRef, {fn: "createPurchase", result, at: FieldValue.serverTimestamp()});
     return {...result, alreadyDone: false};
   });
 });

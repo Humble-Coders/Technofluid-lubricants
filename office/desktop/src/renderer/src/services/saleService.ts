@@ -30,11 +30,14 @@ export interface SaleRow {
   freight: SaleFreight | null;
   totals: SaleTotals;
   missingHsn: string[];
-  payments: { registerId: string; kind: "CASH" | "BANK"; name: string; amountPaise: number; hlTxnId: string | null }[];
+  /** carried: received on the invoice this one replaced, moved here. */
+  payments: { registerId: string; kind: "CASH" | "BANK"; name: string; amountPaise: number; hlTxnId: string | null; carried?: boolean }[];
   paidAtBillingPaise: number;
   note: string | null;
   status: "ACTIVE" | "CANCELLED";
-  cancel: { reason: string; by: string; day: string } | null;
+  cancel: { reason: string; by: string; day: string; replacedBy: { saleId: string; invoiceNo: string } | null } | null;
+  /** This invoice replaced a changed one (22 Dec 2026). */
+  replaces: { saleId: string; invoiceNo: string; reason: string } | null;
   syncStatus: SyncStatus;
   /** The invoice itself is in the books (also true when a later payment couldn't be saved). */
   invoiceInBooks: boolean;
@@ -67,7 +70,10 @@ export function toSale(id: string, d: DocumentData): SaleRow {
     paidAtBillingPaise: Number(d.paidAtBillingPaise ?? 0),
     note: typeof d.note === "string" ? d.note : null,
     status: d.status === "CANCELLED" ? "CANCELLED" : "ACTIVE",
-    cancel: d.cancel ? { reason: String(d.cancel.reason ?? ""), by: String(d.cancel.by?.name ?? "Someone"), day: String(d.cancel.day ?? "") } : null,
+    cancel: d.cancel
+      ? { reason: String(d.cancel.reason ?? ""), by: String(d.cancel.by?.name ?? "Someone"), day: String(d.cancel.day ?? ""), replacedBy: d.cancel.replacedBy?.saleId ? { saleId: String(d.cancel.replacedBy.saleId), invoiceNo: String(d.cancel.replacedBy.invoiceNo ?? "") } : null }
+      : null,
+    replaces: d.replaces?.saleId ? { saleId: String(d.replaces.saleId), invoiceNo: String(d.replaces.invoiceNo ?? ""), reason: String(d.replaces.reason ?? "") } : null,
     syncStatus: status(d.syncStatus),
     invoiceInBooks: d.syncStatus === "SYNCED" || (typeof d.hlInvoiceId === "string" && d.hlInvoiceId !== ""),
     hlSyncError: typeof d.hlSyncError === "string" ? d.hlSyncError : null,
@@ -98,16 +104,12 @@ export function watchSale(saleId: string, onChange: (row: SaleRow | null) => voi
 }
 
 /**
- * A preview of the number the next invoice of a financial year will get ("TF/2026-27/0006").
- * The real number is given by createSale when the sale is saved, so two people billing at
- * once may see the same preview. Invoice dates never go backwards within a year, so the
- * highest number is on the latest date: watch the latest invoice, then every invoice of
- * that day (plain one-field queries — no extra index needed).
+ * A preview of the number the next invoice of a financial year will get ("TF/2026-27/0006"):
+ * one more than the year's highest number. The real number is given when the sale is saved,
+ * so two people billing at once may see the same preview. (Invoice dates no longer follow the
+ * numbers — 22 Dec 2026 — so this goes by the number, not the date.)
  */
 export function watchNextInvoiceNo(fy: string, fallbackPrefix: string, onChange: (no: string | null) => void): Unsubscribe {
-  const start = Number(fy.slice(0, 4));
-  const from = `${start}-04-01`;
-  const to = `${start + 1}-03-31`;
   const next = (prefix: string, seq: number) => {
     try {
       return invoiceNumber(prefix, fy, seq);
@@ -115,36 +117,16 @@ export function watchNextInvoiceNo(fy: string, fallbackPrefix: string, onChange:
       return null;
     }
   };
-  let unsubDay: Unsubscribe | null = null;
-  let day: string | null = null;
-  const unsubLatest = onSnapshot(
-    query(collection(db, "sales"), where("invoiceDate", ">=", from), where("invoiceDate", "<=", to), orderBy("invoiceDate", "desc"), limit(1)),
+  return onSnapshot(
+    query(collection(db, "sales"), where("fy", "==", fy), orderBy("seq", "desc"), limit(1)),
     (snap) => {
-      const latest = snap.docs[0]?.data();
-      const d = latest ? String(latest.invoiceDate ?? "") : null;
-      if (d === day && unsubDay) return;
-      unsubDay?.();
-      unsubDay = null;
-      day = d;
-      if (!d) return onChange(next(fallbackPrefix, 1));
-      unsubDay = onSnapshot(
-        query(collection(db, "sales"), where("invoiceDate", "==", d)),
-        (s2) => {
-          const ofYear = s2.docs.map((x) => x.data()).filter((x) => x.fy === fy && Number.isInteger(x.seq));
-          if (ofYear.length === 0) return onChange(next(fallbackPrefix, 1));
-          const top = ofYear.reduce((a, b) => (b.seq > a.seq ? b : a));
-          const prefix = String(top.invoiceNo ?? "").split("/")[0] || fallbackPrefix;
-          onChange(next(prefix, top.seq + 1));
-        },
-        () => onChange(null),
-      );
+      const top = snap.docs[0]?.data();
+      if (!top || !Number.isInteger(top.seq)) return onChange(next(fallbackPrefix, 1));
+      const prefix = String(top.invoiceNo ?? "").split("/")[0] || fallbackPrefix;
+      onChange(next(prefix, top.seq + 1));
     },
     () => onChange(null),
   );
-  return () => {
-    unsubLatest();
-    unsubDay?.();
-  };
 }
 
 /** Who the seller is (null until an Admin fills it in). */
@@ -199,6 +181,17 @@ export interface CreateSaleResult {
 /** One request id per attempt the person makes — a double click or a retry can't bill twice. */
 export function createSale(requestId: string, input: CreateSaleInput) {
   return call<unknown, CreateSaleResult>("createSale", { requestId, ...input });
+}
+
+export interface EditSaleResult extends CreateSaleResult {
+  oldInvoiceNo: string;
+  /** Money received on the old invoice that moved to the new one. */
+  movedPaise: number;
+}
+
+/** Change an invoice: the old one is cancelled and a new number replaces it (with the stock and money). */
+export function editSale(requestId: string, saleId: string, reason: string, input: CreateSaleInput) {
+  return call<unknown, EditSaleResult>("editSale", { requestId, saleId, reason, sale: input });
 }
 
 export function cancelSale(saleId: string, reason: string) {

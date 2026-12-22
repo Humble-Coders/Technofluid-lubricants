@@ -1,7 +1,7 @@
 import clsx from "clsx";
-import { Ban, IndianRupee } from "lucide-react";
+import { Ban, IndianRupee, PencilLine } from "lucide-react";
 import { useMemo, useState } from "react";
-import { useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { formatINR, formatQuantity, formatRate, GST_STATES, indiaDate, rupeesToPaise } from "@technofluid/core";
 import { BackLink, Badge, Banner, Button, Detail, Details, Dialog, EmptyState, ErrorState, Field, Input, LoadingState, Menu, MoneyInput, Page, PageHeader, Section, Select, Table, Td, Th, Tr } from "@/components/ui";
 import { PaidBadge } from "@/features/sales/saleBadges";
@@ -31,6 +31,7 @@ export function PurchaseDetail() {
   const [paying, setPaying] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const { access } = useStaff();
+  const navigate = useNavigate();
   const densities = useDensities();
 
   if (purchase.status === "loading") {
@@ -81,14 +82,36 @@ export function PurchaseDetail() {
                 Pay
               </Button>
             ) : null}
-            <Menu items={[!cancelled && canCancel.show && { label: "Cancel purchase", icon: <Ban />, danger: true, disabled: !canCancel.allowed, hint: canCancel.hint, onSelect: () => setCancelling(true) }]} />
+            <Menu
+              items={[
+                // Changing = this one is cancelled and a new PB number replaces it (22 Dec 2026).
+                !cancelled && canCancel.show && {
+                  label: "Change purchase",
+                  icon: <PencilLine />,
+                  disabled: !canCancel.allowed || p.syncStatus !== "SYNCED",
+                  hint: !canCancel.allowed ? canCancel.hint?.replace("cancel", "change") : p.syncStatus !== "SYNCED" ? "It can be changed once it's in the books." : undefined,
+                  onSelect: () => navigate(`/purchases/new?change=${p.id}`),
+                },
+                !cancelled && canCancel.show && { label: "Cancel purchase", icon: <Ban />, danger: true, disabled: !canCancel.allowed, hint: canCancel.hint, onSelect: () => setCancelling(true) },
+              ]}
+            />
           </>
         }
       />
 
-      {(cancelled && p.cancel) || p.stockAlreadyCounted ? (
+      {(cancelled && p.cancel) || p.stockAlreadyCounted || p.replaces ? (
         <div className="mb-6 space-y-2">
-          {cancelled && p.cancel ? (
+          {p.replaces ? (
+            <Banner tone="info" title={`Changed from ${p.replaces.ref}`}>
+              This bill replaces <Link className="font-medium underline" to={`/purchases/${p.replaces.purchaseId}`}>{p.replaces.ref}</Link> (now cancelled): {p.replaces.reason}
+            </Banner>
+          ) : null}
+          {cancelled && p.cancel?.replacedBy ? (
+            <Banner tone="warning" title={`Changed — replaced by ${p.cancel.replacedBy.ref}`}>
+              Changed on {p.cancel.day} by {p.cancel.by}. The stock and the money paid moved to{" "}
+              <Link className="font-medium underline" to={`/purchases/${p.cancel.replacedBy.purchaseId}`}>{p.cancel.replacedBy.ref}</Link>.
+            </Banner>
+          ) : cancelled && p.cancel ? (
             <Banner tone="danger">
               Cancelled on {p.cancel.day} by {p.cancel.by}: {p.cancel.reason}. {p.stockAlreadyCounted ? "" : "The stock went back out; "}the books were reversed.
             </Banner>

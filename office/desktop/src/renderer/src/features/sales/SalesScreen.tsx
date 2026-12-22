@@ -3,7 +3,7 @@ import { Plus, ReceiptIndianRupee } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { financialYear, formatINR, indiaDate } from "@technofluid/core";
-import { Banner, Button, EmptyState, ErrorState, FilterSelect, Input, LoadingState, Page, PageHeader, SearchInput, StatTile, StatTiles, Table, TableFooter, Td, Th, Tr } from "@/components/ui";
+import { Banner, Button, EmptyState, ErrorState, FilterSelect, Input, LoadingState, Page, PageHeader, SearchInput, StatTile, StatTiles, Table, TableFooter, Td, Th, Tr, Badge } from "@/components/ui";
 import { useStaff } from "@/features/auth/session";
 import { rangeFor } from "@/features/money/MoneyScreen";
 import { useCompany, useSales, useSalesPaid } from "@/hooks/useSales";
@@ -144,8 +144,15 @@ export function SalesScreen() {
                 const cancelled = s.status === "CANCELLED";
                 return (
                   <Tr key={s.id} onOpen={() => navigate(`/sales/${s.id}`)}>
-                    <Td muted={cancelled} className={clsx("num font-medium whitespace-nowrap", cancelled && "line-through")}>
-                      {s.invoiceNo}
+                    <Td muted={cancelled} className="num font-medium whitespace-nowrap">
+                      <span className={clsx(cancelled && "line-through")}>{s.invoiceNo}</span>
+                      {s.replaces ? (
+                        <Badge tone="info" className="ml-1.5" title={`Changed from ${s.replaces.invoiceNo}`}>
+                          Edited
+                        </Badge>
+                      ) : cancelled && s.cancel?.replacedBy ? (
+                        <span className="ml-1.5 text-caption font-normal text-ink-subtle">→ {s.cancel.replacedBy.invoiceNo}</span>
+                      ) : null}
                     </Td>
                     <Td muted={cancelled} className="num whitespace-nowrap">
                       {s.invoiceDate}
