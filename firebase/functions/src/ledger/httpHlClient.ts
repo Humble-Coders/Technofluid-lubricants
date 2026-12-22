@@ -20,6 +20,7 @@ import {
   type HlLedgerRow,
   type HlLeg,
   type HlMoneyMove,
+  type HlRefund,
   type HlPostingType,
   type HlProfilePayload,
   type HlPurchase,
@@ -528,6 +529,33 @@ export class HttpHlClient implements HlClient {
     const d = obj(res.data) ?? {};
     const id2 = [obj(d.reversal)?.id, obj(d.transaction)?.id, d.reversalTransactionId, d.transactionId].map(strOrNull).find(Boolean) ?? null;
     return {txnId: id2};
+  }
+
+  /**
+   * POST /refunds (Ansh, 22 Dec 2026, from the HL repo): idempotent on (appId, sourceId); 422
+   * NOTHING_TO_REFUND / ALREADY_REFUNDED / EXCESS_REFUND on a replay = already settled.
+   * VERIFY ON FIRST LIVE CALL: where the refund's txn id sits (kept for statements; null if absent).
+   */
+  async refundInvoice(p: HlRefund) {
+    try {
+      const res = await this.call("POST", "/refunds", {
+        invoiceId: p.invoiceId,
+        amount: toHlAmount(p.amountPaise),
+        reason: p.reason.slice(0, 500),
+        paymentAccountId: p.paymentAccountId,
+        paymentMethod: p.method,
+        date: p.date,
+        appId: HL_APP_ID,
+        sourceId: p.sourceId,
+        actorRef: p.actorRef,
+      });
+      const d = obj(res.data) ?? {};
+      const id = [obj(d.transaction)?.id, d.transactionId, obj(d.refund)?.transactionId, d.id].map(strOrNull).find(Boolean) ?? null;
+      return {txnId: id, idempotent: res.idempotent === true};
+    } catch (e) {
+      if (e instanceof HlError && ["NOTHING_TO_REFUND", "ALREADY_REFUNDED", "EXCESS_REFUND"].includes(String(e.code))) return {txnId: null, idempotent: true};
+      throw e;
+    }
   }
 
   /** Not idempotent (HL takes no sourceId here) — the caller reads the invoice first. */

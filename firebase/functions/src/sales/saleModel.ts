@@ -646,4 +646,6 @@ export function amountInWords(paise: number): string {
 export const saleSourceIds = {
   sale: (saleId: string) => `sale_${saleId}:sale`,
   payment: (saleId: string, i: number) => `sale_${saleId}:payment_${i}`,
+  /** Money received on an invoice that was changed, given back there (22 Dec 2026). */
+  refund: (saleId: string, i: number) => `sale_${saleId}:refund_${i}`,
 };

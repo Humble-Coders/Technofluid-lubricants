@@ -77,6 +77,18 @@ export interface HlLeg {
 
 export type HlPostingType = "SALE" | "PAYMENT" | "ADVANCE" | "ADVANCE_APPLIED" | "EXPENSE" | "PURCHASE" | "PAYOUT" | "REFUND" | "REVERSAL" | "JOURNAL";
 
+/** Money given back on an invoice (refundInvoice). */
+export interface HlRefund {
+  invoiceId: string;
+  amountPaise: number;
+  reason: string;
+  paymentAccountId: string;
+  method: "CASH" | "BANK";
+  date: string;
+  sourceId: string;
+  actorRef: string;
+}
+
 /** A customer payment in, or a payout to a customer, against one of our cash/bank accounts. */
 export interface HlMoneyMove {
   customerId: string;
@@ -200,6 +212,13 @@ export interface HlClient {
    * idempotent (no sourceId) — read the invoice first and skip one already cancelled.
    */
   cancelInvoice(id: string, p: {reason: string; date: string}): Promise<void>;
+  /**
+   * POST /refunds: gives back money paid on an invoice (DR the customer, CR our cash/bank),
+   * allowed on a cancelled invoice while paid − refunded > 0. Idempotent on (appId, sourceId).
+   * Used when an invoice is changed (cancel + new number): what was received on the old one is
+   * refunded there and received again on the new one, so the cash itself doesn't move (Ansh, 22 Dec 2026).
+   */
+  refundInvoice(p: HlRefund): Promise<{txnId: string | null; idempotent: boolean}>;
   /** Books a supplier's bill (POST /customer-purchases); idempotent on (appId, sourceId). `billId` when a billNumber was sent. */
   postCustomerPurchase(p: HlPurchase): Promise<{txnId: string; idempotent: boolean; billId: string | null}>;
   /** A party's open supplier bills (GET /customers/{id}/payable-credits → openBills). */
@@ -395,6 +414,7 @@ export class NotConnectedHlClient implements HlClient {
   postSale = () => this.fail();
   getInvoice = () => this.fail();
   cancelInvoice = () => this.fail();
+  refundInvoice = () => this.fail();
   postCustomerPurchase = () => this.fail();
   listCompanies = () => this.fail();
   createCompany = () => this.fail();

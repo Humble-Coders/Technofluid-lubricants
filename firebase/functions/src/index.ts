@@ -40,6 +40,7 @@ export { getRegisterBalances, getRegisterStatement } from "./money/reports";
 export { onRegisterWritten, onExpenseCategoryWritten, onMoneyEntryWritten, reconcileLedgerSync } from "./money/triggers";
 export { saveCompanyProfile } from "./sales/company";
 export { createSale } from "./sales/createSale";
+export { editSale } from "./sales/editSale";
 export { cancelSale, retrySaleSync } from "./sales/cancelSale";
 export { onSaleWritten } from "./sales/triggers";
 export { createPurchase } from "./purchases/createPurchase";
