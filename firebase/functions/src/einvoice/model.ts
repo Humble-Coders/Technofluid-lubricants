@@ -292,5 +292,47 @@ export function parseEwbResult(data: unknown): {ewbNo: string; ewbDate: string |
   return {ewbNo, ewbDate: str(find(data, ["EwbDt", "ewayBillDate"])), ewbValidTill: str(find(data, ["EwbValidTill", "validUpto"]))};
 }
 
+/** What the portal's signed QR (a JWT) says about the invoice; null when it can't be read. */
+export interface QrClaims {buyerGstin: string | null; docNo: string | null; docDate: string | null; total: number | null}
+export function qrClaims(signedQr: string | null | undefined): QrClaims | null {
+  const part = String(signedQr ?? "").split(".")[1];
+  if (!part) return null;
+  try {
+    const body = JSON.parse(Buffer.from(part, "base64url").toString("utf8")) as Record<string, unknown>;
+    const d = (typeof body.data === "string" ? JSON.parse(body.data) : (body.data ?? body)) as Record<string, unknown>;
+    const total = Number(d.TotInvVal);
+    return {
+      buyerGstin: str(d.BuyerGstin)?.toUpperCase() ?? null,
+      docNo: str(d.DocNo),
+      docDate: str(d.DocDt),
+      total: Number.isFinite(total) && d.TotInvVal !== undefined && d.TotInvVal !== null ? total : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * An IRN found on the portal under this invoice's number (after "2150 Duplicate IRN", or by
+ * Check status) — is it really this invoice? The number may have been used this financial year
+ * by other billing software (Technofluid already e-invoices elsewhere, Dec 2026). Null = it is;
+ * otherwise the plain-language reason it isn't (or can't be confirmed).
+ */
+export function notThisInvoice(s: SaleForEInvoice, signedQr: string | null | undefined): string | null {
+  const c = qrClaims(signedQr);
+  const reuse = "This invoice can't use that number: change the invoice to get a new number, and make sure the other software uses a different number series.";
+  if (!c || (!c.buyerGstin && c.total === null)) {
+    return `Invoice number ${s.invoiceNo} already has an e-invoice on the portal, and the app couldn't confirm it is this invoice. Look it up on the e-invoice portal (Search → e-Invoice by document). If it's a different invoice: ${reuse}`;
+  }
+  const buyer = String(s.customer.gstin ?? "").toUpperCase();
+  const differs =
+    (c.buyerGstin !== null && c.buyerGstin !== buyer) ||
+    (c.total !== null && Math.abs(c.total - rs(s.totals.grandTotalPaise)) > 1) ||
+    (c.docDate !== null && c.docDate !== ddmmyyyy(s.invoiceDate));
+  if (!differs) return null;
+  const what = [c.buyerGstin ? `buyer ${c.buyerGstin}` : null, c.total !== null ? `total ₹${c.total.toFixed(2)}` : null, c.docDate ? `dated ${c.docDate}` : null].filter(Boolean).join(", ");
+  return `Invoice number ${s.invoiceNo} was already e-invoiced for a different invoice (${what}) — most likely in your other billing software. ${reuse}`;
+}
+
 /** Portal error number in a message ("2150 : Duplicate IRN" → "2150"). */
 export const portalCode = (message: string): string | null => message.match(/\b(\d{4})\b/)?.[1] ?? null;

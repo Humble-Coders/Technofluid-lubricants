@@ -502,6 +502,23 @@ describe("e-invoice + e-way bill (test provider in the emulators, 22 Dec 2026)",
     assert.equal((await get("sales", r2.saleId)).einvoice.status, "GENERATED");
   });
 
+  test("a number already e-invoiced for a DIFFERENT invoice (other billing software) is refused, never adopted", async () => {
+    const mine = await sell(accounts, haryana, withHsn);
+    await ein(accounts, mine.saleId, "irn");
+    const taken = (await get("sales", mine.saleId)).invoiceNo;
+    // Another invoice (different total) that somehow carries the same number.
+    const other = await sell(accounts, haryana, [{ sku: PRODUCTS[1].sku, packs: 2, discountBp: 0 }]);
+    await adminDb.doc(`sales/${other.saleId}`).update({ invoiceNo: taken });
+    await rejectsWith(ein(accounts, other.saleId, "irn"), "failed-precondition", /already e-invoiced for a different invoice/);
+    const e = (await get("sales", other.saleId)).einvoice;
+    assert.equal(e.status, "FAILED");
+    assert.equal(e.irn, undefined);
+    // Check status says the same — it doesn't pick up the other invoice's IRN either.
+    await adminDb.doc(`sales/${other.saleId}`).update({ einvoice: { status: "UNKNOWN" } });
+    await rejectsWith(ein(accounts, other.saleId, "refresh"), "failed-precondition", /different invoice/);
+    assert.equal((await get("sales", other.saleId)).einvoice.status, "FAILED");
+  });
+
   test("while billing, a missing HSN + GST can be filled in by Accounts — never changed once set", async () => {
     const sku = PRODUCTS[0].sku;
     await rejectsWith(accounts.call("setProductsTax", { skus: [sku], hsnCode: "271019", gstPct: 18 }), "permission-denied");

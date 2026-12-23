@@ -100,23 +100,26 @@ export class ApiSathiProvider implements EInvoiceProvider {
 /** Answers like the portal, made up. Used in the emulators so the whole flow can be tried. */
 export class FakeEInvoiceProvider implements EInvoiceProvider {
   readonly name = "fake";
-  private static made = new Map<string, {irn: string; ackNo: string; ackDt: string}>();
+  private static made = new Map<string, {irn: string; ackNo: string; ackDt: string; qr: string}>();
   private static ewbs = new Map<string, string>();
 
   private now() {
     return new Date().toISOString().replace("T", " ").slice(0, 19);
   }
   async generateIrn(payload: object): Promise<ProviderAnswer> {
-    const p = payload as {DocDtls?: {No?: string; Dt?: string}; SellerDtls?: {Gstin?: string}; EwbDtls?: unknown; ItemList?: {HsnCd?: string}[]};
+    const p = payload as {DocDtls?: {No?: string; Dt?: string}; SellerDtls?: {Gstin?: string}; BuyerDtls?: {Gstin?: string}; ValDtls?: {TotInvVal?: number}; EwbDtls?: unknown; ItemList?: {HsnCd?: string}[]};
     if ((p.ItemList ?? []).some((i) => !/^[0-9]{4,8}$/.test(String(i.HsnCd ?? "")))) return {ok: false, kind: "input", message: "2176 : HSN code(s)-[] is invalid"};
     const key = `${p.SellerDtls?.Gstin}|${p.DocDtls?.No}`;
     const prev = FakeEInvoiceProvider.made.get(key);
     if (prev) return {ok: false, kind: "input", message: "2150 : Duplicate IRN"};
     const irn = crypto.createHash("sha256").update(key).digest("hex");
-    const rec = {irn, ackNo: String(Date.now()).slice(-12).padStart(15, "1"), ackDt: this.now()};
+    // Shaped like the portal's signed QR: a JWT whose "data" is the invoice's key facts.
+    const facts = {SellerGstin: p.SellerDtls?.Gstin, BuyerGstin: p.BuyerDtls?.Gstin, DocNo: p.DocDtls?.No, DocTyp: "INV", DocDt: p.DocDtls?.Dt, TotInvVal: p.ValDtls?.TotInvVal, ItemCnt: (p.ItemList ?? []).length, Irn: irn};
+    const qr = `FAKE.${Buffer.from(JSON.stringify({data: JSON.stringify(facts), iss: "FAKE"})).toString("base64url")}.SIG`;
+    const rec = {irn, ackNo: String(Date.now()).slice(-12).padStart(15, "1"), ackDt: this.now(), qr};
     FakeEInvoiceProvider.made.set(key, rec);
     const ewb = p.EwbDtls ? this.newEwb(irn) : null;
-    return {ok: true, test: true, data: {Irn: rec.irn, AckNo: rec.ackNo, AckDt: rec.ackDt, SignedQRCode: `FAKE.${Buffer.from(JSON.stringify({Irn: irn, DocNo: p.DocDtls?.No})).toString("base64url")}.SIG`, SignedInvoice: "FAKE", ...(ewb ?? {})}};
+    return {ok: true, test: true, data: {Irn: rec.irn, AckNo: rec.ackNo, AckDt: rec.ackDt, SignedQRCode: rec.qr, SignedInvoice: "FAKE", ...(ewb ?? {})}};
   }
   private newEwb(irn: string) {
     const ewbNo = String(10_000_000_000_000 + Math.floor(Math.random() * 1e12)).slice(0, 14);
@@ -138,7 +141,7 @@ export class FakeEInvoiceProvider implements EInvoiceProvider {
     return {ok: true, test: true, data: {ewayBillNo: (payload as {ewbNo?: number}).ewbNo, cancelDate: this.now()}};
   }
   async irnByDoc(_t: string, docNo: string): Promise<ProviderAnswer> {
-    for (const [k, v] of FakeEInvoiceProvider.made) if (k.endsWith(`|${docNo}`)) return {ok: true, test: true, data: {Irn: v.irn, AckNo: v.ackNo, AckDt: v.ackDt, SignedQRCode: "FAKE.QR.SIG"}};
+    for (const [k, v] of FakeEInvoiceProvider.made) if (k.endsWith(`|${docNo}`)) return {ok: true, test: true, data: {Irn: v.irn, AckNo: v.ackNo, AckDt: v.ackDt, SignedQRCode: v.qr}};
     return {ok: false, kind: "input", message: "2283 : IRN details cannot be provided as it is generated more than 2 days ago or not found"};
   }
 }

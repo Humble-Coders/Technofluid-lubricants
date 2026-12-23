@@ -18,6 +18,7 @@ import {
   ewbByIrnPayload,
   irnPayload,
   needsEInvoice,
+  notThisInvoice,
   parseEwbResult,
   parseIrnResult,
   portalCode,
@@ -164,13 +165,18 @@ export const generateEInvoice = onCall({region: "us-central1", timeoutSeconds: 1
       tx.set(ref, {einvoice: {...(cur ?? {}), status: "SENDING", sendingAt: now}}, {merge: true});
     });
     let answer;
+    // Found by looking the number up (not made just now) — must be checked to be this invoice.
+    let lookedUp = action === "refresh";
     if (action === "refresh") {
       answer = await provider.irnByDoc("INV", s.invoiceNo, ddmmyyyy(s.invoiceDate));
     } else {
       const payload = irnPayload(s, settings, ewbIn);
       answer = await provider.generateIrn(payload, keyFor("irn", saleId, payload));
-      // Already registered (a lost answer earlier): fetch the one that exists.
-      if (!answer.ok && answer.kind === "input" && portalCode(answer.message) === "2150") answer = await provider.irnByDoc("INV", s.invoiceNo, ddmmyyyy(s.invoiceDate));
+      // Already registered (a lost answer earlier — or the number was used elsewhere): fetch the one that exists.
+      if (!answer.ok && answer.kind === "input" && portalCode(answer.message) === "2150") {
+        answer = await provider.irnByDoc("INV", s.invoiceNo, ddmmyyyy(s.invoiceDate));
+        lookedUp = true;
+      }
     }
     if (!answer.ok) {
       const unknown = answer.kind === "transient";
@@ -186,6 +192,13 @@ export const generateEInvoice = onCall({region: "us-central1", timeoutSeconds: 1
       logger.error("E-invoice answer without an IRN", {saleId, answer: JSON.stringify(answer.data).slice(0, 2000)});
       await ref.set({einvoice: {...e, status: "UNKNOWN", error: "The answer had no IRN in it — press Check status, or look it up on the e-invoice portal.", errorKind: "unknown", failedAt: now, sendingAt: null}}, {merge: true});
       throw new HttpsError("unknown", "The answer had no IRN in it — press Check status, or look it up on the e-invoice portal.");
+    }
+    // Never take another invoice's IRN (same number used by other billing software this year).
+    const other = lookedUp && !r.irn.startsWith("TEST") ? notThisInvoice(s, r.signedQr) : null;
+    if (other) {
+      logger.warn("IRN found under this number belongs to a different invoice", {saleId, invoiceNo: s.invoiceNo});
+      await ref.set({einvoice: {...e, status: "FAILED", error: other, errorKind: "duplicate", failedAt: now, sendingAt: null}}, {merge: true});
+      throw new HttpsError("failed-precondition", other);
     }
     const ewb = r.ewbNo ? {status: "GENERATED", ewbNo: r.ewbNo, ewbDate: r.ewbDate, validTill: r.ewbValidTill, vehicleNo: ewbIn?.vehicleNo ?? null, transporterId: ewbIn?.transporterId ?? null, at: now, by} : null;
     await ref.set({
