@@ -1,4 +1,5 @@
 import clsx from "clsx";
+import { PaidSummary } from "@/components/PaidSummary";
 import { Ban, IndianRupee, PencilLine } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -254,10 +255,7 @@ export function PurchaseDetail() {
           </Table>
         )}
         {paid && !cancelled ? (
-          <p className="mt-3 text-body text-ink">
-            Paid <span className="num">{formatINR(paid.paidPaise)}</span> of <span className="num">{formatINR(p.billTotalPaise)}</span>
-            {paid.duePaise > 0 ? ` · ${formatINR(paid.duePaise)} still to pay` : ""}
-          </p>
+          <PaidSummary totalPaise={p.billTotalPaise} paidPaise={paid.paidPaise} duePaise={paid.duePaise} dueLabel="Still to pay" />
         ) : null}
       </Section>
 

@@ -53,7 +53,8 @@ export function EntitiesScreen() {
   const [params] = useSearchParams();
   const [filter, setFilter] = useState<Filter>(() => (params.get("show") === "receivable" ? "receivable" : params.get("show") === "payable" ? "payable" : "all"));
   const [sort, setSort] = useState<Sort>("name");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // "/customers?open=<id>" (from Money in & out) opens that one.
+  const [selectedId, setSelectedId] = useState<string | null>(() => params.get("open"));
   const [form, setForm] = useState<{ entity: EntityRow | null } | null>(null);
   const [importing, setImporting] = useState(false);
 

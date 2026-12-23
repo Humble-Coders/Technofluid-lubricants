@@ -1,4 +1,5 @@
 import clsx from "clsx";
+import { PaidSummary } from "@/components/PaidSummary";
 import { Ban, IndianRupee, PencilLine } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
@@ -345,14 +346,7 @@ export function SaleDetail() {
         {s.missingHsn.length > 0 ? <Banner tone="warning">Billed without an HSN code for {s.missingHsn.length} product(s). Codes are awaited from the CA.</Banner> : null}
       </div>
 
-      <Section
-        title="Payments"
-        description={
-          paid && !cancelled
-            ? `Paid ${formatINR(paid.paidPaise)} of ${formatINR(s.totals.grandTotalPaise)}${paid.duePaise > 0 ? ` · ${formatINR(paid.duePaise)} still due` : ""}`
-            : undefined
-        }
-      >
+      <Section title="Payments">
         {nothingPaid ? (
           <p className="text-body text-ink-muted">Nothing paid yet (on credit).</p>
         ) : (
@@ -377,6 +371,7 @@ export function SaleDetail() {
             ))}
           </ul>
         )}
+        {paid && !cancelled ? <PaidSummary totalPaise={s.totals.grandTotalPaise} paidPaise={paid.paidPaise} duePaise={paid.duePaise} dueLabel="Still to receive" /> : null}
       </Section>
 
       <p className="mt-10 text-caption text-ink-subtle">

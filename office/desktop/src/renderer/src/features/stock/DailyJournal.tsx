@@ -213,7 +213,7 @@ export function DailyJournal({ items, products, canEdit }: { items: StockItem[];
                 const optional = l.kind === "OPENING" || (l.kind === "IN" && l.item !== null && isMade(l.item));
                 return (
                   <div key={l.key} className="border-b border-line-row py-1.5">
-                    <div className={clsx(LINE_GRID, "items-center")}>
+                    <div className={clsx(LINE_GRID, "items-start")}>
                       <ItemPicker
                         items={items}
                         value={l.item}

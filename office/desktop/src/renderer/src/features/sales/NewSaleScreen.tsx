@@ -303,6 +303,7 @@ export function NewSaleScreen() {
       const e = priced.errors[0]!;
       return `Line ${lines.indexOf(filled[e.line]!) + 1}: ${lineError(filled[e.line]!) ?? SALE_LINE_ERROR_TEXT[e.code]}`;
     }
+    if (pays.some((p) => !p.amount.trim())) return "Type the amount paid now, or remove that payment.";
     const who = walkInBuyerError(customer.isWalkIn, buyer, priced.totals.taxablePaise);
     if (who) return WALK_IN_BUYER_ERROR_TEXT[who];
     if (shipElsewhere && !customer.isWalkIn && !shipTo) return DISPATCH_ERROR_TEXT.SHIP_TO_NO_NAME;
@@ -348,6 +349,7 @@ export function NewSaleScreen() {
     }
   };
 
+  const [showBreakdown, setShowBreakdown] = useState(false);
   const loading = entities.status === "loading" || products.status === "loading" || company.status === "loading";
 
   return (
@@ -358,6 +360,7 @@ export function NewSaleScreen() {
           title="Invoice details"
           footer={
             <>
+              {showBreakdown ? (
               <div className="space-y-1 text-label">
                 <Row label="Value before discount" value={t ? formatINR(t.grossPaise) : "-"} />
                 {t && t.discountPaise > 0 ? <Row label="Discount" value={`−${formatINR(t.discountPaise)}`} /> : null}
@@ -373,12 +376,22 @@ export function NewSaleScreen() {
                 ) : null}
                 {t && t.roundOffPaise !== 0 ? <Row label="Round off" value={`${t.roundOffPaise > 0 ? "+" : "−"}${formatINR(Math.abs(t.roundOffPaise))}`} /> : null}
               </div>
-              <div className="border-t border-line pt-3">
+              ) : null}
+              <div className={clsx(showBreakdown && "border-t border-line pt-3")}>
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="font-semibold text-ink">Invoice total</span>
                   <span className="num text-page font-semibold text-ink">{t ? formatINR(t.grandTotalPaise) : "-"}</span>
                 </div>
-                {t ? <p className="mt-0.5 text-caption text-ink-muted">{amountInWords(t.grandTotalPaise)}</p> : null}
+                {t ? (
+                  <p className="mt-0.5 flex items-center justify-between gap-2 text-caption text-ink-muted">
+                    <span className="num">
+                      Taxable {formatINR(t.taxablePaise)} + GST {formatINR(t.cgstPaise + t.sgstPaise + t.igstPaise)}
+                    </span>
+                    <button type="button" className="shrink-0 font-medium text-accent hover:underline" onClick={() => setShowBreakdown((x) => !x)}>
+                      {showBreakdown ? "Hide details" : "Details"}
+                    </button>
+                  </p>
+                ) : null}
               </div>
               {t && paidNow > 0 ? (
                 <div className="space-y-1 text-label">
@@ -521,7 +534,7 @@ export function NewSaleScreen() {
                       </option>
                     ))}
                   </Select>
-                  <MoneyInput value={p.amount} onChange={(e) => setPays((ps) => ps.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} placeholder="Amount" className="w-28 shrink-0" aria-label={`Payment ${i + 1} amount`} />
+                  <MoneyInput value={p.amount} onChange={(e) => setPays((ps) => ps.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} placeholder="Amount" className="w-28 shrink-0" aria-label={`Payment ${i + 1} amount`} autoFocus={i === pays.length - 1 && p.amount === ""} />
                   <IconButton size="sm" label={`Remove payment ${i + 1}`} onClick={() => setPays((ps) => ps.filter((_, j) => j !== i))}>
                     <Trash2 />
                   </IconButton>
@@ -610,15 +623,14 @@ export function NewSaleScreen() {
                       placeholder={`Line ${idx + 1}: type a product`}
                       autoFocus={idx > 0 && !l.product}
                     />
-                    <div className="mt-1 flex flex-wrap gap-x-3 text-caption empty:hidden">
-                      {l.product && listPrice !== null ? <span className="text-ink-subtle">{formatINR(listPrice)} {l.product.pricePer}</span> : null}
-                      {pl ? (
-                        <span className="num text-ink-subtle @4xl:hidden">
-                          Taxable {formatINR(pl.taxablePaise)} · GST {formatRate(pl.gstRateBp)}
-                        </span>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-caption empty:hidden">
+                      {pl ? <span className="num text-ink-subtle">GST {formatRate(pl.gstRateBp)}</span> : null}
+                      {l.product && !l.product.hsnCode ? <Badge tone="warning">No HSN</Badge> : null}
+                      {pool && shortPools.short.has(pool) ? (
+                        <Badge tone="warning" title="You can still save; stock goes below zero.">
+                          Only {left} in stock
+                        </Badge>
                       ) : null}
-                      {l.product && !l.product.hsnCode ? <span className="text-warning">No HSN code</span> : null}
-                      {pool && shortPools.short.has(pool) ? <span className="text-warning">Stock short: {left} pack{left === 1 ? "" : "s"} in stock</span> : null}
                       {err ? <span className="text-danger">{err}</span> : null}
                     </div>
                   </td>
@@ -693,11 +705,6 @@ export function NewSaleScreen() {
         </div>
 
         <MissingTaxDetails missing={missingTax} allProducts={products.status === "ready" ? products.data : []} canChangeProducts={access.rights.has("products")} />
-        {shortPools.short.size > 0 ? (
-          <Banner tone="warning" className="mt-4">
-            Some products are short in stock. The sale is still recorded and stock goes below zero.
-          </Banner>
-        ) : null}
 
         <Section title="Dispatch" description="Printed on the invoice; all optional">
           <div className="grid grid-cols-2 gap-4 @xl:grid-cols-4">

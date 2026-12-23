@@ -126,6 +126,34 @@ export const saveEInvoiceSettings = onCall({region: "us-central1"}, async (reque
   return {saved: true, connection: r.kind, message: failText(r)};
 });
 
+const ADDRESS_KEYS = ["line1", "line2", "city", "district", "pincode", "stateCode"] as const;
+
+/**
+ * Fills what's missing in the invoice's copy of the buyer's address from the customer as it is
+ * now — a PIN code added in Customers & suppliers after billing, say. Only gaps (or a PIN that
+ * isn't 6 digits) are filled; nothing already on the invoice is replaced. The invoice is
+ * updated too, so its print matches the e-invoice.
+ */
+async function fillAddressGaps(db: admin.firestore.Firestore, ref: admin.firestore.DocumentReference, s: SaleForEInvoice): Promise<void> {
+  const entityId = (s.customer as {entityId?: unknown}).entityId;
+  if (s.customer.isWalkIn || typeof entityId !== "string" || !entityId) return;
+  const now = ((await db.collection("entities").doc(entityId).get()).data()?.address ?? null) as Record<string, unknown> | null;
+  if (!now || typeof now !== "object") return;
+  const cur = {...((s.customer.address ?? {}) as Record<string, unknown>)};
+  const blank = (v: unknown) => v === undefined || v === null || String(v).trim() === "";
+  let changed = false;
+  for (const k of ADDRESS_KEYS) {
+    const gap = blank(cur[k]) || (k === "pincode" && !/^[1-9][0-9]{5}$/.test(String(cur[k]).replace(/\s/g, "")));
+    if (gap && !blank(now[k]) && (k !== "pincode" || /^[1-9][0-9]{5}$/.test(String(now[k]).replace(/\s/g, "")))) {
+      cur[k] = now[k];
+      changed = true;
+    }
+  }
+  if (!changed) return;
+  s.customer.address = cur as SaleForEInvoice["customer"]["address"];
+  await ref.set({customer: {address: cur}}, {merge: true});
+}
+
 export const generateEInvoice = onCall({region: "us-central1", timeoutSeconds: 120}, async (request) => {
   const caller = await requireRight(request, "sales");
   const data = (request.data ?? {}) as Record<string, unknown>;
@@ -140,6 +168,9 @@ export const generateEInvoice = onCall({region: "us-central1", timeoutSeconds: 1
   const s = sale as unknown as SaleForEInvoice & {einvoice?: Record<string, unknown>};
   const ewbIn = data.withEwb === true || action === "ewb" ? cleanEwb(data.ewb) : null;
   const e = (s.einvoice ?? {}) as Record<string, unknown>;
+
+  // An address fixed on the customer after billing (a PIN added) reaches this invoice too.
+  if (e.status !== "GENERATED" && e.status !== "CANCELLED") await fillAddressGaps(db, ref, s);
 
   if (action === "check") {
     const st = (await settingsRef(db).get()).data();

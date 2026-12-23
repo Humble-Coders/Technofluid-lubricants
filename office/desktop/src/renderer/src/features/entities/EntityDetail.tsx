@@ -338,6 +338,8 @@ function StatementView({ entity: e }: { entity: EntityRow }) {
           {state.message}
         </Banner>
       ) : (
+        <>
+        <p className="text-caption text-ink-subtle">Debit adds to what they owe (an invoice, money paid to them). Credit takes it off (money received, their bill, a cancelled invoice).</p>
         <Table>
           <thead>
             <tr>
@@ -359,7 +361,7 @@ function StatementView({ entity: e }: { entity: EntityRow }) {
               <Td />
               <Td />
               <Td num muted className="text-label whitespace-nowrap">
-                {formatINR(state.data.openingPaise)}
+                <RunningBalance paise={state.data.openingPaise} />
               </Td>
             </Tr>
             {state.data.rows.map((r) => (
@@ -373,7 +375,7 @@ function StatementView({ entity: e }: { entity: EntityRow }) {
                   {r.creditPaise ? formatINR(r.creditPaise) : ""}
                 </Td>
                 <Td num className="text-label whitespace-nowrap">
-                  <span className={r.balancePaise < 0 ? "text-danger" : undefined}>{formatINR(r.balancePaise)}</span>
+                  <RunningBalance paise={r.balancePaise} />
                 </Td>
               </Tr>
             ))}
@@ -386,8 +388,20 @@ function StatementView({ entity: e }: { entity: EntityRow }) {
             ) : null}
           </tbody>
         </Table>
+        </>
       )}
     </div>
+  );
+}
+
+/** A running balance in words: what they owe us ("to receive") or we owe them ("to pay"). */
+function RunningBalance({ paise }: { paise: number }) {
+  if (paise === 0) return <span className="text-ink-subtle">Settled</span>;
+  return (
+    <span className={paise < 0 ? "text-danger" : "text-ink"}>
+      {formatINR(Math.abs(paise))}
+      <span className="ml-1 text-caption font-normal text-ink-subtle">{paise > 0 ? "to receive" : "to pay"}</span>
+    </span>
   );
 }
 
