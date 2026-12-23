@@ -44,6 +44,7 @@ import type { Product } from "@/services/productService";
 import { createSale, editSale, type SaleRow } from "@/services/saleService";
 import { newRequestId } from "@/services/stockService";
 import { SearchPicker } from "./SearchPicker";
+import { MissingTaxDetails, hasFullHsn } from "./MissingTaxDetails";
 
 /** manualPrice: an Admin's pack price (₹) for this sale, only for a product with no price. */
 type Line = { key: number; product: Product | null; packs: string; discount: string; manualPrice: string };
@@ -184,6 +185,13 @@ export function NewSaleScreen() {
   const [reason, setReason] = useState("");
   const [prefilled, setPrefilled] = useState(false);
 
+  // A product changed while billing (e.g. its HSN code filled in below): the lines show the latest.
+  useEffect(() => {
+    if (products.status !== "ready") return;
+    const bySku = new Map(products.data.map((p) => [p.sku, p]));
+    setLines((ls) => (ls.some((l) => l.product && bySku.get(l.product.sku) && bySku.get(l.product.sku) !== l.product) ? ls.map((l) => (l.product && bySku.get(l.product.sku) ? { ...l, product: bySku.get(l.product.sku)! } : l)) : ls));
+  }, [products]);
+
   useEffect(() => {
     if (!orig || prefilled || products.status !== "ready") return;
     const bySku = new Map(products.data.map((p) => [p.sku, p]));
@@ -279,6 +287,9 @@ export function NewSaleScreen() {
   const receivedOnOld = orig ? (origPaid?.paidPaise ?? orig.paidAtBillingPaise) : 0;
   const changeBlocked = changeId ? whyNotChangeable(original.status === "ready" ? original.data : null, original.status, access) : null;
 
+  // Every product needs a 6/8-digit HSN code and its GST rate before the invoice is saved (22 Dec 2026).
+  const missingTax = filled.map((l) => l.product!).filter((p) => !hasFullHsn(p));
+
   const problem = (() => {
     if (changeBlocked) return changeBlocked;
     if (changing && !prefilled) return "Loading the invoice…";
@@ -301,6 +312,7 @@ export function NewSaleScreen() {
     const pay = salePaymentError(customer.id, priced.totals.grandTotalPaise, carriedNow ? [{ registerId: "moved", amountPaise: carriedNow }, ...payments] : payments);
     if (pay) return SALE_PAYMENT_ERROR_TEXT[pay];
     if (changing && !reason.trim()) return "Say why the invoice is being changed.";
+    if (missingTax.length) return `Add the HSN code and GST rate for ${[...new Set(missingTax.map((p) => `${p.name} ${p.grade}`.trim()))].join(", ")} (under the lines).`;
     return null;
   })();
 
@@ -680,11 +692,7 @@ export function NewSaleScreen() {
           </Button>
         </div>
 
-        {priced?.ok && priced.missingHsn.length > 0 ? (
-          <Banner tone="warning" className="mt-4">
-            {priced.missingHsn.length} product{priced.missingHsn.length === 1 ? " has" : "s have"} no HSN code yet. The invoice can still go out (codes are awaited from the CA; GST is 18% for now).
-          </Banner>
-        ) : null}
+        <MissingTaxDetails missing={missingTax} allProducts={products.status === "ready" ? products.data : []} canChangeProducts={access.rights.has("products")} />
         {shortPools.short.size > 0 ? (
           <Banner tone="warning" className="mt-4">
             Some products are short in stock. The sale is still recorded and stock goes below zero.

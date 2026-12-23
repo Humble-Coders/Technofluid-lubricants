@@ -650,3 +650,17 @@ export const saleSourceIds = {
   /** Money received on an invoice that was changed, given back there (22 Dec 2026). */
   refund: (saleId: string, i: number) => `sale_${saleId}:refund_${i}`,
 };
+
+/**
+ * An invoice with a live e-invoice can't be cancelled or changed here: the e-invoice (and its
+ * e-way bill) must be cancelled first — allowed only within 24 hours (22 Dec 2026).
+ */
+export function assertNoLiveEInvoice(sale: {invoiceNo?: unknown; einvoice?: {status?: unknown} | null}): void {
+  const st = sale.einvoice?.status;
+  if (st === "GENERATED") {
+    throw new HttpsError("failed-precondition", `${sale.invoiceNo} has an e-invoice. Cancel the e-invoice first (⋯ → Cancel e-invoice, within 24 hours), then cancel or change the invoice.`);
+  }
+  if (st === "SENDING" || st === "UNKNOWN") {
+    throw new HttpsError("failed-precondition", `${sale.invoiceNo}'s e-invoice is being sent or its result isn't known yet — press Check status first.`);
+  }
+}

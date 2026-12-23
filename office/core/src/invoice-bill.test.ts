@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ddmmyyyy, hbeCreationDate, inr, packUnitWord, priceSale, ratePct, saleToHbeBill, type InvoiceSale, type SaleProduct } from "./index";
+import { ackDateText, ddmmyyyy, hbeCreationDate, inr, packUnitWord, priceSale, ratePct, saleToHbeBill, type InvoiceSale, type SaleProduct } from "./index";
 
 const drum = (sku: string, name: string, hsn: string, pricePaise: number): SaleProduct => ({
   sku,
@@ -170,5 +170,14 @@ describe("other cases", () => {
     expect(b.fields.irnLine).toBe("IRN : abc123");
     expect(b.fields.ackLine).toBe("Ack.No. : 100000000000001  ·  Ack. Date : 11-06-2026");
     expect(b.flags.hasIrn).toBe(true);
+  });
+});
+
+describe("ackDateText", () => {
+  it("prints the portal's acknowledgement date as dd-mm-yyyy hh:mm", () => {
+    expect(ackDateText("2026-12-22 10:15:00")).toBe("22-12-2026 10:15");
+    expect(ackDateText("22/12/2026 10:15:00")).toBe("22-12-2026 10:15");
+    expect(ackDateText("2026-12-22")).toBe("22-12-2026");
+    expect(ackDateText("TEST")).toBe("TEST");
   });
 });

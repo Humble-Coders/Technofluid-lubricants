@@ -40,6 +40,8 @@ export async function invoicePdf(sale: SaleRow, o: InvoicePdfOptions): Promise<I
     buyerPhones: o.buyerPhones,
     bank: needsLiveCompany(sale) ? (o.company?.bank ?? null) : (sale.seller.bank ?? null),
     terms: needsLiveCompany(sale) ? (o.company?.invoiceTerms ?? []) : (sale.seller.invoiceTerms ?? []),
+    // Printed once the e-invoice is made (not a cancelled one).
+    eInvoice: sale.einvoice?.status === "GENERATED" && sale.einvoice.irn ? { irn: sale.einvoice.irn, ackNo: sale.einvoice.ackNo ?? "", ackDate: sale.einvoice.ackDate ?? "" } : null,
     printedAt: new Date(),
   };
   const bill = saleToHbeBill(
@@ -58,7 +60,8 @@ export async function invoicePdf(sale: SaleRow, o: InvoicePdfOptions): Promise<I
     },
     extras,
   );
-  return window.office.invoicePdf({ bill, fileName: `${sale.invoiceNo} ${o.copyLabel}`, action: o.action });
+  const irnQrText = sale.einvoice?.status === "GENERATED" && sale.einvoice.signedQr ? sale.einvoice.signedQr : undefined;
+  return window.office.invoicePdf({ bill, fileName: `${sale.invoiceNo} ${o.copyLabel}`, action: o.action, ...(irnQrText ? { irnQrText } : {}) });
 }
 
 /** What to tell the person when the PDF maker refuses (first line only; HBE's guide). */

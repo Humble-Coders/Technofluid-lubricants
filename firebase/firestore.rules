@@ -343,6 +343,11 @@ service cloud.firestore {
     match /aiReadRequests/{requestId} {
       allow read, write: if false;
     }
+    // E-invoice provider key and the GSP API password (22 Dec 2026): Cloud Functions only.
+    match /einvoiceSecrets/{docId} {
+      allow read, write: if false;
+    }
+
     // The client's Anthropic key: only the Cloud Functions read it — never any app.
     match /aiSecrets/{docId} {
       allow read, write: if false;

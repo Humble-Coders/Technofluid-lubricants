@@ -22,10 +22,21 @@ const CHUNK = 150;
  *
  * Request: {skus: string[], gstPct?: number, hsnCode?: string | null, reason?: string}
  * (send `hsnCode` only to change it). Returns {changed, unchanged, missing}.
+ *
+ * Filling in what's missing while billing (22 Dec 2026, for e-invoices): someone who makes sale
+ * invoices but can't change products may send `fillMissing: true` with a 6- or 8-digit HSN and
+ * the GST % — only for products that have no such HSN yet; a product that already has one is left
+ * as it is (counted unchanged).
  */
 export const setProductsTax = onCall({region: "us-central1"}, async (request) => {
-  const caller = await requireRight(request, "products");
+  const caller = await requireRight(request, "products", "sales");
   const data = (request.data ?? {}) as Record<string, unknown>;
+  const fillOnly = !caller.rights.has("products");
+  if (fillOnly) {
+    if (data.fillMissing !== true) throw new HttpsError("permission-denied", "Only someone allowed to change products can change GST or HSN.");
+    if (typeof data.hsnCode !== "string" || !/^(\d{6}|\d{8})$/.test(data.hsnCode.trim())) bad("Type the 6- or 8-digit HSN code.");
+    if (data.gstPct === undefined) bad("Choose the GST rate.");
+  }
 
   const raw = Array.isArray(data.skus) ? data.skus : [];
   const skus = [...new Set(raw.filter((s): s is string => typeof s === "string").map((s) => s.trim()).filter(Boolean))];
@@ -60,6 +71,11 @@ export const setProductsTax = onCall({region: "us-central1"}, async (request) =>
           out.missing.push(part[j]);
           return;
         }
+        // Filling in only: a product that already has a full HSN code keeps its values.
+        if (fillOnly && /^(\d{6}|\d{8})$/.test(String(p.hsnCode ?? ""))) {
+          out.unchanged++;
+          return;
+        }
         const diff = changes.filter((c) => currentValue(p, c.field) !== c.value);
         if (diff.length === 0) {
           out.unchanged++;
@@ -70,7 +86,7 @@ export const setProductsTax = onCall({region: "us-central1"}, async (request) =>
           update[c.field] = c.value;
           tx.create(db.collection("productChanges").doc(), {
             sku: part[j], field: c.field, old: currentValue(p, c.field), new: c.value,
-            byUid: caller.uid, byName: caller.name, at: now, reason, bulk: true,
+            byUid: caller.uid, byName: caller.name, at: now, reason: reason ?? (fillOnly ? "Filled in while billing" : null), bulk: !fillOnly,
           });
         }
         tx.update(refs[j], update);

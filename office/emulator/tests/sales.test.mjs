@@ -446,6 +446,107 @@ describe("changing an invoice (cancel + new number, 22 Dec 2026)", () => {
   });
 });
 
+describe("e-invoice + e-way bill (test provider in the emulators, 22 Dec 2026)", () => {
+  const ein = (who, saleId, action, extra = {}) => who.call("generateEInvoice", { saleId, action, ...extra });
+  const withHsn = [{ sku: PRODUCTS[1].sku, packs: 1, discountBp: 0 }];
+
+  test("checks before sending, makes the IRN + e-way bill, blocks cancelling the invoice until the e-invoice is cancelled", async () => {
+    await adminDb.doc(`entities/${haryana}`).update({ address: { line1: "GT Road, Sector 12", line2: "", city: "Karnal", district: "Karnal", pincode: "132001", stateCode: "06" } });
+    // No HSN on this product → listed, nothing sent.
+    const bad = await sell(accounts, haryana, [{ sku: PRODUCTS[0].sku, packs: 1, discountBp: 0 }]);
+    const chk = await ein(accounts, bad.saleId, "check");
+    assert.equal(chk.needed, true);
+    assert.ok(chk.problems.some((p) => /no HSN code/.test(p)), chk.problems.join(" | "));
+    await rejectsWith(ein(accounts, bad.saleId, "irn"), "failed-precondition", /no HSN code/);
+    // A walk-in sale needs none.
+    const walk = await sell(accounts, "walk-in-customer", withHsn, { payments: [{ registerId: "default-cash", amountPaise: 755_200 }] });
+    assert.equal((await ein(accounts, walk.saleId, "check")).needed, false);
+
+    const r = await sell(accounts, haryana, withHsn);
+    assert.deepEqual((await ein(accounts, r.saleId, "check", { withEwb: true, ewb: { vehicleNo: "hr 45 ab 1234" } })).problems, []);
+    await rejectsWith(ein(accounts, r.saleId, "irn", { withEwb: true, ewb: { vehicleNo: "XYZ" } }), "failed-precondition", /Vehicle number/);
+    const g = await ein(accounts, r.saleId, "irn", { withEwb: true, ewb: { vehicleNo: "HR45AB1234", distanceKm: 0 } });
+    assert.equal(g.irn.length, 64);
+    assert.ok(g.ewbNo);
+    const e = (await get("sales", r.saleId)).einvoice;
+    assert.equal(e.status, "GENERATED");
+    assert.equal(e.ewb.status, "GENERATED");
+    assert.equal(e.ewb.vehicleNo, "HR45AB1234");
+    assert.ok(e.signedQr);
+    await rejectsWith(ein(accounts, r.saleId, "irn"), "already-exists");
+    // The invoice itself can't be cancelled or changed while its e-invoice is live.
+    await rejectsWith(accounts.call("cancelSale", { requestId: rid(), saleId: r.saleId, reason: "x" }), "failed-precondition", /Cancel the e-invoice first/);
+    await rejectsWith(stock.call("cancelEInvoice", { saleId: r.saleId, reason: "2" }), "permission-denied");
+    await accounts.call("cancelEInvoice", { saleId: r.saleId, reason: "2", remark: "Wrong quantity" });
+    const c = (await get("sales", r.saleId)).einvoice;
+    assert.equal(c.status, "CANCELLED");
+    assert.equal(c.ewb.status, "CANCELLED");
+    await rejectsWith(ein(accounts, r.saleId, "irn"), "failed-precondition", /can't get another one/);
+    await accounts.call("cancelSale", { requestId: rid(), saleId: r.saleId, reason: "Wrong quantity" });
+  });
+
+  test("an e-way bill can be made later from the IRN; a lost answer is recovered (Duplicate IRN → fetch)", async () => {
+    const r = await sell(accounts, haryana, withHsn);
+    await ein(accounts, r.saleId, "irn");
+    assert.equal((await get("sales", r.saleId)).einvoice.ewb, undefined);
+    await rejectsWith(ein(accounts, r.saleId, "ewb", { ewb: {} }), "failed-precondition", /vehicle number, or the transporter/);
+    const w = await ein(accounts, r.saleId, "ewb", { ewb: { transporterId: "05AAACG2115R1ZN", transporterName: "Sample Cargo" } });
+    assert.ok(w.ewbNo);
+    // Pretend the first answer was lost: the sale shows UNKNOWN; sending again hits "2150" and fetches it.
+    const r2 = await sell(accounts, haryana, withHsn);
+    await ein(accounts, r2.saleId, "irn");
+    const first = (await get("sales", r2.saleId)).einvoice.irn;
+    await adminDb.doc(`sales/${r2.saleId}`).update({ einvoice: { status: "UNKNOWN" } });
+    const again = await ein(accounts, r2.saleId, "irn");
+    assert.equal(again.irn, first);
+    assert.equal((await get("sales", r2.saleId)).einvoice.status, "GENERATED");
+  });
+
+  test("a number already e-invoiced for a DIFFERENT invoice (other billing software) is refused, never adopted", async () => {
+    const mine = await sell(accounts, haryana, withHsn);
+    await ein(accounts, mine.saleId, "irn");
+    const taken = (await get("sales", mine.saleId)).invoiceNo;
+    // Another invoice (different total) that somehow carries the same number.
+    const other = await sell(accounts, haryana, [{ sku: PRODUCTS[1].sku, packs: 2, discountBp: 0 }]);
+    await adminDb.doc(`sales/${other.saleId}`).update({ invoiceNo: taken });
+    await rejectsWith(ein(accounts, other.saleId, "irn"), "failed-precondition", /already e-invoiced for a different invoice/);
+    const e = (await get("sales", other.saleId)).einvoice;
+    assert.equal(e.status, "FAILED");
+    assert.equal(e.irn, undefined);
+    // Check status says the same — it doesn't pick up the other invoice's IRN either.
+    await adminDb.doc(`sales/${other.saleId}`).update({ einvoice: { status: "UNKNOWN" } });
+    await rejectsWith(ein(accounts, other.saleId, "refresh"), "failed-precondition", /different invoice/);
+    assert.equal((await get("sales", other.saleId)).einvoice.status, "FAILED");
+  });
+
+  test("while billing, a missing HSN + GST can be filled in by Accounts — never changed once set", async () => {
+    const sku = PRODUCTS[0].sku;
+    await rejectsWith(accounts.call("setProductsTax", { skus: [sku], hsnCode: "271019", gstPct: 18 }), "permission-denied");
+    await rejectsWith(accounts.call("setProductsTax", { skus: [sku], hsnCode: "2710", gstPct: 18, fillMissing: true }), "invalid-argument", /6- or 8-digit/);
+    const r = await accounts.call("setProductsTax", { skus: [sku], hsnCode: "27101980", gstPct: 18, fillMissing: true });
+    assert.equal(r.changed, 1);
+    assert.equal((await get("products", sku)).hsnCode, "27101980");
+    const again = await accounts.call("setProductsTax", { skus: [sku], hsnCode: "34039900", gstPct: 5, fillMissing: true });
+    assert.equal(again.unchanged, 1);
+    assert.equal((await get("products", sku)).hsnCode, "27101980");
+    await rejectsWith(stock.call("setProductsTax", { skus: [sku], hsnCode: "27101980", gstPct: 18, fillMissing: true }), "permission-denied");
+    await adminDb.doc(`products/${sku}`).update({ hsnCode: null });
+  });
+
+  test("settings: Admin only; the password and key never come back to the app", async () => {
+    await rejectsWith(accounts.call("saveEInvoiceSettings", { enabled: true, provider: "fake" }), "permission-denied");
+    await admin.call("saveEInvoiceSettings", { enabled: true, provider: "fake", gspUsername: "tf_api", gspPassword: "pw-for-test", apiKey: "test_abcdefghij", freightHsn: "996511" });
+    const pub = (await adminDb.doc("officeSettings/einvoice").get()).data();
+    assert.equal(pub.hasPassword, true);
+    assert.equal(pub.apiKeyMode, "test");
+    assert.equal(pub.gspPassword, undefined);
+    assert.equal(pub.apiKey, undefined);
+    await denied(getDoc(doc(admin.db, "einvoiceSecrets", "default")));
+    await adminDb.doc("officeSettings/einvoice").delete();
+    await adminDb.doc("einvoiceSecrets/default").delete();
+  });
+});
+
 describe("books not connected, reconcile, rules", () => {
   test("off: a sale is left PENDING with nothing posted; the reconcile posts it once the books are back", async () => {
     const { saleId } = await (async () => {

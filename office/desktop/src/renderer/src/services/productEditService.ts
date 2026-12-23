@@ -141,7 +141,7 @@ export async function setProductDeleted(sku: string, deleted: boolean, reason?: 
 }
 
 const setProductsTaxCallable = httpsCallable<
-  { skus: string[]; gstPct?: number; hsnCode?: string | null; reason?: string },
+  { skus: string[]; gstPct?: number; hsnCode?: string | null; reason?: string; fillMissing?: boolean },
   { changed: number; unchanged: number; missing: string[] }
 >(functions, "setProductsTax");
 
@@ -149,9 +149,9 @@ const setProductsTaxCallable = httpsCallable<
  * GST % and/or HSN code on many products at once (Admin; the setProductsTax Cloud
  * Function checks the role and values and logs every change). Leave a field out to keep it.
  */
-export async function setProductsTax(skus: string[], change: { gstPct?: number; hsnCode?: string | null }, reason?: string) {
+export async function setProductsTax(skus: string[], change: { gstPct?: number; hsnCode?: string | null }, reason?: string, fillMissing = false) {
   try {
-    return (await setProductsTaxCallable({ skus, ...change, ...(reason ? { reason } : {}) })).data;
+    return (await setProductsTaxCallable({ skus, ...change, ...(reason ? { reason } : {}), ...(fillMissing ? { fillMissing: true } : {}) })).data;
   } catch (error) {
     throw new Error(await friendlyError(error));
   }
