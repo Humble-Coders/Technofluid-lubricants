@@ -190,7 +190,7 @@ function NumberBox({
     <Input
       aria-label={label}
       value={draft ?? (value === null ? "" : show(value))}
-      placeholder={value === null ? "—" : undefined}
+      placeholder={value === null ? "-" : undefined}
       inputMode="decimal"
       disabled={disabled}
       invalid={bad}

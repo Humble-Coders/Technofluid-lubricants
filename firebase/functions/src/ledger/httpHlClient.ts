@@ -164,7 +164,7 @@ export class HttpHlClient implements HlClient {
     const tokens = obj(data.tokens) ?? {};
     const token = [data.accessToken, tokens.accessToken, body.accessToken, data.token].find((t): t is string => typeof t === "string" && t.length > 0);
     if (res.status === 401 || res.status === 403) {
-      throw new HlError("Humble Ledger refused the app's sign-in — check HL_LOGIN_EMAIL / HL_LOGIN_PASSWORD.", res.status, false, "LOGIN_FAILED");
+      throw new HlError("Humble Ledger refused the app's sign-in. Check HL_LOGIN_EMAIL / HL_LOGIN_PASSWORD.", res.status, false, "LOGIN_FAILED");
     }
     if (!res.ok || !token) {
       throw new HlError(`Couldn't sign in to Humble Ledger (${res.status})`, res.status >= 500 ? res.status : 502, res.status >= 500 || res.status === 429);

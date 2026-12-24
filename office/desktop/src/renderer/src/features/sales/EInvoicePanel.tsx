@@ -92,7 +92,7 @@ export function EInvoicePanel({ sale }: { sale: SaleRow }) {
         {generated ? <Badge tone="success">E-invoice made</Badge> : null}
         {e?.status === "CANCELLED" ? <Badge tone="danger">E-invoice cancelled</Badge> : null}
         {e?.status === "UNKNOWN" ? <Badge tone="warning">Result not known</Badge> : null}
-        {e?.test ? <Badge tone="warning">TEST — not a real e-invoice</Badge> : null}
+        {e?.test ? <Badge tone="warning">TEST. Not a real e-invoice</Badge> : null}
       </div>
 
       {!settings?.enabled && !generated ? (
@@ -120,7 +120,7 @@ export function EInvoicePanel({ sale }: { sale: SaleRow }) {
               ) : e?.ewb?.status === "CANCELLED" ? (
                 <>
                   <dt className="text-ink-muted">E-way bill</dt>
-                  <dd className="text-ink-muted">{e.ewb.ewbNo} — cancelled</dd>
+                  <dd className="text-ink-muted">{e.ewb.ewbNo}. Cancelled</dd>
                 </>
               ) : null}
               {e?.status === "CANCELLED" && e.cancel ? (
@@ -210,7 +210,7 @@ export function EInvoicePanel({ sale }: { sale: SaleRow }) {
                   </Button>
                 </>
               ) : (
-                <span className="text-caption text-ink-muted">The 24 hours to cancel have passed. A correction now needs a credit note — ask your CA.</span>
+                <span className="text-caption text-ink-muted">The 24 hours to cancel have passed. A correction now needs a credit note. Ask your CA.</span>
               )}
             </div>
           ) : null}

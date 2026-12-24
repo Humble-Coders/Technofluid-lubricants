@@ -46,7 +46,7 @@ describe("reading a supplier's bill into the purchase form", () => {
     expect(d.supplierId).toBe("e1");
     expect(d.billNo).toBe("HBO/1187");
     expect(d.lines[0]).toMatchObject({ itemId: "rm-n150", qty: "2000", taxable: "185000", gst: "18" });
-    expect(d.lines[0]!.note).toMatch(/converted to litres/);
+    expect(d.lines[0]!.note).toMatch(/converted to litres/i);
     expect(d.lines[1]).toMatchObject({ itemId: "rm-ep", qty: "105", taxable: "31000" });
     expect(d.lines[2]!.itemId).toBeNull();
     expect(d.lines[2]!.note).toMatch(/Pick the item/);

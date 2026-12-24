@@ -118,7 +118,7 @@ export function parseProductEdit(changes: unknown): Partial<Record<EditableField
   const parsed: Partial<Record<EditableField, EditValue>> = {};
   for (const [field, value] of entries) {
     if ((LOCKED_FIELDS as readonly string[]).includes(field)) {
-      bad(`"${field}" can't be changed on an existing product — copy it as a new product instead.`);
+      bad(`"${field}" can't be changed on an existing product. Copy it as a new product instead.`);
     }
     if (!(EDITABLE_FIELDS as readonly string[]).includes(field)) {
       bad(`"${field}" is not a product field that can be edited.`);

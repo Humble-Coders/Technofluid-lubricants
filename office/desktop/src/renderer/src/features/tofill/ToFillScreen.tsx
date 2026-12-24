@@ -17,7 +17,7 @@ const SECTIONS: { key: GapSection; label: string; help: string }[] = [
   { key: "unit", label: "Stock units", help: "How each item is counted: litres, kg or pieces. No stock can be recorded for an item until this is set." },
   { key: "itemDensity", label: "Material density", help: "Kilograms per litre for liquid raw materials, premixes and blends. Needed when a recipe mixes litres and kg." },
   { key: "code", label: "Recipe codes", help: "Ingredients written in recipes that aren't in the stock list. Add each as a raw material, or say which existing item it is." },
-  { key: "recipe", label: "No recipe", help: "Products without a recipe. Add it on the product, or mark \"Not needed for now\" if it's bought in ready-made — you can still add a recipe any time later (Products → the product → Recipe), or undo the mark under Done." },
+  { key: "recipe", label: "No recipe", help: "Products without a recipe. Add it on the product, or mark \"Not needed for now\" if it's bought in ready-made. You can still add a recipe any time later (Products → the product → Recipe), or undo the mark under Done." },
   { key: "question", label: "Questions", help: "Things only you can answer. The answers decide how the app works out stock for production." },
   {
     key: "weight",
@@ -239,7 +239,7 @@ function DensityWarning({ text }: { text: string }) {
  */
 function noDensityWarning(unit: string, d: number | null): string | null {
   if (d !== null || (unit !== "L" && unit !== "kg")) return null;
-  return `Without the density, this can only be counted in ${unit} — not in ${unit === "L" ? "kg" : "litres"}.`;
+  return `Without the density, this can only be counted in ${unit}. Not in ${unit === "L" ? "kg" : "litres"}.`;
 }
 
 function NotNeededButton({ gap, save }: { gap: DataGap; save: ReturnType<typeof useSave> }) {

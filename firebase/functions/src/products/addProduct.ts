@@ -81,7 +81,7 @@ export const addProduct = onCall({region: "us-central1"}, async (request) => {
     request.data.copyOf.trim() :
     null;
   const switchOffOriginal = request.data?.switchOffOriginal === true;
-  if (switchOffOriginal && !copyOf) bad("Nothing to switch off — this isn't a copy.");
+  if (switchOffOriginal && !copyOf) bad("Nothing to switch off. This isn't a copy.");
 
   const productKey = slugify(`${product} ${grade}`);
   if (!productKey) bad("Product name is required.");
@@ -96,7 +96,7 @@ export const addProduct = onCall({region: "us-central1"}, async (request) => {
   const affectedKeys = await db.runTransaction(async (tx) => {
     const existing = await tx.get(ref);
     if (existing.exists) {
-      throw new HttpsError("already-exists", `SKU ${sku} is already used — choose another.`);
+      throw new HttpsError("already-exists", `SKU ${sku} is already used. Choose another.`);
     }
 
     // All packs of one stock pool share one stock figure, so they must share a unit.
@@ -105,7 +105,7 @@ export const addProduct = onCall({region: "us-central1"}, async (request) => {
     );
     const poolUnit = pool.docs[0]?.data().baseUnit;
     if (poolUnit && poolUnit !== baseUnit) {
-      bad(`Other packs of ${product}${grade ? ` ${grade}` : ""} are counted in ${poolUnit} — use ${poolUnit} here too.`);
+      bad(`Other packs of ${product}${grade ? ` ${grade}` : ""} are counted in ${poolUnit}. Use ${poolUnit} here too.`);
     }
 
     let recipe: string[] = [];

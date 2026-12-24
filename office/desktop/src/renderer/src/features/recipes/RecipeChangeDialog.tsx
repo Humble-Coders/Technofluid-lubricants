@@ -92,7 +92,7 @@ export function RecipeChangeDialog({
   const amountLines: AmountLine[] = rows.map((r) => {
     const code = r.code.trim().toLowerCase();
     const m = code ? find(code) : null;
-    return { key: r.key, code: code || "—", densityKgPerL: m?.densityKgPerL ?? null, unknown: Boolean(code) && !m };
+    return { key: r.key, code: code || "-", densityKgPerL: m?.densityKgPerL ?? null, unknown: Boolean(code) && !m };
   });
   const rowPercents = rows.map((r) => {
     const p = Number(r.percent);

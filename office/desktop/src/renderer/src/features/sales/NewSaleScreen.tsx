@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2, UserRound } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import {
@@ -350,6 +350,12 @@ export function NewSaleScreen() {
   };
 
   const [showBreakdown, setShowBreakdown] = useState(false);
+  /** Prices come from the customer's price list: point to the customer box. */
+  const focusCustomer = () => {
+    const el = document.getElementById("ns-customer");
+    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+    el?.focus();
+  };
   const loading = entities.status === "loading" || products.status === "loading" || company.status === "loading";
 
   return (
@@ -571,6 +577,17 @@ export function NewSaleScreen() {
           }
         />
 
+        {!customer ? (
+          <button
+            type="button"
+            onClick={focusCustomer}
+            className="mt-2 mb-1 inline-flex items-center gap-2 rounded-control border border-accent-100 bg-accent-50 px-3 py-1.5 text-label font-medium text-accent hover:border-accent"
+          >
+            <UserRound className="size-4" aria-hidden />
+            Choose the customer first to see prices
+          </button>
+        ) : null}
+
         <table className={clsx(tableClass.table, stackTable)}>
           <thead className={stackHead}>
             <tr>
@@ -656,6 +673,10 @@ export function NewSaleScreen() {
                       </>
                     ) : pl ? (
                       formatINR(pl.packPricePaise)
+                    ) : l.product && !customer ? (
+                      <button type="button" onClick={focusCustomer} className="text-label font-medium text-accent hover:underline">
+                        Choose customer
+                      </button>
                     ) : (
                       "-"
                     )}
@@ -796,9 +817,9 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
 function whyNotChangeable(s: SaleRow | null, loadStatus: string, access: Parameters<typeof cancelAccess>[0]): string | null {
   if (loadStatus === "loading") return null;
   if (!s) return "That invoice doesn't exist.";
-  if (s.cancel?.replacedBy) return `${s.invoiceNo} was already changed — change ${s.cancel.replacedBy.invoiceNo} instead.`;
+  if (s.cancel?.replacedBy) return `${s.invoiceNo} was already changed. Change ${s.cancel.replacedBy.invoiceNo} instead.`;
   if (s.status === "CANCELLED") return `${s.invoiceNo} is cancelled.`;
-  if (s.syncStatus !== "SYNCED") return `${s.invoiceNo} isn't in the books yet — wait a moment, then try again.`;
+  if (s.syncStatus !== "SYNCED") return `${s.invoiceNo} isn't in the books yet. Wait a moment, then try again.`;
   const a = cancelAccess(access, "sale", s.createdAt);
   if (!a.show) return "You can't change invoices.";
   return a.allowed ? null : (a.hint ?? "Only an Admin can change it now.").replace("cancel", "change");

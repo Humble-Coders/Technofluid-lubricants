@@ -67,7 +67,7 @@ async function loadProvider(db: admin.firestore.Firestore, gstin: string): Promi
   if (!apiKey || !settings.gspUsername || !password) {
     throw new HttpsError("failed-precondition", "E-invoicing isn't fully set up: the API key, API username or password is missing (Settings → E-invoice).");
   }
-  if (!inEmulator() && apiKey.startsWith("test_")) throw new HttpsError("failed-precondition", "A TEST API key is saved — put in the LIVE key (Settings → E-invoice).");
+  if (!inEmulator() && apiKey.startsWith("test_")) throw new HttpsError("failed-precondition", "A TEST API key is saved. Put in the LIVE key (Settings → E-invoice).");
   return {settings, provider: new ApiSathiProvider(apiKey, {gstin, username: settings.gspUsername, password})};
 }
 
@@ -183,7 +183,7 @@ export const generateEInvoice = onCall({region: "us-central1", timeoutSeconds: 1
 
   if (action === "irn" || action === "refresh") {
     if (e.status === "GENERATED") throw new HttpsError("already-exists", `${s.invoiceNo} already has an e-invoice.`);
-    if (e.status === "CANCELLED") throw new HttpsError("failed-precondition", `${s.invoiceNo}'s e-invoice was cancelled — its number can't get another one. Change the invoice to issue a new number.`);
+    if (e.status === "CANCELLED") throw new HttpsError("failed-precondition", `${s.invoiceNo}'s e-invoice was cancelled. Its number can't get another one. Change the invoice to issue a new number.`);
     if (action === "irn") {
       const problems = eInvoiceProblems(s, settings, ewbIn);
       if (problems.length) throw new HttpsError("failed-precondition", problems.join("\n"), {problems});
@@ -192,7 +192,7 @@ export const generateEInvoice = onCall({region: "us-central1", timeoutSeconds: 1
     await db.runTransaction(async (tx) => {
       const cur = (await tx.get(ref)).data()?.einvoice as Record<string, unknown> | undefined;
       const since = millisOf(cur?.sendingAt);
-      if (cur?.status === "SENDING" && since !== null && Date.now() - since < 90_000) throw new HttpsError("aborted", "It's being sent right now — wait a moment.");
+      if (cur?.status === "SENDING" && since !== null && Date.now() - since < 90_000) throw new HttpsError("aborted", "It's being sent right now. Wait a moment.");
       tx.set(ref, {einvoice: {...(cur ?? {}), status: "SENDING", sendingAt: now}}, {merge: true});
     });
     let answer;
@@ -221,8 +221,8 @@ export const generateEInvoice = onCall({region: "us-central1", timeoutSeconds: 1
     }
     if (!r) {
       logger.error("E-invoice answer without an IRN", {saleId, answer: JSON.stringify(answer.data).slice(0, 2000)});
-      await ref.set({einvoice: {...e, status: "UNKNOWN", error: "The answer had no IRN in it — press Check status, or look it up on the e-invoice portal.", errorKind: "unknown", failedAt: now, sendingAt: null}}, {merge: true});
-      throw new HttpsError("unknown", "The answer had no IRN in it — press Check status, or look it up on the e-invoice portal.");
+      await ref.set({einvoice: {...e, status: "UNKNOWN", error: "The answer had no IRN in it. Press Check status, or look it up on the e-invoice portal.", errorKind: "unknown", failedAt: now, sendingAt: null}}, {merge: true});
+      throw new HttpsError("unknown", "The answer had no IRN in it. Press Check status, or look it up on the e-invoice portal.");
     }
     // Never take another invoice's IRN (same number used by other billing software this year).
     const other = lookedUp && !r.irn.startsWith("TEST") ? notThisInvoice(s, r.signedQr) : null;
@@ -239,7 +239,7 @@ export const generateEInvoice = onCall({region: "us-central1", timeoutSeconds: 1
         provider: provider.name, test: answer.test, at: now, by, error: null, errorKind: null, sendingAt: null,
         ...(ewb ? {ewb} : {}),
         // Asked for an e-way bill in the same call but none came back: say so (it can be made next).
-        ...(!ewb && ewbIn && action === "irn" ? {ewb: {status: "FAILED", error: "The e-invoice was made, but no e-way bill came back — make it now with \"Make e-way bill\"."}} : {}),
+        ...(!ewb && ewbIn && action === "irn" ? {ewb: {status: "FAILED", error: "The e-invoice was made, but no e-way bill came back. Make it now with \"Make e-way bill\"."}} : {}),
       },
     }, {merge: true});
     return {irn: r.irn, ackNo: r.ackNo, ewbNo: r.ewbNo, test: answer.test};
@@ -261,7 +261,7 @@ export const generateEInvoice = onCall({region: "us-central1", timeoutSeconds: 1
   const w = parseEwbResult(answer.data) ?? (answer.test ? {ewbNo: "TEST", ewbDate: null, ewbValidTill: null} : null);
   if (!w) {
     logger.error("E-way bill answer without a number", {saleId, answer: JSON.stringify(answer.data).slice(0, 2000)});
-    throw new HttpsError("unknown", "The answer had no e-way bill number — look it up on the e-way bill portal.");
+    throw new HttpsError("unknown", "The answer had no e-way bill number. Look it up on the e-way bill portal.");
   }
   await ref.set({einvoice: {ewb: {status: "GENERATED", ewbNo: w.ewbNo, ewbDate: w.ewbDate, validTill: w.ewbValidTill, vehicleNo: ewbIn!.vehicleNo, transporterId: ewbIn!.transporterId, at: now, by, error: null}}}, {merge: true});
   return {ewbNo: w.ewbNo, validTill: w.ewbValidTill, test: answer.test};
@@ -287,7 +287,7 @@ export const cancelEInvoice = onCall({region: "us-central1", timeoutSeconds: 120
   if (made !== null && Date.now() - made > DAY_MS) {
     throw new HttpsError("failed-precondition", onlyEwb ?
       "An e-way bill can only be cancelled within 24 hours of making it." :
-      "An e-invoice can only be cancelled within 24 hours. After that the fix is a credit note (not in the app yet) — ask your CA.");
+      "An e-invoice can only be cancelled within 24 hours. After that the fix is a credit note (not in the app yet). Ask your CA.");
   }
   const {provider} = await loadProvider(db, String(sale.seller?.gstin ?? ""));
   const by = {uid: caller.uid, name: caller.name};

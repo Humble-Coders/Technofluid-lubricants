@@ -45,13 +45,13 @@ export const reverseStockMovement = onCall({region: "us-central1"}, async (reque
       throw new HttpsError("failed-precondition", "That line has already been undone.");
     }
     if (original.type === "REVERSAL") {
-      throw new HttpsError("failed-precondition", "An undo can't be undone — record a new line instead.");
+      throw new HttpsError("failed-precondition", "An undo can't be undone. Record a new line instead.");
     }
     if (original.type === "SALE" || original.type === "SALE_CANCEL") {
-      throw new HttpsError("failed-precondition", `This line belongs to invoice ${String(original.invoiceNo ?? "")} — cancel the invoice instead.`);
+      throw new HttpsError("failed-precondition", `This line belongs to invoice ${String(original.invoiceNo ?? "")}. Cancel the invoice instead.`);
     }
     if (DOCUMENT_TYPES.includes(original.type)) {
-      throw new HttpsError("failed-precondition", `This line belongs to purchase ${String(original.purchaseRef ?? "")} — cancel the purchase instead.`);
+      throw new HttpsError("failed-precondition", `This line belongs to purchase ${String(original.purchaseRef ?? "")}. Cancel the purchase instead.`);
     }
 
     let newQty = 0;
@@ -59,7 +59,7 @@ export const reverseStockMovement = onCall({region: "us-central1"}, async (reque
       if (!["OPENING", "IN", "OUT", "PRODUCTION_IN", "PRODUCTION_CONSUME"].includes(original.type)) {
         throw new HttpsError(
           "failed-precondition",
-          "Only opening, in and out lines can be edited — for a count, count again.",
+          "Only opening, in and out lines can be edited. For a count, count again.",
         );
       }
       const amount = original.type === "OPENING" ?

@@ -509,7 +509,7 @@ function EntryDetailDialog({ entry: e, onClose }: { entry: MoneyEntryRow; onClos
         </div>
       ) : null}
       <p className="mt-3 text-caption text-ink-subtle">
-        Added by {e.createdBy || "—"}
+        Added by {e.createdBy || "-"}
         {e.reversesEntryId ? " · this undoes an earlier entry" : ""}
         {e.reversedByEntryId ? " · undone later" : ""}
       </p>

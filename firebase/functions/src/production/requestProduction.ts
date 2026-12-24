@@ -92,7 +92,7 @@ export const requestProduction = onCall({region: "us-central1"}, async (request)
       status: "approved",
       decidedBy: by,
       decidedAt: now,
-      decisionNote: "Saved by an Admin — applied at once.",
+      decisionNote: "Saved by an Admin. Applied at once.",
     });
     return {requestId: reqId, status: "approved", ...result};
   });

@@ -106,7 +106,7 @@ export function GroupReportScreen() {
             </div>
           </div>
 
-          {kind !== "pnl" ? <Banner className="mb-4">A year and the year carried from it can't be in the same balance sheet or trial balance — that would count the same money twice.</Banner> : null}
+          {kind !== "pnl" ? <Banner className="mb-4">A year and the year carried from it can't be in the same balance sheet or trial balance. That would count the same money twice.</Banner> : null}
           {error ? <Banner tone="danger" className="mb-4">{error}</Banner> : null}
 
           {!report ? (
@@ -172,7 +172,7 @@ function SectionRows({ label, lines, columns }: { label: string; lines: GroupRep
           <Td>{l.name}</Td>
           {columns.map((id) => (
             <Td key={id} num>
-              {l.byCompany[id] ? formatINR(l.byCompany[id]) : <span className="text-ink-faint">—</span>}
+              {l.byCompany[id] ? formatINR(l.byCompany[id]) : <span className="text-ink-faint">-</span>}
             </Td>
           ))}
           <Td num>{formatINR(l.totalPaise)}</Td>

@@ -54,10 +54,10 @@ export const editPurchase = onCall({region: "us-central1"}, async (request) => {
   for (const d of linked.docs) {
     const e = d.data();
     if (e.deleted === true || e.reversesEntryId) continue;
-    if (e.syncStatus !== "SYNCED") bad(`A payment on ${old!.ref} isn't in the books yet — wait a moment, or retry it in Money in & out, then change the bill.`);
+    if (e.syncStatus !== "SYNCED") bad(`A payment on ${old!.ref} isn't in the books yet. Wait a moment, or retry it in Money in & out, then change the bill.`);
     if (e.reversedByEntryId) {
       const m = (await db.collection(MONEY_ENTRIES).doc(String(e.reversedByEntryId)).get()).data();
-      if (m?.syncStatus !== "SYNCED") bad(`A payment on ${old!.ref} is being reversed — wait until that's in the books.`);
+      if (m?.syncStatus !== "SYNCED") bad(`A payment on ${old!.ref} is being reversed. Wait until that's in the books.`);
       continue;
     }
     const reg = String(e.from?.registerId ?? "");
@@ -67,7 +67,7 @@ export const editPurchase = onCall({region: "us-central1"}, async (request) => {
   const regSnaps = regIds.length ? await db.getAll(...regIds.map((id) => db.collection(REGISTERS).doc(id))) : [];
   const got: CarriedPayout[] = regIds.map((id, i) => {
     const r = regSnaps[i].data();
-    if (!r || r.deleted === true) bad("A cash / bank account the bill was paid from no longer exists — ask an Admin.");
+    if (!r || r.deleted === true) bad("A cash / bank account the bill was paid from no longer exists. Ask an Admin.");
     return {registerId: id, kind: r!.kind === "BANK" ? "BANK" : "CASH", name: String(r!.name), amountPaise: paid.get(id)!};
   });
 
@@ -126,7 +126,7 @@ export const editPurchase = onCall({region: "us-central1"}, async (request) => {
 
 function checkChangeable(p: admin.firestore.DocumentData | undefined) {
   if (!p || p.deleted === true) throw new HttpsError("not-found", "That purchase doesn't exist.");
-  if (p.cancel?.replacedBy) throw new HttpsError("failed-precondition", `${p.ref} was already changed — change ${p.cancel.replacedBy.ref} instead.`);
+  if (p.cancel?.replacedBy) throw new HttpsError("failed-precondition", `${p.ref} was already changed. Change ${p.cancel.replacedBy.ref} instead.`);
   if (p.status === "CANCELLED") throw new HttpsError("failed-precondition", `${p.ref} is cancelled.`);
-  if (p.syncStatus !== "SYNCED") throw new HttpsError("failed-precondition", `${p.ref} isn't in the books yet — wait a moment (or press Retry on it), then change it.`);
+  if (p.syncStatus !== "SYNCED") throw new HttpsError("failed-precondition", `${p.ref} isn't in the books yet. Wait a moment (or press Retry on it), then change it.`);
 }

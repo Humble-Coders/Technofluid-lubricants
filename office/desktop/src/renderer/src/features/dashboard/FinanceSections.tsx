@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Link2Off, Pencil, RefreshCw } from "lucide-react";
+import { ChevronRight, Link2Off, Pencil, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { formatINR } from "@technofluid/core";
@@ -111,8 +111,8 @@ export function FinanceSections({ isAdmin }: { isAdmin: boolean }) {
           <LoadingState label="Loading accounts…" className="py-10" />
         ) : (
           <div className="grid grid-cols-1 gap-x-8 gap-y-8 md:grid-cols-2">
-            <AccountColumn label="Cash" total={totalOf(cash)} rows={cash} empty="No cash accounts." balanceOf={balanceOf} onEdit={isAdmin ? setCorrecting : null} />
-            <AccountColumn label="Bank" total={totalOf(bank)} rows={bank} empty="No bank accounts." balanceOf={balanceOf} onEdit={isAdmin ? setCorrecting : null} />
+            <AccountColumn label="Cash" total={totalOf(cash)} rows={cash} empty="No cash accounts." balanceOf={balanceOf} onEdit={isAdmin ? setCorrecting : null} onOpen={(r) => navigate(`/payments/registers/${r.id}`)} />
+            <AccountColumn label="Bank" total={totalOf(bank)} rows={bank} empty="No bank accounts." balanceOf={balanceOf} onEdit={isAdmin ? setCorrecting : null} onOpen={(r) => navigate(`/payments/registers/${r.id}`)} />
           </div>
         )}
       </Section>
@@ -163,6 +163,7 @@ function AccountColumn({
   empty,
   balanceOf,
   onEdit,
+  onOpen,
 }: {
   label: string;
   total: number | null;
@@ -170,6 +171,8 @@ function AccountColumn({
   empty: string;
   balanceOf: (r: RegisterRow) => number | null;
   onEdit: ((r: RegisterRow) => void) | null;
+  /** Opens the account's own list of money in and out. */
+  onOpen: (r: RegisterRow) => void;
 }) {
   return (
     <div className="min-w-0">
@@ -182,8 +185,13 @@ function AccountColumn({
             const balance = balanceOf(r);
             const onBooks = r.syncStatus === "SYNCED";
             return (
-              <div key={r.id} className="flex min-h-11 items-center justify-between gap-6 border-t border-line-row">
-                <dt className="selectable min-w-0 truncate text-body text-ink">{r.name}</dt>
+              <div key={r.id} className="group flex min-h-11 items-center justify-between gap-6 border-t border-line-row">
+                <dt className="min-w-0">
+                  <button type="button" onClick={() => onOpen(r)} title={`See every entry in ${r.name}`} className="flex max-w-full items-center gap-1 truncate text-left text-body text-ink hover:text-accent hover:underline">
+                    <span className="truncate">{r.name}</span>
+                    <ChevronRight className="size-4 shrink-0 text-ink-faint group-hover:text-accent" aria-hidden />
+                  </button>
+                </dt>
                 <dd className="flex shrink-0 items-center gap-2 text-right text-body">
                   {onBooks ? null : (
                     <span title={r.hlSyncError ?? "Waiting for its account in the books to be created."}>

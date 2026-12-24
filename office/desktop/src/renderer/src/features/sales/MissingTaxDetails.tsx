@@ -43,7 +43,7 @@ export function MissingTaxDetails({ missing, allProducts, canChangeProducts }: {
 
   return (
     <Banner tone="warning" className="mt-4" title={rows.length === 1 ? "Add the HSN code" : `Add HSN codes (${rows.length} products)`}>
-      <p className="mb-2">Asked once — it's saved on the product.</p>
+      <p className="mb-2">Asked once. It's saved on the product.</p>
       <div className="space-y-2">
         {rows.map((p) => {
           const v = valueOf(p);

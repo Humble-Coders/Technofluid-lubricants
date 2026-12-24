@@ -126,7 +126,7 @@ export function SaleDetail() {
           </Banner>
         ) : null}
         {cancelled && s.cancel?.replacedBy ? (
-          <Banner tone="warning" title={`Changed — replaced by ${s.cancel.replacedBy.invoiceNo}`}>
+          <Banner tone="warning" title={`Changed. Replaced by ${s.cancel.replacedBy.invoiceNo}`}>
             Changed on {s.cancel.day} by {s.cancel.by}. The stock and the money received moved to{" "}
             <Link className="font-medium underline" to={`/sales/${s.cancel.replacedBy.saleId}`}>{s.cancel.replacedBy.invoiceNo}</Link>; this number stays used.
           </Banner>

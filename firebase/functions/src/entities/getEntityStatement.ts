@@ -71,7 +71,7 @@ export const getEntityStatement = onCall({region: "us-central1", secrets: HL_SEC
   const d = (await admin.firestore().collection(ENTITIES).doc(entityId).get()).data();
   if (!d || d.deleted === true) throw new HttpsError("not-found", "That customer / supplier doesn't exist.");
   const {company, books, isMain} = await companyToRead(admin.firestore(), caller.role, data.companyId, getHlClient());
-  if (isMain && !d.hlAccountId) throw new HttpsError("failed-precondition", "Not saved to the books yet — there's no statement until it is.");
+  if (isMain && !d.hlAccountId) throw new HttpsError("failed-precondition", "Not saved to the books yet. There's no statement until it is.");
 
   let res;
   try {

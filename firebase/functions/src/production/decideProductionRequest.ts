@@ -51,7 +51,7 @@ export const decideProductionRequest = onCall({region: "us-central1"}, async (re
       if (!sameRecipe(p.recipe, changes[i].currentRecipe ?? [])) {
         throw new HttpsError(
           "failed-precondition",
-          `The recipe of ${changes[i].productName} has changed since this was entered — reject it and enter it again.`,
+          `The recipe of ${changes[i].productName} has changed since this was entered. Reject it and enter it again.`,
         );
       }
     });

@@ -179,16 +179,16 @@ export function billToPurchaseDraft<P extends BillParty, I extends BillItem>(rea
     if (rememberedItem) notes.push("Same item as picked last time.");
     let qty = l.quantity;
     const unit = billUnit(l.unit);
-    if (!item) notes.push("Pick the item — no match in the stock list.");
+    if (!item) notes.push("Pick the item. No match in the stock list.");
     if (item && qty !== null && unit && unit !== item.baseUnit) {
       if (item.densityKgPerL && unit === "L" && item.baseUnit === "kg") {
         qty = qty * item.densityKgPerL;
-        notes.push(`Bill says ${l.quantity} L — converted to kg at density ${item.densityKgPerL}.`);
+        notes.push(`Bill says ${l.quantity} L. Converted to kg at density ${item.densityKgPerL}.`);
       } else if (item.densityKgPerL && unit === "kg" && item.baseUnit === "L") {
         qty = qty / item.densityKgPerL;
-        notes.push(`Bill says ${l.quantity} kg — converted to litres at density ${item.densityKgPerL}.`);
+        notes.push(`Bill says ${l.quantity} kg. Converted to litres at density ${item.densityKgPerL}.`);
       } else {
-        notes.push(`Bill says ${l.quantity} ${l.unit}; this item is counted in ${item.baseUnit} — check the quantity.`);
+        notes.push(`Bill says ${l.quantity} ${l.unit}; this item is counted in ${item.baseUnit}. Check the quantity.`);
       }
     }
     const taxable = l.taxableAmount ?? (l.rate !== null && l.quantity !== null ? l.rate * l.quantity : null);
@@ -204,7 +204,7 @@ export function billToPurchaseDraft<P extends BillParty, I extends BillItem>(rea
   });
   return {
     supplierId: supplier?.id ?? null,
-    supplierNote: supplier ? null : read.supplierName ? `${read.supplierName}${read.supplierGstin ? ` (GSTIN ${read.supplierGstin})` : ""} isn't in your list yet.` : "Pick the supplier — the bill's seller couldn't be read.",
+    supplierNote: supplier ? null : read.supplierName ? `${read.supplierName}${read.supplierGstin ? ` (GSTIN ${read.supplierGstin})` : ""} isn't in your list yet.` : "Pick the supplier. The bill's seller couldn't be read.",
     newSupplier: supplier ? null : supplierDetails(read),
     note: [read.vehicleNumber ? `Vehicle ${read.vehicleNumber}` : null, read.ewayBillNumber ? `E-way bill ${read.ewayBillNumber}` : null, read.transporter ? `Transport ${read.transporter}` : null].filter(Boolean).join(" · "),
     billNo: read.billNumber ?? "",

@@ -103,7 +103,7 @@ export async function preparePurchase(db: admin.firestore.Firestore, caller: Off
 
   // The supplier (any customer / supplier record — kinds are labels).
   const supplierId = typeof data.supplierEntityId === "string" ? data.supplierEntityId.trim() : "";
-  if (supplierId === WALK_IN_ENTITY_ID) bad("Choose the supplier — the walk-in customer can't be one.");
+  if (supplierId === WALK_IN_ENTITY_ID) bad("Choose the supplier. The walk-in customer can't be one.");
   const s = supplierId ? (await db.collection(ENTITIES).doc(supplierId).get()).data() : undefined;
   if (supplierId && (!s || s.deleted === true)) throw new HttpsError("not-found", "That supplier doesn't exist.");
   if (s && s.isActive === false) bad(`${s.name} is archived.`);
@@ -145,9 +145,9 @@ export async function preparePurchase(db: admin.firestore.Firestore, caller: Off
   const all = [...carried.map((c) => ({registerId: c.registerId, amountPaise: c.amountPaise})), ...payments];
   const totalsCode = purchaseTotalsError(priced.totals, supplierTotal, all);
   if (totalsCode === "TOTAL_MISMATCH") {
-    bad(`Our total is ${formatRupees(priced.totals.billTotalPaise)} but the supplier's bill says ${Number.isInteger(supplierTotal) ? formatRupees(supplierTotal) : "nothing"} — check the lines, freight and round-off.`, totalsCode);
+    bad(`Our total is ${formatRupees(priced.totals.billTotalPaise)} but the supplier's bill says ${Number.isInteger(supplierTotal) ? formatRupees(supplierTotal) : "nothing"}. Check the lines, freight and round-off.`, totalsCode);
   }
-  if (totalsCode) bad(carried.length && totalsCode === "PAYMENT_TOO_MUCH" ? "The money already paid is more than the new total — lower the new payments." : PURCHASE_ERROR_TEXT[totalsCode], totalsCode);
+  if (totalsCode) bad(carried.length && totalsCode === "PAYMENT_TOO_MUCH" ? "The money already paid is more than the new total. Lower the new payments." : PURCHASE_ERROR_TEXT[totalsCode], totalsCode);
 
   // The main-business company that owns the bill date (a closed year is refused here).
   const company = await routeToCompany(db, MAIN_COMPANY_ID, billDate, "The bill date");
@@ -211,7 +211,7 @@ export function writePurchase(
   }
   // An item removed between the price check and now can't take stock in.
   const gone = p.itemIds.findIndex((itemId) => !reads.tally.has(itemId) || reads.tally.data(itemId)?.deleted === true);
-  if (gone >= 0) throw new HttpsError("not-found", `${p.items[p.itemIds[gone]]?.name ?? "An item on this bill"} was just removed — refresh and check the bill.`);
+  if (gone >= 0) throw new HttpsError("not-found", `${p.items[p.itemIds[gone]]?.name ?? "An item on this bill"} was just removed. Refresh and check the bill.`);
   const id = docRef.id;
   const seq = Number(reads.series?.lastSeq ?? 0) + 1;
   const ref = purchaseRef(p.fy, seq);

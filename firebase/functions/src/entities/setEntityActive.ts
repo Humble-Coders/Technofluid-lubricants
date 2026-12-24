@@ -45,7 +45,7 @@ export const setEntityActive = onCall({region: "us-central1", secrets: HL_SECRET
           const balance = hlAmountToPaise(String(customer.balance ?? customer.outstanding ?? "0"));
           if (balance !== 0) {
             const who = balance > 0 ? "they owe us" : "we owe them";
-            throw new HttpsError("failed-precondition", `Settle ${formatRupees(Math.abs(balance))} first (${who}) — only a zero balance can be archived.`);
+            throw new HttpsError("failed-precondition", `Settle ${formatRupees(Math.abs(balance))} first (${who}). Only a zero balance can be archived.`);
           }
           // Already archived in the books (e.g. a retry) — nothing to do there.
           if (customer.isActive !== false) await hl.archiveCustomer(customer.id);
@@ -54,11 +54,11 @@ export const setEntityActive = onCall({region: "us-central1", secrets: HL_SECRET
         await hl.unarchiveCustomer(String(d.hlCustomerId)).catch((e) => (isNotFound(e) ? undefined : Promise.reject(e)));
       }
     } else if (!active && d.opening && d.opening.posted !== true) {
-      throw new HttpsError("failed-precondition", "Its opening balance isn't in the books yet — wait until it's saved, then settle it first.");
+      throw new HttpsError("failed-precondition", "Its opening balance isn't in the books yet. Wait until it's saved, then settle it first.");
     }
   } catch (e) {
     if (e instanceof HttpsError) throw e;
-    if (hasBalanceError(e)) throw new HttpsError("failed-precondition", "The books still show a balance — settle it first.");
+    if (hasBalanceError(e)) throw new HttpsError("failed-precondition", "The books still show a balance. Settle it first.");
     throw new HttpsError("unavailable", plainHlMessage(e));
   }
 

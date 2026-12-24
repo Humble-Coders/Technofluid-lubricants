@@ -161,7 +161,7 @@ export async function prepareSale(db: admin.firestore.Firestore, caller: OfficeC
   const company = (await companyRef(db).get()).data() as CompanyProfile | undefined;
   const companyCode = company ? companyError(company) : "NO_NAME";
   if (!company || companyCode) {
-    throw new HttpsError("failed-precondition", `Set up the company details in Settings before billing${companyCode ? ` — ${COMPANY_ERROR_TEXT[companyCode]}` : "."}`);
+    throw new HttpsError("failed-precondition", `Set up the company details in Settings before billing${companyCode ? `. ${COMPANY_ERROR_TEXT[companyCode]}` : "."}`);
   }
 
   // The customer (the walk-in record is made on first use).
@@ -205,7 +205,7 @@ export async function prepareSale(db: admin.firestore.Firestore, caller: OfficeC
   if (buyerCode) bad(WALK_IN_BUYER_ERROR_TEXT[buyerCode], buyerCode);
   const all = [...carried.map((p) => ({registerId: p.registerId, amountPaise: p.amountPaise})), ...payments];
   const payCode = salePaymentError(customerId, priced.totals.grandTotalPaise, all);
-  if (payCode) bad(carried.length && payCode === "PAYMENT_TOO_MUCH" ? "The money already received is more than the new total — lower the new payments." : SALE_PAYMENT_ERROR_TEXT[payCode], payCode);
+  if (payCode) bad(carried.length && payCode === "PAYMENT_TOO_MUCH" ? "The money already received is more than the new total. Lower the new payments." : SALE_PAYMENT_ERROR_TEXT[payCode], payCode);
 
   // The main-business company that owns the invoice date (a closed year is refused here).
   const books = await routeToCompany(db, MAIN_COMPANY_ID, invoiceDate, "The invoice date");
@@ -226,7 +226,7 @@ export async function prepareSale(db: admin.firestore.Firestore, caller: OfficeC
   // Stock out, per pool.
   const pools = new Map<string, {qtyMilli: number; name: string; baseUnit: string; productKey: string}>();
   for (const l of priced.lines) {
-    if (!l.productKey) bad(`${l.productName} (${l.sku}) has no stock pool — an Admin must fix the product.`);
+    if (!l.productKey) bad(`${l.productName} (${l.sku}) has no stock pool. An Admin must fix the product.`);
     const id = poolId(l.productKey);
     const prev = pools.get(id);
     // The pool keeps the product's own name (not the print name), if it has to be made here.

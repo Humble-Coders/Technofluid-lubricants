@@ -39,7 +39,7 @@ class Waiting extends Error {}
 
 async function fail(ref: admin.firestore.DocumentReference, id: string, e: unknown, priorAttempts: number, fromTrigger: boolean): Promise<SyncOutcome> {
   if (isNotConnected(e)) {
-    logger.warn("Books not connected — left PENDING", {path: ref.path});
+    logger.warn("Books not connected. Left PENDING", {path: ref.path});
     return "skipped";
   }
   const permanent = e instanceof Permanent || (e instanceof HlError && !e.transient);
@@ -456,9 +456,9 @@ export async function matchToCarriedBill(
   try {
     const credits = await hl.getCustomerCredits(p.customerId);
     const bill = credits.openInvoices.find((i) => i.invoiceNumber === p.invoiceNo);
-    if (!bill) return {error: `${p.invoiceNo} isn't an open bill in these books — the payment stays on account.`};
+    if (!bill) return {error: `${p.invoiceNo} isn't an open bill in these books. The payment stays on account.`};
     const amount = Math.min(p.amountPaise, hlAmountToPaise(bill.outstanding));
-    if (amount <= 0) return {error: `${p.invoiceNo} is already settled here — the payment stays on account.`};
+    if (amount <= 0) return {error: `${p.invoiceNo} is already settled here. The payment stays on account.`};
     await hl.allocateCustomerCredit({customerId: p.customerId, sourceTransactionId: p.txnId, allocations: [{invoiceId: bill.id, amountPaise: amount}], date: p.date, sourceId: p.sourceId, actorRef: p.actorRef, note: `Payment for ${p.invoiceNo}`});
     return {invoiceId: bill.id, amountPaise: amount};
   } catch (e) {

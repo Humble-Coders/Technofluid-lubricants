@@ -84,20 +84,20 @@ export function needsEInvoice(s: SaleForEInvoice): boolean {
 export function eInvoiceProblems(s: SaleForEInvoice, settings: Pick<EInvoiceSettings, "freightHsn">, ewb?: EwbInput | null): string[] {
   const out: string[] = [];
   if (s.status === "CANCELLED") out.push("This invoice is cancelled.");
-  if (!needsEInvoice(s)) out.push("No e-invoice for this sale: the buyer has no GSTIN (walk-in or unregistered — a B2C sale).");
+  if (!needsEInvoice(s)) out.push("No e-invoice for this sale: the buyer has no GSTIN (walk-in or unregistered. A B2C sale).");
   if (!DOC_NO.test(s.invoiceNo)) out.push(`The invoice number ${s.invoiceNo} can't be used for an e-invoice (max 16 characters, letters, numbers, / and - only).`);
   if (!GSTIN.test(s.seller.gstin)) out.push("Technofluid's GSTIN in Settings isn't valid.");
   if (!PIN.test(pinOf(s.seller.address?.pincode))) out.push("Technofluid's PIN code in Settings is missing or not 6 digits.");
   if (clean(s.seller.address?.line1, 100).length < 3) out.push("Technofluid's address in Settings is too short.");
   if (needsEInvoice(s)) {
-    if (!PIN.test(pinOf(s.customer.address?.pincode))) out.push(`${s.customer.name}'s PIN code is missing or not 6 digits — fix it in Customers & suppliers.`);
-    if (clean(s.customer.address?.line1, 100).length < 3) out.push(`${s.customer.name}'s address is missing — fix it in Customers & suppliers.`);
-    if (clean(s.customer.address?.city, 50).length < 3) out.push(`${s.customer.name}'s city is missing — fix it in Customers & suppliers.`);
+    if (!PIN.test(pinOf(s.customer.address?.pincode))) out.push(`${s.customer.name}'s PIN code is missing or not 6 digits. Fix it in Customers & suppliers.`);
+    if (clean(s.customer.address?.line1, 100).length < 3) out.push(`${s.customer.name}'s address is missing. Fix it in Customers & suppliers.`);
+    if (clean(s.customer.address?.city, 50).length < 3) out.push(`${s.customer.name}'s city is missing. Fix it in Customers & suppliers.`);
     if (String(s.customer.gstin).slice(0, 2) !== String(s.customer.address?.stateCode ?? "")) out.push(`${s.customer.name}'s state doesn't match their GSTIN (it starts with ${String(s.customer.gstin).slice(0, 2)}).`);
   }
   for (const l of s.lines) {
     const h = String(l.hsnCode ?? "").replace(/\s/g, "");
-    if (!/^[0-9]{6,8}$/.test(h)) out.push(`${l.productName} (${l.packLabel}) has ${h ? `HSN ${h} — needs 6 to 8 digits` : "no HSN code"}. Add it in Products.`);
+    if (!/^[0-9]{6,8}$/.test(h)) out.push(`${l.productName} (${l.packLabel}) has ${h ? `HSN ${h}. Needs 6 to 8 digits` : "no HSN code"}. Add it in Products.`);
   }
   if (s.freight && s.freight.taxablePaise > 0 && !/^[0-9]{4,8}$/.test(settings.freightHsn)) out.push("Set the freight code (SAC) in Settings → E-invoice.");
   if (s.shipTo) {
@@ -331,7 +331,7 @@ export function notThisInvoice(s: SaleForEInvoice, signedQr: string | null | und
     (c.docDate !== null && c.docDate !== ddmmyyyy(s.invoiceDate));
   if (!differs) return null;
   const what = [c.buyerGstin ? `buyer ${c.buyerGstin}` : null, c.total !== null ? `total ₹${c.total.toFixed(2)}` : null, c.docDate ? `dated ${c.docDate}` : null].filter(Boolean).join(", ");
-  return `Invoice number ${s.invoiceNo} was already e-invoiced for a different invoice (${what}) — most likely in your other billing software. ${reuse}`;
+  return `Invoice number ${s.invoiceNo} was already e-invoiced for a different invoice (${what}). Most likely in your other billing software. ${reuse}`;
 }
 
 /** Portal error number in a message ("2150 : Duplicate IRN" → "2150"). */

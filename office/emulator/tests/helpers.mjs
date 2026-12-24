@@ -100,6 +100,7 @@ export const denied = (promise) => assert.rejects(promise, /permission|PERMISSIO
 export const rejectsWith = (promise, code, pattern) =>
   assert.rejects(promise, (err) => {
     assert.equal(err.code, `functions/${code}`);
-    if (pattern) assert.match(err.message, pattern);
+    // Case-insensitive: a message's wording may start a new sentence (no em dashes in the app).
+    if (pattern) assert.match(err.message, pattern instanceof RegExp && !pattern.flags.includes("i") ? new RegExp(pattern.source, pattern.flags + "i") : pattern);
     return true;
   });

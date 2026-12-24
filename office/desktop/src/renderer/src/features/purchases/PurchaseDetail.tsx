@@ -108,7 +108,7 @@ export function PurchaseDetail() {
             </Banner>
           ) : null}
           {cancelled && p.cancel?.replacedBy ? (
-            <Banner tone="warning" title={`Changed — replaced by ${p.cancel.replacedBy.ref}`}>
+            <Banner tone="warning" title={`Changed. Replaced by ${p.cancel.replacedBy.ref}`}>
               Changed on {p.cancel.day} by {p.cancel.by}. The stock and the money paid moved to{" "}
               <Link className="font-medium underline" to={`/purchases/${p.cancel.replacedBy.purchaseId}`}>{p.cancel.replacedBy.ref}</Link>.
             </Banner>

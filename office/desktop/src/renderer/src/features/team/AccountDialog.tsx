@@ -38,7 +38,7 @@ export function AccountDialog({ account, roles, onClose }: { account: OfficeAcco
 
   async function save() {
     if (!name.trim()) return setError("Type the person's name.");
-    if (creating && !EMAIL.test(email.trim())) return setError("Type a valid email address — they sign in with it.");
+    if (creating && !EMAIL.test(email.trim())) return setError("Type a valid email address. They sign in with it.");
     if (creating && password.length < MIN_PASSWORD) return setError(`The password needs at least ${MIN_PASSWORD} characters.`);
     if (!role) return setError("Choose a role.");
     setBusy(true);
@@ -136,7 +136,7 @@ export function AccountDialog({ account, roles, onClose }: { account: OfficeAcco
         ) : null}
       </div>
 
-      <Field label="Role" htmlFor="acc-role" help={self ? "You can't change your own role — another Admin has to." : "The rights come from the role. Change the role's rights on the Roles tab."}>
+      <Field label="Role" htmlFor="acc-role" help={self ? "You can't change your own role. Another Admin has to." : "The rights come from the role. Change the role's rights on the Roles tab."}>
         <Select id="acc-role" value={roleId} onChange={(e) => setRoleId(e.target.value)} disabled={self}>
           {!role ? <option value={roleId}>Choose a role (theirs was removed)</option> : null}
           {roles.map((r) => (

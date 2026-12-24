@@ -103,7 +103,7 @@ export async function readJournalItems(
     if (!snap.exists || !d || d.deleted === true) {
       throw new HttpsError("not-found", `Stock item "${ids[i]}" doesn't exist.`);
     }
-    if (!d.baseUnit) bad(`${String(d.name ?? ids[i])} has no unit yet — an Admin must set it before stock can be recorded.`);
+    if (!d.baseUnit) bad(`${String(d.name ?? ids[i])} has no unit yet. An Admin must set it before stock can be recorded.`);
     items.set(ids[i], {
       name: String(d.name ?? ids[i]),
       kind: String(d.kind ?? ""),
@@ -149,7 +149,7 @@ export function writeJournal(
     let qty: number;
     if (line.kind === "OPENING") {
       if (item.hasHistory || item.onHand !== 0) {
-        bad(`Line ${i + 1}: ${item.name} already has stock history — use a count correction instead.`);
+        bad(`Line ${i + 1}: ${item.name} already has stock history. Use a count correction instead.`);
       }
       type = "OPENING";
       qty = line.qtyMilli;
@@ -159,7 +159,7 @@ export function writeJournal(
       qty = line.kind === "IN" ? line.qtyMilli : -line.qtyMilli;
     } else if (line.kind === "MADE") {
       if (!MADE_KINDS.includes(item.kind)) {
-        bad(`Line ${i + 1}: only products, premixes and blends are made — ${item.name} isn't one.`);
+        bad(`Line ${i + 1}: only products, premixes and blends are made. ${item.name} isn't one.`);
       }
       type = "PRODUCTION_IN";
       qty = line.qtyMilli;

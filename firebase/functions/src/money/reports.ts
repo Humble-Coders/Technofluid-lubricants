@@ -74,7 +74,7 @@ export const getRegisterStatement = onCall({region: "us-central1", secrets: HL_S
     throw new HttpsError("unavailable", plainHlMessage(e));
   }
   if (!accountId) {
-    if (isMain) throw new HttpsError("failed-precondition", "Not saved to the books yet — there's no history until it is.");
+    if (isMain) throw new HttpsError("failed-precondition", "Not saved to the books yet. There's no history until it is.");
     return {registerId, from, to, openingPaise: 0, rows: [], inPaise: 0, outPaise: 0, closingPaise: 0, hasMore: false, page};
   }
 

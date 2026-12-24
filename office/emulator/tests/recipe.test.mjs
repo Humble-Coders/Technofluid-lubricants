@@ -97,7 +97,7 @@ describe("asking for a change", () => {
   });
 
   test("a changed recipe must total exactly 100% (lines without a % don't count)", async () => {
-    await rejectsWith(ask(admin, [{ code: "n4", percent: 90 }, { code: "ppd", percent: 5 }]), "invalid-argument", /95% — they must make exactly 100%/);
+    await rejectsWith(ask(admin, [{ code: "n4", percent: 90 }, { code: "ppd", percent: 5 }]), "invalid-argument", /95%\. They must make exactly 100%/);
     await rejectsWith(ask(admin, [{ code: "n4", percent: 90 }, { code: "ppd", percent: 20 }]), "invalid-argument", /110%/);
     await rejectsWith(ask(admin, [{ code: "w70", percent: null }]), "invalid-argument", /0%/);
   });

@@ -41,7 +41,7 @@ export const decideRecipeChange = onCall({region: "us-central1"}, async (request
       if (!sameRecipe(pool.recipe, req.currentRecipe ?? [])) {
         throw new HttpsError(
           "failed-precondition",
-          "The recipe has changed since this was asked for — reject it and ask again.",
+          "The recipe has changed since this was asked for. Reject it and ask again.",
         );
       }
       // Only an Admin sets alternates, so the pool's current ones (that still fit) stay.
