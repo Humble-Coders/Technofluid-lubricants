@@ -4,7 +4,8 @@ import { FilterSelect, Input } from "@/components/ui";
 
 /**
  * The one date filter every list uses: quick ranges, one chosen day ("On a day…") or any
- * range ("Custom…"), and newest/oldest first. `useDateRange` gives the dates and the controls
+ * range (the From / To boxes are always shown; typing in them makes a custom range), and
+ * newest/oldest first. `useDateRange` gives the dates and the controls
  * to put in a toolbar.
  */
 export type DatePreset = "today" | "yesterday" | "week" | "month" | "lastMonth" | "fy" | "day" | "custom";
@@ -65,11 +66,36 @@ export function useDateRange(initial: DatePreset = "month", opts: { order?: bool
     <>
       <FilterSelect label="Dates" value={preset} onChange={(v) => setPreset(v as DatePreset)} active={preset !== initial} options={OPTIONS} />
       {preset === "day" ? <Input type="date" value={day} min={opts.earliest} max={today} onChange={(e) => e.target.value && setDay(e.target.value)} aria-label="Day" className="w-36" /> : null}
-      {preset === "custom" ? (
+      {preset !== "day" ? (
+        // The range is always in view; typing a date turns it into a custom range.
         <span className="flex items-center gap-1.5">
-          <Input type="date" value={custom[0]} min={opts.earliest} max={custom[1]} onChange={(e) => e.target.value && setCustom([e.target.value, custom[1]])} aria-label="From" className="w-36" />
+          <Input
+            type="date"
+            value={from}
+            min={opts.earliest}
+            max={to}
+            onChange={(e) => {
+              if (!e.target.value) return;
+              setCustom([e.target.value, to]);
+              setPreset("custom");
+            }}
+            aria-label="From"
+            className="w-36"
+          />
           <span className="text-ink-muted">to</span>
-          <Input type="date" value={custom[1]} min={custom[0]} max={today} onChange={(e) => e.target.value && setCustom([custom[0], e.target.value])} aria-label="To" className="w-36" />
+          <Input
+            type="date"
+            value={to}
+            min={from}
+            max={today}
+            onChange={(e) => {
+              if (!e.target.value) return;
+              setCustom([from, e.target.value]);
+              setPreset("custom");
+            }}
+            aria-label="To"
+            className="w-36"
+          />
         </span>
       ) : null}
       {opts.order ? (
@@ -87,9 +113,14 @@ export function useDateRange(initial: DatePreset = "month", opts: { order?: bool
     </>
   );
 
+  const short = (ymd: string) => new Date(`${ymd}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+  /** The chosen dates in words: "Today", "This month", "On 12 Dec", "1 Dec to 24 Dec". */
+  const label = preset === "day" ? (day === today ? "Today" : `On ${short(day)}`) : preset === "custom" ? (from === to ? `On ${short(from)}` : `${short(from)} to ${short(to)}`) : (OPTIONS.find(([k]) => k === preset)?.[1] ?? "");
+
   return {
     from,
     to,
+    label,
     order,
     controls,
     changed: preset !== initial || order !== firstOrder,

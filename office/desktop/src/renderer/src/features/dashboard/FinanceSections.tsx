@@ -1,14 +1,15 @@
 import clsx from "clsx";
-import { ArrowDownLeft, ArrowUpRight, Banknote, ChevronRight, Landmark, Link2Off, Pencil, ReceiptIndianRupee, RefreshCw, Wallet } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Banknote, ChevronRight, Landmark, Link2Off, Pencil, ReceiptIndianRupee, RefreshCw, Truck, Users, Wallet } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
-import { formatINR, indiaDate } from "@technofluid/core";
+import { formatINR, isCancelled, type MoneyAccountRef } from "@technofluid/core";
 import { Badge, Banner, Button, IconButton, LoadingState, Section } from "@/components/ui";
-import { SummaryCard, SummaryCards } from "@/components/SummaryCard";
+import { SummaryCard } from "@/components/SummaryCard";
+import { usePurchases } from "@/hooks/usePurchases";
 import { useSales } from "@/hooks/useSales";
 import { CorrectionDialog } from "@/features/money/MoneyForms";
 import { useEntities, useEntityBalances } from "@/hooks/useEntities";
-import { useRegisterBalances, useRegisters } from "@/hooks/useMoney";
+import { useMoneyEntries, useRegisterBalances, useRegisters } from "@/hooks/useMoney";
 import type { RegisterRow } from "@/services/moneyService";
 
 /**
@@ -17,7 +18,7 @@ import type { RegisterRow } from "@/services/moneyService";
  * balance (click to see its entries; Admins get a pencil to correct a balance). Balances come
  * from the books (Humble Ledger); one not known yet shows "-", never a fake ₹0.00.
  */
-export function FinanceSections({ isAdmin, canSeeSales }: { isAdmin: boolean; canSeeSales: boolean }) {
+export function FinanceSections({ isAdmin, canSeeSales, from, to, rangeLabel }: { isAdmin: boolean; canSeeSales: boolean; from: string; to: string; rangeLabel: string }) {
   const navigate = useNavigate();
   const registers = useRegisters();
   const books = useRegisterBalances();
@@ -25,8 +26,9 @@ export function FinanceSections({ isAdmin, canSeeSales }: { isAdmin: boolean; ca
   const [savedKey, setSavedKey] = useState(0);
   const partyBooks = useEntityBalances(savedKey);
   const [correcting, setCorrecting] = useState<RegisterRow | null>(null);
-  const today = indiaDate();
-  const sales = useSales(today, today);
+  const sales = useSales(from, to);
+  const purchases = usePurchases(from, to);
+  const entries = useMoneyEntries(from, to);
 
   const regs = useMemo(() => (registers.status === "ready" ? registers.data.filter((r) => r.isActive && !r.placeholder) : []), [registers]);
   const cash = regs.filter((r) => r.kind === "CASH");
@@ -85,8 +87,23 @@ export function FinanceSections({ isAdmin, canSeeSales }: { isAdmin: boolean; ca
 
   const allMoney = totalOf(regs);
   const openAccount = (r: RegisterRow) => navigate(`/payments/registers/${r.id}`, { state: { back: { to: "/", label: "Dashboard" } } });
-  const todaySales = sales.status === "ready" ? sales.data.filter((s) => s.status === "ACTIVE") : null;
-  const soldToday = todaySales ? todaySales.reduce((sum, s) => sum + s.totals.grandTotalPaise, 0) : null;
+  const liveSales = sales.status === "ready" ? sales.data.filter((s) => s.status === "ACTIVE") : null;
+  const sold = liveSales ? liveSales.reduce((sum, s) => sum + s.totals.grandTotalPaise, 0) : null;
+  // Money that really moved in these dates: paid with an invoice or bill, plus money in & out
+  // entries (a reversed one stops counting; money moved between our own accounts doesn't count).
+  const moved = useMemo(() => {
+    if (sales.status !== "ready" || purchases.status !== "ready" || entries.status !== "ready") return null;
+    const isOwn = (s: MoneyAccountRef) => s.kind === "CASH" || s.kind === "BANK";
+    let inPaise = sales.data.reduce((sum, s) => sum + s.payments.filter((p) => !p.carried).reduce((a, p) => a + p.amountPaise, 0), 0);
+    let outPaise = purchases.data.reduce((sum, p) => sum + p.payments.filter((x) => !x.carried).reduce((a, x) => a + x.amountPaise, 0), 0);
+    for (const e of entries.data) {
+      if (e.reversesEntryId || isCancelled(e, e.mirrorStatus) || e.isCorrection) continue;
+      if (isOwn(e.to) && !isOwn(e.from)) inPaise += e.amountPaise;
+      else if (isOwn(e.from) && !isOwn(e.to)) outPaise += e.amountPaise;
+    }
+    return { inPaise, outPaise };
+  }, [sales, purchases, entries]);
+  const movedLoading = sales.status === "loading" || purchases.status === "loading" || entries.status === "loading";
 
   return (
     <>
@@ -104,7 +121,41 @@ export function FinanceSections({ isAdmin, canSeeSales }: { isAdmin: boolean; ca
         </Banner>
       ) : null}
 
-      <SummaryCards className="mb-2">
+      <h2 className="mb-3 text-title font-semibold text-ink">{rangeLabel}</h2>
+      <div className="mb-8 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {canSeeSales ? (
+          <SummaryCard
+            icon={<ReceiptIndianRupee />}
+            tone="info"
+            label="Sold"
+            value={sold === null ? "-" : formatINR(sold)}
+            loading={sales.status === "loading"}
+            sub={liveSales ? `${liveSales.length} ${liveSales.length === 1 ? "invoice" : "invoices"}` : undefined}
+            onClick={() => navigate("/sales")}
+          />
+        ) : null}
+        <SummaryCard
+          icon={<ArrowDownLeft />}
+          tone="success"
+          label="Money received"
+          value={moved ? formatINR(moved.inPaise) : "-"}
+          loading={movedLoading}
+          sub="Into cash & bank"
+          onClick={() => navigate("/payments")}
+        />
+        <SummaryCard
+          icon={<ArrowUpRight />}
+          tone="warning"
+          label="Money paid out"
+          value={moved ? formatINR(moved.outPaise) : "-"}
+          loading={movedLoading}
+          sub="To suppliers and expenses"
+          onClick={() => navigate("/payments")}
+        />
+      </div>
+
+      <h2 className="mb-3 text-title font-semibold text-ink">Right now</h2>
+      <div className="mb-2 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <SummaryCard
           icon={<Wallet />}
           tone="brand"
@@ -114,19 +165,8 @@ export function FinanceSections({ isAdmin, canSeeSales }: { isAdmin: boolean; ca
           sub={`Cash ${totalOf(cash) === null ? "-" : formatINR(totalOf(cash)!)} · Bank ${totalOf(bank) === null ? "-" : formatINR(totalOf(bank)!)}`}
           onClick={() => navigate("/payments")}
         />
-        {canSeeSales ? (
-          <SummaryCard
-            icon={<ReceiptIndianRupee />}
-            tone="info"
-            label="Sold today"
-            value={soldToday === null ? "-" : formatINR(soldToday)}
-            loading={sales.status === "loading"}
-            sub={todaySales ? `${todaySales.length} ${todaySales.length === 1 ? "invoice" : "invoices"}` : undefined}
-            onClick={() => navigate("/sales")}
-          />
-        ) : null}
         <SummaryCard
-          icon={<ArrowDownLeft />}
+          icon={<Users />}
           tone="success"
           label="Customers owe you"
           value={owed ? formatINR(owed.toReceive) : "-"}
@@ -135,7 +175,7 @@ export function FinanceSections({ isAdmin, canSeeSales }: { isAdmin: boolean; ca
           onClick={() => navigate("/customers?show=receivable")}
         />
         <SummaryCard
-          icon={<ArrowUpRight />}
+          icon={<Truck />}
           tone="warning"
           label="You owe suppliers"
           value={owed ? formatINR(owed.toGive) : "-"}
@@ -143,7 +183,7 @@ export function FinanceSections({ isAdmin, canSeeSales }: { isAdmin: boolean; ca
           sub={owed ? `${owed.giveCount} ${owed.giveCount === 1 ? "supplier" : "suppliers"}` : undefined}
           onClick={() => navigate("/customers?show=payable")}
         />
-      </SummaryCards>
+      </div>
 
       <Section
         title="Cash & bank accounts"

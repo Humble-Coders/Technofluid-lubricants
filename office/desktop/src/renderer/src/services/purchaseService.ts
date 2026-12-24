@@ -25,7 +25,7 @@ export interface PurchaseRow {
   freight: PurchaseFreight | null;
   totals: PurchaseTotals;
   billTotalPaise: number;
-  payments: { registerId: string; kind: "CASH" | "BANK"; name: string; amountPaise: number; hlTxnId: string | null }[];
+  payments: { registerId: string; kind: "CASH" | "BANK"; name: string; amountPaise: number; hlTxnId: string | null; carried?: boolean }[];
   paidAtPurchasePaise: number;
   stockAlreadyCounted: boolean;
   note: string | null;

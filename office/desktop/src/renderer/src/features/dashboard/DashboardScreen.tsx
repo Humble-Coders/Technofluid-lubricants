@@ -7,6 +7,7 @@ import { useStaff } from "@/features/auth/session";
 import { useProducts } from "@/hooks/useProducts";
 import { FinanceSections } from "./FinanceSections";
 import { CompanySwitcher } from "@/features/companies/CompanySwitcher";
+import { useDateRange } from "@/components/DateRangeFilter";
 
 function greeting(): string {
   const h = new Date().getHours();
@@ -26,6 +27,7 @@ export function DashboardScreen() {
   const prices = canSeePrices(access);
   const products = useProducts({ withPrices: prices });
   const seesMoney = canOpen(access, "/payments");
+  const dates = useDateRange("today");
 
   const attention = useMemo(() => {
     if (products.status !== "ready") return [];
@@ -62,7 +64,12 @@ export function DashboardScreen() {
       ) : null}
 
       {/* Money first for Admin and Accounts; Stock & Production never sees money. */}
-      {seesMoney ? <FinanceSections isAdmin={role === "admin"} canSeeSales={canOpen(access, "/sales")} /> : null}
+      {seesMoney ? (
+        <>
+          <div className="mb-4 flex flex-wrap items-center gap-2">{dates.controls}</div>
+          <FinanceSections isAdmin={role === "admin"} canSeeSales={canOpen(access, "/sales")} from={dates.from} to={dates.to} rangeLabel={dates.label} />
+        </>
+      ) : null}
 
       {attention.length ? (
         <Section title="Needs attention">
