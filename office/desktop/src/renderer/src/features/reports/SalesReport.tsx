@@ -1,4 +1,5 @@
-import { Check, ReceiptIndianRupee } from "lucide-react";
+import { Check, IndianRupee, Package, Percent, ReceiptIndianRupee } from "lucide-react";
+import { SummaryCard, SummaryCards } from "@/components/SummaryCard";
 import { useState } from "react";
 import { formatINR, milliCsv, paiseCsv, toCsv, type SalesGroupBy } from "@technofluid/core";
 import { Banner, EmptyState, FilterSelect, Segmented, StatTiles, Table, Td, Th, Tr } from "@/components/ui";
@@ -55,12 +56,12 @@ export function SalesReportView() {
       <NotReady state={state} onRetry={refresh} />
       {r ? (
         <>
-          <StatTiles>
-            <Stat label="Invoices" value={String(r.invoiceCount)} hint={r.cancelledCount ? `${r.cancelledCount} cancelled left out` : `${from} – ${to}`} />
-            <Stat label="Taxable value" value={formatINR(r.totals.taxablePaise)} />
-            <Stat label="GST" value={formatINR(r.totals.gstPaise)} />
-            <Stat label="Total billed" value={formatINR(r.totals.totalPaise)} />
-          </StatTiles>
+          <SummaryCards className="mb-8">
+            <SummaryCard icon={<IndianRupee />} tone="brand" label="Total sold (with GST)" value={formatINR(r.totals.totalPaise)} sub={from === to ? `On ${from}` : `${from} to ${to}`} />
+            <SummaryCard icon={<ReceiptIndianRupee />} tone="info" label="Invoices" value={String(r.invoiceCount)} sub={r.cancelledCount ? `${r.cancelledCount} cancelled, not counted` : "None cancelled"} />
+            <SummaryCard icon={<Package />} label="Before GST" value={formatINR(r.totals.taxablePaise)} sub="What the goods and freight came to" />
+            <SummaryCard icon={<Percent />} label="GST" value={formatINR(r.totals.gstPaise)} sub="Tax collected on these sales" />
+          </SummaryCards>
 
           {r.invoiceCount === 0 ? (
             <EmptyState icon={<ReceiptIndianRupee />} title="No invoices in these dates">
@@ -75,7 +76,7 @@ export function SalesReportView() {
                     <Th>{h2}</Th>
                     <Th align="right">Packs</Th>
                     <Th align="right">Quantity</Th>
-                    <Th align="right">Taxable</Th>
+                    <Th align="right">Before GST</Th>
                     <Th align="right">GST</Th>
                     <Th align="right">Total</Th>
                   </tr>

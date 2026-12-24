@@ -1,5 +1,6 @@
 import clsx from "clsx";
-import { Wallet } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Wallet } from "lucide-react";
+import { SummaryCard } from "@/components/SummaryCard";
 import { Fragment, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { AGE_BUCKET_LABEL, AGE_BUCKETS, formatINR, paiseCsv, toCsv, type AgeBucket, type PartyOwed } from "@technofluid/core";
@@ -65,15 +66,18 @@ export function MoneyOwedReportView() {
       <NotReady state={state} onRetry={refresh} />
       {r ? (
         <>
-          <StatTiles>
-            <Stat label="Owed to us" value={formatINR(r.owedToUsPaise)} hint={`${r.owedToUs.length} ${r.owedToUs.length === 1 ? "party" : "parties"} · from the books`} />
-            <Stat label="We owe" value={formatINR(r.weOwePaise)} hint={`${r.weOwe.length} ${r.weOwe.length === 1 ? "party" : "parties"} · from the books`} />
-          </StatTiles>
+          <div className="mb-8 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <SummaryCard icon={<ArrowDownLeft />} tone="success" label="Customers owe you" value={formatINR(r.owedToUsPaise)} sub={`${r.owedToUs.length} ${r.owedToUs.length === 1 ? "name" : "names"}`} onClick={() => setSide("owedToUs")} />
+            <SummaryCard icon={<ArrowUpRight />} tone="warning" label="You owe suppliers" value={formatINR(r.weOwePaise)} sub={`${r.weOwe.length} ${r.weOwe.length === 1 ? "name" : "names"}`} onClick={() => setSide("weOwe")} />
+          </div>
+
+          <h3 className="mb-1 text-title font-semibold text-ink">How long it's been unpaid</h3>
+          <p className="mb-3 text-label text-ink-muted">Click any amount to see the invoices or bills behind it. Over 90 days is in red.</p>
 
           <Table>
             <thead>
               <tr>
-                <Th>Still due, by age</Th>
+                <Th>Unpaid</Th>
                 {AGE_BUCKETS.map((b) => (
                   <Th key={b} align="right">
                     {AGE_BUCKET_LABEL[b]}
@@ -85,15 +89,15 @@ export function MoneyOwedReportView() {
             <tbody>
               {(
                 [
-                  ["invoices", "Open invoices (owed to us)", r.invoiceAgeing, null],
-                  ["bills", "Open bills (we owe)", r.billAgeing, null],
-                  ["ledger", "Open ledger (not against an invoice or bill)", r.ledgerAgeing, OPEN_LEDGER_HELP],
+                  ["invoices", "Customers' unpaid invoices", r.invoiceAgeing, null],
+                  ["bills", "Your unpaid supplier bills", r.billAgeing, null],
+                  ["ledger", "Other balances", r.ledgerAgeing, OPEN_LEDGER_HELP],
                 ] as const
               ).map(([kind, label, ageing, help]) => (
                 <Tr key={kind} onOpen={() => setDrill({ kind, bucket: null })} selected={drill?.kind === kind} title="Click to see each one">
                   <Td title={help ?? undefined}>
                     <span className="underline-offset-2 hover:underline">{label}</span>
-                    {help ? <div className="text-label text-ink-muted">+ owed to us · − advances and credit, or we owe</div> : null}
+                    {help ? <div className="text-label text-ink-muted">Advances, opening balances, payments not against an invoice</div> : null}
                   </Td>
                   {AGE_BUCKETS.map((b) => (
                     <Td key={b} num>
@@ -128,8 +132,8 @@ export function MoneyOwedReportView() {
               value={side}
               onChange={setSide}
               options={[
-                ["owedToUs", `Owed to us (${r.owedToUs.length})`],
-                ["weOwe", `We owe (${r.weOwe.length})`],
+                ["owedToUs", `Customers owe you (${r.owedToUs.length})`],
+                ["weOwe", `You owe (${r.weOwe.length})`],
               ]}
             />
             <FilterPill active={showZero} onClick={() => setShowZero(!showZero)}>

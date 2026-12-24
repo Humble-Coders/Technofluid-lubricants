@@ -1,8 +1,8 @@
-import { ArrowRight, Boxes, Package, ReceiptIndianRupee, Users } from "lucide-react";
+import { Boxes, ChevronRight, FileWarning, Plus, ReceiptIndianRupee, ShoppingCart, Tag, Truck, Wallet } from "lucide-react";
 import { useMemo } from "react";
-import { Link } from "react-router";
-import { Page, PageHeader, Section, StatTile, StatTiles } from "@/components/ui";
-import { canOpen, canSeePrices, navFor } from "@/lib/access";
+import { Link, useNavigate } from "react-router";
+import { Button, Page, PageHeader, Section } from "@/components/ui";
+import { canOpen, canSeePrices } from "@/lib/access";
 import { useStaff } from "@/features/auth/session";
 import { useProducts } from "@/hooks/useProducts";
 import { FinanceSections } from "./FinanceSections";
@@ -13,70 +13,77 @@ function greeting(): string {
   return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 }
 
+const todayText = () => new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+
+/**
+ * The first screen: the day's headline figures as cards (money in cash & bank, sold today,
+ * what customers owe and what we owe), the cash & bank accounts, the everyday actions as
+ * buttons, and a short list of what needs attention. Only what this login may open shows.
+ */
 export function DashboardScreen() {
+  const navigate = useNavigate();
   const { profile, role, access } = useStaff();
-  const products = useProducts({ withPrices: canSeePrices(access) });
-  const items = navFor(access);
+  const prices = canSeePrices(access);
+  const products = useProducts({ withPrices: prices });
   const seesMoney = canOpen(access, "/payments");
 
-  const stats = useMemo(() => {
-    if (products.status !== "ready") return null;
+  const attention = useMemo(() => {
+    if (products.status !== "ready") return [];
     const list = products.data;
-    return {
-      variants: list.length,
-      pools: new Set(list.map((p) => p.productKey)).size,
-      unpriced: list.filter((p) => p.dealerPricePaise === null).length,
-    };
-  }, [products]);
+    const unpriced = prices ? list.filter((p) => p.dealerPricePaise === null).length : 0;
+    const noHsn = new Set(list.filter((p) => !/^(\d{6}|\d{8})$/.test(p.hsnCode ?? "")).map((p) => p.productKey)).size;
+    return [
+      unpriced ? { key: "price", icon: Tag, text: `${unpriced.toLocaleString("en-IN")} product packs have no price yet`, hint: "They can't be billed until priced", to: "/to-fill" } : null,
+      noHsn && canOpen(access, "/products") ? { key: "hsn", icon: FileWarning, text: `${noHsn.toLocaleString("en-IN")} products have no HSN code`, hint: "Needed for e-invoices (also asked while billing)", to: "/products" } : null,
+    ].filter((x): x is NonNullable<typeof x> => x !== null && canOpen(access, x.to));
+  }, [products, prices, access]);
 
-  const quick = [
-    { to: "/sales", label: "New sale", icon: ReceiptIndianRupee, hint: "Bill a customer" },
-    { to: "/customers", label: "Customers", icon: Users, hint: "Balances and statements" },
-    { to: "/stock", label: "Stock", icon: Boxes, hint: "What's in the warehouse" },
-    { to: "/products", label: "Products", icon: Package, hint: "Packs, prices, recipes" },
-  ].filter((q) => items.some((i) => i.path === q.to));
+  const actions = [
+    { to: "/sales/new", label: "New sale", icon: ReceiptIndianRupee, primary: true },
+    { to: "/payments", label: "Record money", icon: Wallet },
+    { to: "/purchases/new", label: "New purchase", icon: Truck },
+    { to: "/expenses", label: "Add expense", icon: ShoppingCart },
+    { to: "/stock", label: "Stock", icon: Boxes },
+  ].filter((a) => canOpen(access, a.to));
 
   return (
     <Page>
-      <PageHeader title={`${greeting()}, ${profile.name.split(" ")[0]}`} subtitle={access.roleName} />
+      <PageHeader title={`${greeting()}, ${profile.name.split(" ")[0]}`} subtitle={todayText()} />
       <CompanySwitcher variant="page" />
 
-      {/* Money first for Admin and Accounts; Stock & Production never sees money. */}
-      {seesMoney ? <FinanceSections isAdmin={role === "admin"} /> : null}
-      <Section title="Products">
-      <StatTiles>
-        <StatTile label="Products on sale" value={stats?.variants.toLocaleString("en-IN")} loading={!stats} hint="Grade × pack combinations" />
-        <StatTile label="Stock pools" value={stats?.pools.toLocaleString("en-IN")} loading={!stats} hint="Product + grade; all packs share one" />
-        {canSeePrices(access) ? (
-          <StatTile
-            label="Still need a price"
-            value={stats?.unpriced.toLocaleString("en-IN")}
-            loading={!stats}
-            hint="Can't be billed until priced"
-            tone={stats?.unpriced ? "warning" : undefined}
-          />
-        ) : null}
-      </StatTiles>
-      </Section>
-
-      <Section title="Jump to">
-        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-          {quick.map((q) => (
-            <Link
-              key={q.to}
-              to={q.to}
-              className="group flex flex-col gap-2 rounded-sheet border border-line bg-surface p-4 shadow-card transition-colors hover:border-accent/40 hover:bg-accent-50"
-            >
-              <q.icon className="size-5 text-accent" />
-              <span className="flex items-center gap-1 text-body font-semibold text-ink">
-                {q.label}
-                <ArrowRight className="size-4 opacity-0 transition-opacity group-hover:opacity-100" />
-              </span>
-              <span className="text-label text-ink-muted">{q.hint}</span>
-            </Link>
+      {actions.length ? (
+        <div className="mb-8 flex flex-wrap gap-2">
+          {actions.map((a) => (
+            <Button key={a.to} variant={a.primary ? "primary" : "secondary"} icon={a.primary ? <Plus /> : <a.icon />} onClick={() => navigate(a.to)}>
+              {a.label}
+            </Button>
           ))}
         </div>
-      </Section>
+      ) : null}
+
+      {/* Money first for Admin and Accounts; Stock & Production never sees money. */}
+      {seesMoney ? <FinanceSections isAdmin={role === "admin"} canSeeSales={canOpen(access, "/sales")} /> : null}
+
+      {attention.length ? (
+        <Section title="Needs attention">
+          <ul className="overflow-hidden rounded-sheet border border-line bg-surface">
+            {attention.map((a) => (
+              <li key={a.key} className="border-b border-line-row last:border-b-0">
+                <Link to={a.to} className="group flex min-h-14 items-center gap-3 px-4 py-2 hover:bg-hover">
+                  <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-warning-soft text-warning [&_svg]:size-4" aria-hidden>
+                    <a.icon />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-body font-medium text-ink">{a.text}</span>
+                    <span className="block text-caption text-ink-subtle">{a.hint}</span>
+                  </span>
+                  <ChevronRight className="size-4 shrink-0 text-ink-faint group-hover:text-accent" aria-hidden />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
     </Page>
   );
 }

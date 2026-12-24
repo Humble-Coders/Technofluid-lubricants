@@ -1,4 +1,5 @@
-import { Boxes } from "lucide-react";
+import { Boxes, CircleHelp, TriangleAlert } from "lucide-react";
+import { SummaryCard } from "@/components/SummaryCard";
 import { useMemo, useState } from "react";
 import { formatINR, formatQuantity, milliCsv, paiseCsv, toCsv, inOtherUnit } from "@technofluid/core";
 import { Badge, EmptyState, FilterPill, FilterSelect, SearchInput, StatTiles, Table, Td, Th, Tr } from "@/components/ui";
@@ -66,11 +67,11 @@ export function StockValueReportView() {
       <NotReady state={state} onRetry={refresh} />
       {r ? (
         <>
-          <StatTiles>
-            <Stat label="Stock value (ex-GST)" value={formatINR(r.totalPaise)} hint={canSeeCosts(access) ? "Cost price (else running average) × on hand" : "Average purchase price × on hand"} />
-            <Stat label="In stock, no cost yet" value={String(noCostInStock)} tone={noCostInStock ? "warning" : undefined} hint={canSeeCosts(access) ? "Not in the total (no cost price, never bought)" : "Not in the total (never bought on a bill)"} />
-            <Stat label="Below zero" value={String(r.belowZeroCount)} tone={r.belowZeroCount ? "warning" : undefined} hint="Not in the total" />
-          </StatTiles>
+          <div className="mb-8 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <SummaryCard icon={<Boxes />} tone="brand" label="Stock is worth (before GST)" value={formatINR(r.totalPaise)} sub={canSeeCosts(access) ? "Cost price × what's in stock" : "Average purchase price × what's in stock"} />
+            <SummaryCard icon={<CircleHelp />} tone={noCostInStock ? "warning" : "neutral"} label="Items with no cost yet" value={String(noCostInStock)} sub="Not counted in the worth" />
+            <SummaryCard icon={<TriangleAlert />} tone={r.belowZeroCount ? "danger" : "neutral"} label="Items below zero" value={String(r.belowZeroCount)} sub="Sold more than recorded. Not counted" />
+          </div>
 
           {rows.length === 0 ? (
             <EmptyState icon={<Boxes />} title="No item matches">
