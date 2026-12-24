@@ -85,7 +85,7 @@ export const createCompany = onCall(OPTS, async (request) => {
     const source = input.copyFrom ? companies.find((c) => c.id === input.copyFrom?.companyId) : null;
     if (input.copyFrom && !source) throw new HttpsError("not-found", "The company to copy from doesn't exist.");
     if (source?.accessLost) throw new HttpsError("failed-precondition", `The app can no longer open ${source.name} in Humble Ledger.`);
-    if (source && !source.hlCompanyId) throw new HttpsError("failed-precondition", `${source.name} isn't linked to Humble Ledger yet — open Companies once to refresh the list.`);
+    if (source && !source.hlCompanyId) throw new HttpsError("failed-precondition", `${source.name} isn't linked to Humble Ledger yet. Open Companies once to refresh the list.`);
 
     const carry = input.copyFrom?.carry ?? null;
     if (carry && source) {
@@ -238,7 +238,7 @@ export const closeCompanyYear = onCall(OPTS, async (request) => {
   const companyId = companyIdOf(d);
   if (!isDay(d.lockedThrough)) bad("Close up to which date? (like 2027-03-31)");
   const day = d.lockedThrough as string;
-  if (day > indiaToday()) bad("A year can only be closed once it has ended — the date can't be in the future.");
+  if (day > indiaToday()) bad("A year can only be closed once it has ended. The date can't be in the future.");
   try {
     const company = await loadCompany(db, companyId);
     if (company.lockedThrough && day <= company.lockedThrough) {
@@ -248,7 +248,7 @@ export const closeCompanyYear = onCall(OPTS, async (request) => {
     if (waiting.length) {
       throw new HttpsError(
         "failed-precondition",
-        `${waiting.length} record(s) dated on or before ${prettyDay(day)} haven't reached the books yet (${waiting.slice(0, 5).join(", ")}${waiting.length > 5 ? ", …" : ""}). Fix or retry them first — once the year is closed, the books would refuse them.`,
+        `${waiting.length} record(s) dated on or before ${prettyDay(day)} haven't reached the books yet (${waiting.slice(0, 5).join(", ")}${waiting.length > 5 ? ", …" : ""}). Fix or retry them first. Once the year is closed, the books would refuse them.`,
         {code: "NOT_IN_BOOKS_YET"},
       );
     }
@@ -257,7 +257,7 @@ export const closeCompanyYear = onCall(OPTS, async (request) => {
     await db.collection(COMPANIES).doc(company.id).set({lockedThrough: lock.lockedThrough, lockHistory: lock.history.slice(0, 20), updatedAt: FieldValue.serverTimestamp()}, {merge: true});
     return {lockedThrough: lock.lockedThrough};
   } catch (e) {
-    throw refusal(e, {LOCK_DATE_IN_FUTURE: "A year can only be closed once it has ended — the date can't be in the future."});
+    throw refusal(e, {LOCK_DATE_IN_FUTURE: "A year can only be closed once it has ended. The date can't be in the future."});
   }
 });
 
@@ -288,7 +288,7 @@ export const getGroupReport = onCall(OPTS, async (request) => {
     const byOurs = new Map<string, string>();
     for (const id of ids) {
       const c = companies.find((x) => x.id === id);
-      if (!c?.hlCompanyId) throw new HttpsError("failed-precondition", "One of the companies isn't linked to Humble Ledger — open Companies to refresh the list.");
+      if (!c?.hlCompanyId) throw new HttpsError("failed-precondition", "One of the companies isn't linked to Humble Ledger. Open Companies to refresh the list.");
       byOurs.set(id, c.hlCompanyId);
     }
     const toOurs = new Map([...byOurs.entries()].map(([ours, hl]) => [hl, ours]));
@@ -311,7 +311,7 @@ export const getGroupReport = onCall(OPTS, async (request) => {
     };
   } catch (e) {
     throw refusal(e, {
-      CARRIED_FORWARD_PAIR: "A year and the year it was carried from can't be added together in a balance sheet or trial balance — it would count the same money twice. Leave one of them out (the P&L can show both).",
+      CARRIED_FORWARD_PAIR: "A year and the year it was carried from can't be added together in a balance sheet or trial balance. It would count the same money twice. Leave one of them out (the P&L can show both).",
       CURRENCY_MISMATCH: "These companies keep their books in different currencies, so they can't be added together.",
     });
   }
@@ -334,11 +334,11 @@ export const deleteCompany = onCall(OPTS, async (request) => {
     if (!company) throw new HttpsError("not-found", "That company doesn't exist (or was already removed).");
     const later = companies.filter((c) => c.id !== company.id && c.line === company.line && (c.lineFrom ?? "") > (company.lineFrom ?? ""));
     if (later.length && company.line !== MAIN_LINE) {
-      bad(`${later.map((c) => c.name).join(", ")} continues this company's books — delete or archive that first.`);
+      bad(`${later.map((c) => c.name).join(", ")} continues this company's books. Delete or archive that first.`);
     }
     for (const col of ["moneyEntries", "sales", "purchases"]) {
       const used = await db.collection(col).where("companyId", "==", company.id).limit(1).get();
-      if (!used.empty) bad(`${company.name} already has entries — archive it instead (archived companies are hidden and read-only).`, "COMPANY_HAS_ENTRIES");
+      if (!used.empty) bad(`${company.name} already has entries. Archive it instead (archived companies are hidden and read-only).`, "COMPANY_HAS_ENTRIES");
     }
     if (company.hlCompanyId) await getHlClient(null).deleteCompany(company.hlCompanyId);
     const batch = db.batch();
@@ -352,7 +352,7 @@ export const deleteCompany = onCall(OPTS, async (request) => {
     return {ok: true};
   } catch (e) {
     throw refusal(e, {
-      COMPANY_HAS_ENTRIES: "This company already has entries in the books — archive it instead (archived companies are hidden and read-only).",
+      COMPANY_HAS_ENTRIES: "This company already has entries in the books. Archive it instead (archived companies are hidden and read-only).",
       HOME_COMPANY: "The main company can't be deleted.",
       SWITCH_AWAY_FIRST: "The books couldn't delete it while it's open. Try again.",
     });

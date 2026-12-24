@@ -178,7 +178,7 @@ export const setAiKey = onCall({region: "us-central1"}, async (request) => {
     return {keySet: false};
   }
   const apiKey = typeof d.apiKey === "string" ? d.apiKey.trim() : "";
-  if (!/^sk-ant-[A-Za-z0-9_-]{20,200}$/.test(apiKey)) bad("That doesn't look like an Anthropic API key — it starts with sk-ant-. Copy it again from Anthropic's API keys page.");
+  if (!/^sk-ant-[A-Za-z0-9_-]{20,200}$/.test(apiKey)) bad("That doesn't look like an Anthropic API key. It starts with sk-ant-. Copy it again from Anthropic's API keys page.");
   if (!practiceOnly()) {
     let ok: boolean;
     try {

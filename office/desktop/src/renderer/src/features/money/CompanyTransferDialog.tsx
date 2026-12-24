@@ -46,7 +46,7 @@ export function CompanyTransferDialog({ registers, onClose, onSaved }: { registe
   const submit = async () => {
     if (!fromId) return setError("Pick the cash or bank account the money leaves.");
     if (!toCompany) return setError("Pick the company it goes to.");
-    if (!toId) return setError(`${toCompany.name} has no cash or bank account yet — add one there first.`);
+    if (!toId) return setError(`${toCompany.name} has no cash or bank account yet. Add one there first.`);
     if (!paise || paise <= 0) return setError("Enter an amount above ₹0.");
     setBusy(true);
     setError(null);

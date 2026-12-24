@@ -1,6 +1,5 @@
 import { FileDown, RefreshCw } from "lucide-react";
-import { createContext, useContext, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { createContext, useState, type ReactNode } from "react";
 import { formatQuantity, type BaseUnit } from "@technofluid/core";
 import { Banner, Button, ErrorState, LoadingState, StatTile } from "@/components/ui";
 import type { ReportState } from "@/hooks/useReports";
@@ -13,7 +12,6 @@ export const ReportActionsSlot = createContext<HTMLElement | null>(null);
 
 /** "Figures as of …", Refresh and Save as CSV — the same on every report — and the report's own filters (`children`) as its toolbar. */
 export function ReportBar({ asOf, loading, onRefresh, csv, children }: { asOf: Date | null; loading: boolean; onRefresh: () => void; csv: (() => { fileName: string; text: string }) | null; children?: ReactNode }) {
-  const slot = useContext(ReportActionsSlot);
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const save = async () => {
@@ -41,10 +39,13 @@ export function ReportBar({ asOf, loading, onRefresh, csv, children }: { asOf: D
       </Button>
     </>
   );
+  // One row: the report's own filters on the left, the time and buttons on the right.
   return (
     <>
-      {slot ? createPortal(actions, slot) : null}
-      {children ? <div className="mb-6 flex flex-wrap items-center gap-2">{children}</div> : null}
+      <div className="mb-6 flex flex-wrap items-center gap-2">
+        {children}
+        <div className="ml-auto flex items-center gap-2">{actions}</div>
+      </div>
       {note?.tone === "error" ? (
         <Banner tone="danger" className="mb-6">
           {note.text}

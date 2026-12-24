@@ -17,6 +17,9 @@ import {
   type EntityRow,
 } from "@/services/entityService";
 import type { EntityBalance } from "@/services/ledgerService";
+import { watchPartyEntries, type MoneyEntryRow } from "@/services/moneyService";
+import type { MoneyAccountRef } from "@technofluid/core";
+import { useDateRange } from "@/components/DateRangeFilter";
 import { BalanceText } from "./EntitiesScreen";
 
 const FIELD_LABEL: Record<string, string> = {
@@ -310,20 +313,28 @@ function SyncLine({ entity: e }: { entity: EntityRow }) {
 }
 
 function StatementView({ entity: e }: { entity: EntityRow }) {
-  const today = indiaDate();
-  const [from, setFrom] = useState(e.opening?.asOf && e.opening.asOf < fyStart(today) ? e.opening.asOf : fyStart(today));
-  const [to, setTo] = useState(today);
+  const dates = useDateRange("fy", { order: true, initialOrder: "old" });
+  const { from, to } = dates;
   const inBooks = e.syncStatus === "SYNCED" || e.opening?.posted === true;
   const { state, retry } = useEntityStatement(e.id, from, to, inBooks);
+  // Which of our cash / bank accounts each payment went through (matched by its books entry).
+  const [entries, setEntries] = useState<MoneyEntryRow[]>([]);
+  useEffect(() => watchPartyEntries(e.id, setEntries), [e.id]);
+  const viaOf = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const x of entries) {
+      if (!x.hlTxnId) continue;
+      const own = [x.from, x.to].find((s): s is Extract<MoneyAccountRef, { kind: "CASH" | "BANK" }> => s.kind === "CASH" || s.kind === "BANK");
+      m.set(x.hlTxnId, own ? own.name : x.from.kind === "ADJUSTMENT" || x.to.kind === "ADJUSTMENT" ? "Adjustment" : x.from.kind === "PARTY" && x.to.kind === "PARTY" ? "Set-off" : "");
+    }
+    return m;
+  }, [entries]);
+  const rowsInOrder = state.status === "ready" ? (dates.order === "old" ? state.data.rows : [...state.data.rows].reverse()) : [];
 
   if (!inBooks) return <p className="text-label text-ink-muted">The statement shows once it's saved to the books.</p>;
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2 text-label text-ink-muted">
-        <Input type="date" value={from} max={to} onChange={(ev) => ev.target.value && setFrom(ev.target.value)} aria-label="From" className="w-40" />
-        <span>–</span>
-        <Input type="date" value={to} min={from} onChange={(ev) => ev.target.value && setTo(ev.target.value)} aria-label="To" className="w-40" />
-      </div>
+      <div className="flex flex-wrap items-center gap-2 text-label text-ink-muted">{dates.controls}</div>
       {state.status === "loading" ? (
         <LoadingState />
       ) : state.status === "error" ? (
@@ -338,11 +349,14 @@ function StatementView({ entity: e }: { entity: EntityRow }) {
           {state.message}
         </Banner>
       ) : (
+        <>
+        <p className="text-caption text-ink-subtle">Debit adds to what they owe (an invoice, money paid to them). Credit takes it off (money received, their bill, a cancelled invoice).</p>
         <Table>
           <thead>
             <tr>
               <Th>Date</Th>
               <Th>What</Th>
+              <Th>Paid via</Th>
               <Th align="right">Debit</Th>
               <Th align="right">Credit</Th>
               <Th align="right">Balance</Th>
@@ -358,14 +372,16 @@ function StatementView({ entity: e }: { entity: EntityRow }) {
               </Td>
               <Td />
               <Td />
+              <Td />
               <Td num muted className="text-label whitespace-nowrap">
-                {formatINR(state.data.openingPaise)}
+                <RunningBalance paise={state.data.openingPaise} />
               </Td>
             </Tr>
-            {state.data.rows.map((r) => (
+            {rowsInOrder.map((r) => (
               <Tr key={r.txnIds.join("-")}>
                 <Td className="text-label whitespace-nowrap">{r.date}</Td>
                 <Td className="text-label">{r.what}</Td>
+                <Td muted className="text-label">{r.txnIds.map((id) => viaOf.get(id)).find(Boolean) ?? ""}</Td>
                 <Td num className="text-label whitespace-nowrap">
                   {r.debitPaise ? formatINR(r.debitPaise) : ""}
                 </Td>
@@ -373,21 +389,33 @@ function StatementView({ entity: e }: { entity: EntityRow }) {
                   {r.creditPaise ? formatINR(r.creditPaise) : ""}
                 </Td>
                 <Td num className="text-label whitespace-nowrap">
-                  <span className={r.balancePaise < 0 ? "text-danger" : undefined}>{formatINR(r.balancePaise)}</span>
+                  <RunningBalance paise={r.balancePaise} />
                 </Td>
               </Tr>
             ))}
             {state.data.rows.length === 0 ? (
               <Tr>
-                <Td colSpan={5} muted className="text-label">
+                <Td colSpan={6} muted className="text-label">
                   Nothing in these dates.
                 </Td>
               </Tr>
             ) : null}
           </tbody>
         </Table>
+        </>
       )}
     </div>
+  );
+}
+
+/** A running balance in words: what they owe us ("to receive") or we owe them ("to pay"). */
+function RunningBalance({ paise }: { paise: number }) {
+  if (paise === 0) return <span className="text-ink-subtle">Settled</span>;
+  return (
+    <span className={paise < 0 ? "text-danger" : "text-ink"}>
+      {formatINR(Math.abs(paise))}
+      <span className="ml-1 text-caption font-normal text-ink-subtle">{paise > 0 ? "to receive" : "to pay"}</span>
+    </span>
   );
 }
 

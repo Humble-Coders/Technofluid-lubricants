@@ -311,7 +311,7 @@ export function NewPurchaseScreen() {
               <>
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="font-semibold text-ink">Our total</span>
-                  <span className="num text-page font-semibold text-ink" title={preview ? "Preview — pick every line's item to finish" : undefined}>
+                  <span className="num text-page font-semibold text-ink" title={preview ? "Preview. Pick every line's item to finish" : undefined}>
                     {t ? formatINR(t.billTotalPaise) : preview ? `≈ ${formatINR(preview.total)}` : "-"}
                   </span>
                 </div>
@@ -709,9 +709,9 @@ function Row({ label, value }: { label: string; value: string }) {
 function whyNotChangeable(p: PurchaseRow | null, loadStatus: string, access: Parameters<typeof cancelAccess>[0]): string | null {
   if (loadStatus === "loading") return null;
   if (!p) return "That purchase doesn't exist.";
-  if (p.cancel?.replacedBy) return `${p.ref} was already changed — change ${p.cancel.replacedBy.ref} instead.`;
+  if (p.cancel?.replacedBy) return `${p.ref} was already changed. Change ${p.cancel.replacedBy.ref} instead.`;
   if (p.status === "CANCELLED") return `${p.ref} is cancelled.`;
-  if (p.syncStatus !== "SYNCED") return `${p.ref} isn't in the books yet — wait a moment, then try again.`;
+  if (p.syncStatus !== "SYNCED") return `${p.ref} isn't in the books yet. Wait a moment, then try again.`;
   const a = cancelAccess(access, "purchase", p.createdAt);
   if (!a.show) return "You can't change purchase bills.";
   return a.allowed ? null : (a.hint ?? "Only an Admin can change it now.").replace("cancel", "change");

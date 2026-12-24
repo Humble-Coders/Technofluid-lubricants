@@ -62,6 +62,8 @@ export interface MoneyEntryRow {
   hlSyncError: string | null;
   createdBy: string;
   createdAt: Date | null;
+  /** The books' transaction for it, once posted (links a statement row back to this entry). */
+  hlTxnId: string | null;
 }
 
 const date = (x: unknown): Date | null =>
@@ -131,7 +133,17 @@ const toEntry = (id: string, d: DocumentData): MoneyEntryRow => ({
   hlSyncError: typeof d.hlSyncError === "string" ? d.hlSyncError : null,
   createdBy: String(d.createdBy?.name ?? "Someone"),
   createdAt: date(d.createdAt),
+  hlTxnId: typeof d.hlTxnId === "string" ? d.hlTxnId : null,
 });
+
+/** Every money entry with this customer/supplier on one side (any date), live; errors stay quiet. */
+export function watchPartyEntries(entityId: string, onChange: (rows: MoneyEntryRow[]) => void): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, "moneyEntries"), where("sideIds", "array-contains", entityId)),
+    (snap) => onChange(snap.docs.filter((d) => d.data().deleted !== true).map((d) => toEntry(d.id, d.data({ serverTimestamps: "estimate" })))),
+    () => onChange([]),
+  );
+}
 
 /** Entries whose business day is in [from, to], newest first. */
 export function watchMoneyEntries(from: string, to: string, onChange: (rows: MoneyEntryRow[]) => void, onError: (e: Error) => void): Unsubscribe {

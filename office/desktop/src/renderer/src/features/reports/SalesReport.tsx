@@ -1,12 +1,11 @@
-import { Check, ReceiptIndianRupee } from "lucide-react";
+import { Check, IndianRupee, Package, Percent, ReceiptIndianRupee } from "lucide-react";
+import { SummaryCard, SummaryCards } from "@/components/SummaryCard";
 import { useState } from "react";
-import { financialYear, formatINR, indiaDate, milliCsv, paiseCsv, toCsv, type SalesGroupBy } from "@technofluid/core";
-import { Banner, EmptyState, FilterSelect, Input, Segmented, StatTiles, Table, Td, Th, Tr } from "@/components/ui";
-import { rangeFor } from "@/features/money/MoneyScreen";
+import { formatINR, milliCsv, paiseCsv, toCsv, type SalesGroupBy } from "@technofluid/core";
+import { Banner, EmptyState, FilterSelect, Segmented, StatTiles, Table, Td, Th, Tr } from "@/components/ui";
+import { useDateRange } from "@/components/DateRangeFilter";
 import { useSalesReport } from "@/hooks/useReports";
 import { NotReady, quantities, ReportBar, Stat } from "./reportParts";
-
-type Preset = "today" | "week" | "month" | "fy" | "custom";
 
 const GROUP_HEAD: Record<SalesGroupBy, [string, string]> = { pack: ["Product", "Pack"], product: ["Product", "Packs"], customer: ["Customer", "Invoices"] };
 
@@ -16,10 +15,8 @@ const GROUP_HEAD: Record<SalesGroupBy, [string, string]> = { pack: ["Product", "
  * and a check that the report adds up to the invoices' total to the paisa.
  */
 export function SalesReportView() {
-  const today = indiaDate();
-  const [preset, setPreset] = useState<Preset>("month");
-  const [custom, setCustom] = useState<[string, string]>([`${today.slice(0, 7)}-01`, today]);
-  const [from, to] = preset === "custom" ? custom : preset === "fy" ? [`${financialYear(today).slice(0, 4)}-04-01`, today] : rangeFor(preset, today);
+  const dates = useDateRange("month");
+  const { from, to } = dates;
   const [groupBy, setGroupBy] = useState<SalesGroupBy>("pack");
   const [customer, setCustomer] = useState<string>("");
   const { state, refresh } = useSalesReport(from, to, groupBy, customer || null);
@@ -44,26 +41,7 @@ export function SalesReportView() {
   return (
     <>
       <ReportBar asOf={state.status === "ready" ? state.asOf : null} loading={state.status === "loading"} onRefresh={refresh} csv={csv}>
-        <FilterSelect
-          label="Dates"
-          value={preset}
-          onChange={(v) => setPreset(v as Preset)}
-          active={preset !== "month"}
-          options={[
-            ["today", "Today"],
-            ["week", "Last 7 days"],
-            ["month", "This month"],
-            ["fy", "This financial year"],
-            ["custom", "Custom…"],
-          ]}
-        />
-        {preset === "custom" ? (
-          <>
-            <Input type="date" value={custom[0]} max={custom[1]} onChange={(e) => e.target.value && setCustom([e.target.value, custom[1]])} aria-label="From" className="w-36" />
-            <span className="text-ink-muted">–</span>
-            <Input type="date" value={custom[1]} min={custom[0]} max={today} onChange={(e) => e.target.value && setCustom([custom[0], e.target.value])} aria-label="To" className="w-36" />
-          </>
-        ) : null}
+        {dates.controls}
         <FilterSelect label="Customer" value={customer} onChange={setCustomer} options={customerOptions} />
         <Segmented
           value={groupBy}
@@ -78,12 +56,12 @@ export function SalesReportView() {
       <NotReady state={state} onRetry={refresh} />
       {r ? (
         <>
-          <StatTiles>
-            <Stat label="Invoices" value={String(r.invoiceCount)} hint={r.cancelledCount ? `${r.cancelledCount} cancelled left out` : `${from} – ${to}`} />
-            <Stat label="Taxable value" value={formatINR(r.totals.taxablePaise)} />
-            <Stat label="GST" value={formatINR(r.totals.gstPaise)} />
-            <Stat label="Total billed" value={formatINR(r.totals.totalPaise)} />
-          </StatTiles>
+          <SummaryCards className="mb-8">
+            <SummaryCard icon={<IndianRupee />} tone="brand" label="Total sold (with GST)" value={formatINR(r.totals.totalPaise)} sub={from === to ? `On ${from}` : `${from} to ${to}`} />
+            <SummaryCard icon={<ReceiptIndianRupee />} tone="info" label="Invoices" value={String(r.invoiceCount)} sub={r.cancelledCount ? `${r.cancelledCount} cancelled, not counted` : "None cancelled"} />
+            <SummaryCard icon={<Package />} label="Before GST" value={formatINR(r.totals.taxablePaise)} sub="What the goods and freight came to" />
+            <SummaryCard icon={<Percent />} label="GST" value={formatINR(r.totals.gstPaise)} sub="Tax collected on these sales" />
+          </SummaryCards>
 
           {r.invoiceCount === 0 ? (
             <EmptyState icon={<ReceiptIndianRupee />} title="No invoices in these dates">
@@ -98,7 +76,7 @@ export function SalesReportView() {
                     <Th>{h2}</Th>
                     <Th align="right">Packs</Th>
                     <Th align="right">Quantity</Th>
-                    <Th align="right">Taxable</Th>
+                    <Th align="right">Before GST</Th>
                     <Th align="right">GST</Th>
                     <Th align="right">Total</Th>
                   </tr>

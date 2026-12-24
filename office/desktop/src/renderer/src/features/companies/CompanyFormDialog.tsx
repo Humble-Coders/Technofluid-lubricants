@@ -121,7 +121,7 @@ export function CompanyFormDialog({ mode, companies, onClose, onCreated }: { mod
         {newYear ? null : (
           <Field label="Copy from" htmlFor="co-source">
             <Select id="co-source" value={sourceId} onChange={(e) => setSourceId(e.target.value)}>
-              <option value="">Nothing — start with empty books</option>
+              <option value="">Nothing. Start with empty books</option>
               {usable.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name} ({companyPeriodIn(c, companies)})
@@ -191,7 +191,7 @@ export function CompanyFormDialog({ mode, companies, onClose, onCreated }: { mod
                 <Input id="co-linefrom" type="date" value={lineFrom || booksBeginFrom} onChange={(e) => setLineFrom(e.target.value)} className="w-44" invalid={Boolean(shown.lineFrom)} />
               </Field>
             ) : (
-              <p className="text-label text-ink-muted">A separate, money-only set of books (payments, receipts, expenses, transfers) — for example for a person in the business.</p>
+              <p className="text-label text-ink-muted">A separate, money-only set of books (payments, receipts, expenses, transfers). For example for a person in the business.</p>
             )}
           </>
         )}
@@ -241,7 +241,7 @@ function CreatedDialog({ name, copied, onClose }: { name: string; copied: Copied
           ))}
         </ul>
       ) : copied ? (
-        <p className="text-label text-ink-muted">Nothing needed copying — the other company's books were empty.</p>
+        <p className="text-label text-ink-muted">Nothing needed copying. The other company's books were empty.</p>
       ) : (
         <p className="text-label text-ink-muted">It starts with empty books (Humble Ledger adds its standard accounts).</p>
       )}

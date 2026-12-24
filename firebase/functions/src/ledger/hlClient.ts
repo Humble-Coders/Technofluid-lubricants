@@ -437,12 +437,12 @@ export class NotConnectedHlClient implements HlClient {
  * token (brief §9b.6); the full error goes to the function log only.
  */
 export function plainHlMessage(e: unknown): string {
-  if (isNotConnected(e)) return "The books (Humble Ledger) aren't connected yet — nothing has been saved to them.";
+  if (isNotConnected(e)) return "The books (Humble Ledger) aren't connected yet. Nothing has been saved to them.";
   if (e instanceof HlError) {
     const known: Record<string, string> = {
-      BOOKS_LOCKED: "That date is in a closed year — the books refused it. Use a date after the year was closed.",
+      BOOKS_LOCKED: "That date is in a closed year. The books refused it. Use a date after the year was closed.",
       BEFORE_BOOKS_BEGIN: "That date is before this company's books begin.",
-      COMPANY_ARCHIVED: "This company is archived (read-only) — nothing can be added to it.",
+      COMPANY_ARCHIVED: "This company is archived (read-only). Nothing can be added to it.",
       COMPANY_ACCESS_REVOKED: "The app no longer has access to this company in Humble Ledger. Ask the owner to give it back.",
     };
     if (e.code && known[e.code]) return known[e.code];

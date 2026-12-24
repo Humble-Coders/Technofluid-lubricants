@@ -42,7 +42,7 @@ const codeText = (value: unknown): string =>
 
 function checkCode(code: string, label: string): void {
   if (!CODE_RE.test(code)) {
-    bad(`${label}: use the recipe code — letters, digits, spaces, dots, dashes or brackets (e.g. w150).`);
+    bad(`${label}: use the recipe code. Letters, digits, spaces, dots, dashes or brackets (e.g. w150).`);
   }
 }
 
@@ -74,7 +74,7 @@ export function parseRecipeInput(value: unknown): string[] {
     totalBp += bp;
     return `${code}/${percentText(bp / 100)}`;
   });
-  if (totalBp !== 10_000) bad(`The percents add up to ${percentText(totalBp / 100)}% — they must make exactly 100%.`);
+  if (totalBp !== 10_000) bad(`The percents add up to ${percentText(totalBp / 100)}%. They must make exactly 100%.`);
   return recipe;
 }
 

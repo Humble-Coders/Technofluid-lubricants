@@ -1,6 +1,8 @@
 import clsx from "clsx";
 import { ArrowLeftRight, ArrowRightLeft, RefreshCw, Scale, Settings2, Undo2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router";
+import { useDateRange } from "@/components/DateRangeFilter";
 import { canReverse, formatINR, indiaDate, isCancelled, MONEY_CATEGORY_LABEL, moneyCategory, moneyDirection, reversalState, type MoneyAccountRef } from "@technofluid/core";
 import {
   Badge,
@@ -89,9 +91,10 @@ export function MoneyScreen() {
   const parties = useMemo(() => (entities.status === "ready" ? entities.data : []), [entities]);
   const books = useRegisterBalances();
   const partyBooks = useEntityBalances(null);
-  const [preset, setPreset] = useState<Preset>("month");
-  const [custom, setCustom] = useState<[string, string]>(rangeFor("month", today));
-  const [from, to] = preset === "custom" ? custom : rangeFor(preset, today);
+  const dates = useDateRange("month");
+  const { from, to } = dates;
+  /** Only entries in or out of this cash / bank account ("" = all). */
+  const [account, setAccount] = useState("");
   const entries = useMoneyEntries(from, to);
   const [search, setSearch] = useState("");
   const [accounting, setAccounting] = useState(false);
@@ -146,6 +149,7 @@ export function MoneyScreen() {
     const list = loaded.filter((e) => {
       // Normal view: a reversal that's in the books is hidden; its original shows struck through.
       if (!accounting && e.reversesEntryId && e.syncStatus === "SYNCED") return false;
+      if (account && ![e.from, e.to].some((s) => (s.kind === "CASH" || s.kind === "BANK") && s.registerId === account)) return false;
       if (words.length === 0) return true;
       const text = haystack(e);
       return words.every((w) => text.includes(w) || text.includes(w.replace(/[₹,]/g, "")));
@@ -156,12 +160,13 @@ export function MoneyScreen() {
         ? sign * (a.amountPaise - b.amountPaise) || b.businessDay.localeCompare(a.businessDay)
         : sign * (a.businessDay.localeCompare(b.businessDay) || (a.createdAt?.getTime() ?? 0) - (b.createdAt?.getTime() ?? 0)),
     );
-  }, [loaded, search, accounting, sort]);
+  }, [loaded, search, accounting, sort, account]);
 
-  const filtered = Boolean(search.trim()) || preset !== "month";
+  const filtered = Boolean(search.trim()) || dates.changed || Boolean(account);
   const clear = () => {
     setSearch("");
-    setPreset("month");
+    setAccount("");
+    dates.reset();
   };
   const toggleSort = (key: Sort["key"]) => setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: "desc" }));
   const setupLoading = registers.status === "loading" || entities.status === "loading";
@@ -213,22 +218,12 @@ export function MoneyScreen() {
         </Banner>
       ) : null}
 
-      {/* One row that never wraps: on a narrow window the search shrinks and Clear / the switch shorten their words. */}
+      {/* Wraps onto a second line on a narrow window; Clear / the switch shorten their words. */}
       <div className="@container/tb mb-4 shrink-0">
-        <div className="flex items-center gap-2">
-          <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch("")} placeholder="Search party, note or amount" aria-label="Search entries" className="w-72 min-w-20 shrink" />
-          <FilterSelect
-            label="Dates"
-            value={preset}
-            onChange={(v) => setPreset(v as Preset)}
-            active={preset !== "month"}
-            options={[
-              ["today", "Today"],
-              ["week", "Last 7 days"],
-              ["month", "This month"],
-              ["custom", "Custom…"],
-            ]}
-          />
+        <div className="flex flex-wrap items-center gap-2">
+          <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch("")} placeholder="Search party, note or amount" aria-label="Search entries" className="w-72 min-w-48 shrink" />
+          <FilterSelect label="Account" value={account} onChange={setAccount} options={[["", "All accounts"], ...realRegs.map((r): [string, string] => [r.id, r.name])]} />
+          {dates.controls}
           {filtered ? (
             <Button size="sm" variant="ghost" icon={<X />} onClick={clear} title="Clear the search and dates" aria-label="Clear">
               <span className="hidden @[34rem]/tb:inline">Clear</span>
@@ -242,13 +237,6 @@ export function MoneyScreen() {
           </label>
         </div>
       </div>
-      {preset === "custom" ? (
-        <div className="-mt-2 mb-4 flex shrink-0 items-center gap-2">
-          <Input type="date" value={custom[0]} max={custom[1]} onChange={(e) => e.target.value && setCustom([e.target.value, custom[1]])} aria-label="From" className="w-36" />
-          <span className="text-ink-muted">to</span>
-          <Input type="date" value={custom[1]} min={custom[0]} max={today} onChange={(e) => e.target.value && setCustom([custom[0], e.target.value])} aria-label="To" className="w-36" />
-        </div>
-      ) : null}
 
       <div className="@container min-h-0 flex-1 overflow-auto">
         {!loaded && entries.status === "loading" ? (
@@ -336,7 +324,8 @@ function noteText(e: MoneyEntryRow): string {
 /**
  * The Money table (Aromex's columns): Date · Particulars ("From → To") · Notes · Amount · ⋯.
  * Direction is said by the amount alone: + green for money in, − for money out, no sign for
- * a move between our own accounts. Rows don't open; the only action is Reverse. Notes fold
+ * a move between our own accounts. Names and notes wrap (never cut off); clicking a row opens
+ * its details, with links to the customer, the account and the invoice or bill. Notes fold
  * away on a narrow window (the badges then sit after the particulars).
  */
 function MoneyTable({
@@ -355,6 +344,7 @@ function MoneyTable({
   onSort: (key: Sort["key"]) => void;
 }) {
   const [reversing, setReversing] = useState<MoneyEntryRow | null>(null);
+  const [opened, setOpened] = useState<MoneyEntryRow | null>(null);
   return (
     <>
       <table className={clsx(tableClass.table, "table-fixed")}>
@@ -382,23 +372,25 @@ function MoneyTable({
             const note = noteText(e);
             const why = cannotReverse(e, isAdmin);
             return (
-              <Tr key={e.id}>
+              <Tr key={e.id} onOpen={() => setOpened(e)}>
                 <Td className={clsx("num whitespace-nowrap", struck ? "text-ink-subtle line-through" : "text-ink-muted")}>{dayLabel(e.businessDay)}</Td>
                 <th scope="row" className={clsx(tableClass.td, "text-left font-normal")}>
                   <span className="flex min-w-0 items-center gap-2">
-                    <span className={clsx("flex min-w-0 items-center gap-1.5", struck && "text-ink-subtle line-through")} title={`${from} → ${to}${note ? `\n${note}` : ""}`}>
-                      <span className={clsx("min-w-0 truncate", !struck && "text-ink")}>{from}</span>
-                      <span aria-label="to" className="shrink-0 text-ink-faint">
-                        →
+                    <span className={clsx("flex min-w-0 flex-col", struck && "text-ink-subtle line-through")}>
+                      <span className={clsx("break-words", !struck && "text-ink")}>{from}</span>
+                      <span className="break-words text-label text-ink-muted">
+                        <span aria-label="to" className="text-ink-faint">
+                          →{" "}
+                        </span>
+                        {to}
                       </span>
-                      <span className={clsx("min-w-0 truncate", !struck && "text-ink")}>{to}</span>
                     </span>
                     {badge ? <span className="shrink-0 @[38rem]:hidden">{badge}</span> : null}
                   </span>
                 </th>
                 <Td className="hidden @[38rem]:table-cell">
                   <span className="flex min-w-0 items-center gap-2">
-                    <span className={clsx("min-w-0 truncate", struck ? "text-ink-subtle line-through" : "text-ink-muted")} title={note || undefined}>
+                    <span className={clsx("line-clamp-2 min-w-0 break-words", struck ? "text-ink-subtle line-through" : "text-ink-muted")} title={note || undefined}>
                       {note}
                     </span>
                     {badge ? <span className="shrink-0">{badge}</span> : null}
@@ -413,7 +405,7 @@ function MoneyTable({
                   {e.syncStatus !== "SYNCED" ? <SyncLine entry={e} /> : null}
                 </Td>
                 {canManage ? (
-                  <Td align="right">
+                  <Td align="right" onClick={(ev) => ev.stopPropagation()}>
                     <Menu size="sm" label="Entry actions" items={[{ label: "Reverse…", icon: <Undo2 />, danger: true, disabled: Boolean(why) || reversing !== null, hint: why ?? undefined, onSelect: () => setReversing(e) }]} />
                   </Td>
                 ) : null}
@@ -423,7 +415,92 @@ function MoneyTable({
         </tbody>
       </table>
       {reversing ? <ReverseDialog entry={reversing} onClose={() => setReversing(null)} /> : null}
+      {opened ? <EntryDetailDialog entry={opened} onClose={() => setOpened(null)} /> : null}
     </>
+  );
+}
+
+/** Where a side of an entry opens: a customer/supplier, a cash or bank account's history. */
+function sideLink(r: MoneyAccountRef): string | null {
+  if (r.kind === "PARTY") return `/customers?open=${encodeURIComponent(r.entityId)}`;
+  if (r.kind === "CASH" || r.kind === "BANK") return `/payments/registers/${encodeURIComponent(r.registerId)}`;
+  if (r.kind === "EXPENSE") return "/expenses";
+  return null;
+}
+
+const SIDE_KIND: Record<MoneyAccountRef["kind"], string> = {
+  PARTY: "Customer / supplier",
+  CASH: "Cash",
+  BANK: "Bank",
+  EXPENSE: "Expense",
+  COMPANY: "Another company",
+  ADJUSTMENT: "Adjustment",
+};
+
+/** One entry in full: who paid whom, how much, what for — each side opens. */
+function EntryDetailDialog({ entry: e, onClose }: { entry: MoneyEntryRow; onClose: () => void }) {
+  const navigate = useNavigate();
+  const dir = moneyDirection(e);
+  const go = (to: string) => {
+    onClose();
+    navigate(to);
+  };
+  const Side = ({ label, side }: { label: string; side: MoneyAccountRef }) => {
+    const link = sideLink(side);
+    return (
+      <div className="flex items-start justify-between gap-3 py-2">
+        <div className="min-w-0">
+          <p className="text-caption text-ink-subtle">
+            {label} · {SIDE_KIND[side.kind]}
+          </p>
+          <p className="break-words text-body font-medium text-ink">{sideName(side)}</p>
+        </div>
+        {link ? (
+          <Button size="sm" variant="ghost" onClick={() => go(link)}>
+            Open
+          </Button>
+        ) : null}
+      </div>
+    );
+  };
+  return (
+    <Dialog title={dir === "IN" ? "Money in" : dir === "OUT" ? "Money out" : "Between accounts"} subtitle={dayLabel(e.businessDay)} onClose={onClose}>
+      <p className={clsx("num text-page font-semibold", dir === "IN" ? "text-success" : "text-ink")}>
+        {dir === "IN" ? "+" : dir === "OUT" ? "−" : ""}
+        {formatINR(e.amountPaise)}
+      </p>
+      <div className="mt-3 divide-y divide-line-row border-y border-line-row">
+        <Side label="From" side={e.from} />
+        <Side label="To" side={e.to} />
+        {e.invoiceNo && e.saleId ? (
+          <div className="flex items-center justify-between gap-3 py-2">
+            <p className="text-body text-ink">Invoice {e.invoiceNo}</p>
+            <Button size="sm" variant="ghost" onClick={() => go(`/sales/${e.saleId}`)}>
+              Open
+            </Button>
+          </div>
+        ) : null}
+        {e.purchaseRef && e.purchaseId ? (
+          <div className="flex items-center justify-between gap-3 py-2">
+            <p className="text-body text-ink">Bill {e.purchaseRef}</p>
+            <Button size="sm" variant="ghost" onClick={() => go(`/purchases/${e.purchaseId}`)}>
+              Open
+            </Button>
+          </div>
+        ) : null}
+      </div>
+      {e.note || e.gst ? (
+        <div className="mt-3">
+          <p className="text-caption text-ink-subtle">Notes</p>
+          <p className="break-words whitespace-pre-wrap text-body text-ink">{[e.note, e.gst ? `GST bill ${e.gst.billNo} from ${e.gst.supplier.name}` : null].filter(Boolean).join("\n")}</p>
+        </div>
+      ) : null}
+      <p className="mt-3 text-caption text-ink-subtle">
+        Added by {e.createdBy || "-"}
+        {e.reversesEntryId ? " · this undoes an earlier entry" : ""}
+        {e.reversedByEntryId ? " · undone later" : ""}
+      </p>
+    </Dialog>
   );
 }
 
@@ -461,6 +538,7 @@ function SyncLine({ entry: e }: { entry: MoneyEntryRow }) {
 /** onSelect: rows open a details panel when given (Expenses). hideKind: every row is the same kind (Expenses), so the column is left out. */
 export function EntriesTable({ rows, isAdmin, onSelect, selectedId, hideKind }: { rows: MoneyEntryRow[]; isAdmin: boolean; onSelect?: (e: MoneyEntryRow) => void; selectedId?: string | null; hideKind?: boolean }) {
   const [reversing, setReversing] = useState<MoneyEntryRow | null>(null);
+  const [opened, setOpened] = useState<MoneyEntryRow | null>(null);
   return (
     <>
       <Table>

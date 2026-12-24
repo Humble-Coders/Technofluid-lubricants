@@ -107,7 +107,7 @@ function AccountsTab({
                   </span>
                 </Td>
                 <Td muted className="num">
-                  {a.phone || "—"}
+                  {a.phone || "-"}
                 </Td>
                 <Td>
                   <ChevronRight className="size-4 text-ink-faint" aria-hidden />

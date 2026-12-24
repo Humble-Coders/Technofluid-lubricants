@@ -42,7 +42,7 @@ export function AiBillBar({ onRead }: { onRead: (reading: ReadBill) => void }) {
     try {
       const r = await readBillFile(file);
       onRead(r.reading);
-      setDone(`Filled from ${file.name} — cost ${costText(r.costMicroUsd)}. Check every line before saving.${r.check ? ` Note: the figures don't quite add up (${r.check}) — compare with the bill.` : ""}`);
+      setDone(`Filled from ${file.name}. Cost ${costText(r.costMicroUsd)}. Check every line before saving.${r.check ? ` Note: the figures don't quite add up (${r.check}). Compare with the bill.` : ""}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -216,7 +216,7 @@ function KeyDialog({ wallet, onClose }: { wallet: AiWallet | null; onClose: () =
         </li>
         <li>Copy it and paste it below. The app checks it with Anthropic before saving.</li>
       </ol>
-      <Field label="API key" htmlFor="ai-key" help="Kept on the server only — no screen ever shows it again, just its last 4 characters.">
+      <Field label="API key" htmlFor="ai-key" help="Kept on the server only. No screen ever shows it again, just its last 4 characters.">
         <Input id="ai-key" type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="sk-ant-…" autoComplete="off" autoFocus />
       </Field>
       {error ? <FormError>{error}</FormError> : null}

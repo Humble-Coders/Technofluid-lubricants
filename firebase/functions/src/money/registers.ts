@@ -27,7 +27,7 @@ async function checkName(tx: admin.firestore.Transaction, db: admin.firestore.Fi
   const lower = name.toLowerCase();
   const own = DEFAULT_REGISTERS.find((r) => r.id === selfId);
   if (RESERVED_REGISTER_NAMES.includes(lower) && !(own && own.name.toLowerCase() === lower)) {
-    bad(`"${name}" is a reserved name — choose something more specific (e.g. "HDFC Current").`);
+    bad(`"${name}" is a reserved name. Choose something more specific (e.g. "HDFC Current").`);
   }
   const same = await tx.get(db.collection(REGISTERS).where("nameLower", "==", lower));
   if (same.docs.some((d) => d.id !== selfId && d.data().deleted !== true)) bad(`There's already a register called ${name}.`);
@@ -105,7 +105,7 @@ export const setRegisterOpening = onCall({region: "us-central1"}, async (request
   return onceInTx(db, reqId, "setRegisterOpening", async (tx) => {
     const d = (await tx.get(ref)).data();
     if (!d || d.deleted === true) throw new HttpsError("not-found", "That register doesn't exist.");
-    if (d.opening) throw new HttpsError("failed-precondition", "This register's opening balance is already set — it can't be changed.");
+    if (d.opening) throw new HttpsError("failed-precondition", "This register's opening balance is already set. It can't be changed.");
     if (d.kind === "CASH" && amount < 0) bad("Cash can't start below ₹0.");
     tx.update(ref, {
       opening: {amountPaise: amount, asOf, posted: false, hlTxnId: null},
@@ -153,7 +153,7 @@ export const setRegisterActive = onCall({region: "us-central1", secrets: HL_SECR
       if (e instanceof HttpsError) throw e;
       throw new HttpsError("unavailable", plainHlMessage(e));
     }
-    if (balance !== 0) throw new HttpsError("failed-precondition", `Move or settle ${formatRupees(balance)} first — only a register at ₹0 can be archived.`);
+    if (balance !== 0) throw new HttpsError("failed-precondition", `Move or settle ${formatRupees(balance)} first. Only a register at ₹0 can be archived.`);
   }
   return onceInTx(db, reqId, "setRegisterActive", async (tx) => {
     tx.update(ref, {isActive: active, archiveReason: active ? null : reason, updatedBy: {uid: caller.uid, name: caller.name}, updatedAt: FieldValue.serverTimestamp()});

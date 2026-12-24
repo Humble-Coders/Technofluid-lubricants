@@ -66,13 +66,13 @@ export class ApiSathiProvider implements EInvoiceProvider {
     }
     if (res.ok && json && json.success !== false && !json.error) return {ok: true, data: json.data ?? json, test: this.test};
     const err = (json?.error ?? {}) as {code?: string; message?: string; reason?: string};
-    const said = [err.reason, err.message, typeof json?.message === "string" ? json.message : null].filter(Boolean).join(" — ") || `HTTP ${res.status}`;
+    const said = [err.reason, err.message, typeof json?.message === "string" ? json.message : null].filter(Boolean).join(". ") || `HTTP ${res.status}`;
     const code = String(err.code ?? "");
-    if (res.status === 401 || code === "INVALID_API_KEY") return {ok: false, kind: "auth", message: "The e-invoice API key isn't accepted — check it in Settings → E-invoice."};
-    if (code === "VENDOR_AUTH_FAILED") return {ok: false, kind: "auth", message: `The GST portal didn't accept the API username / password — check them in Settings → E-invoice. (${said})`};
-    if (res.status === 402 || code === "INSUFFICIENT_BALANCE") return {ok: false, kind: "balance", message: "The API Sathi wallet is empty — top it up, then try again."};
+    if (res.status === 401 || code === "INVALID_API_KEY") return {ok: false, kind: "auth", message: "The e-invoice API key isn't accepted. Check it in Settings → E-invoice."};
+    if (code === "VENDOR_AUTH_FAILED") return {ok: false, kind: "auth", message: `The GST portal didn't accept the API username / password. Check them in Settings → E-invoice. (${said})`};
+    if (res.status === 402 || code === "INSUFFICIENT_BALANCE") return {ok: false, kind: "balance", message: "The API Sathi wallet is empty. Top it up, then try again."};
     if ([429, 502, 503, 504].includes(res.status) || /TIMEOUT|RATE_LIMITED|VENDOR_ERROR|NO_VENDOR/.test(code)) {
-      return {ok: false, kind: "transient", message: `The e-invoice service is busy or down right now — try again in a few minutes. (${said})`};
+      return {ok: false, kind: "transient", message: `The e-invoice service is busy or down right now. Try again in a few minutes. (${said})`};
     }
     return {ok: false, kind: "input", message: said};
   }

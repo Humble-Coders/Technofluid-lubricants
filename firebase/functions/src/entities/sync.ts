@@ -50,7 +50,7 @@ export async function syncEntity(
   opts: {fromTrigger?: boolean} = {},
 ): Promise<SyncOutcome> {
   if (hl.mode === "off") {
-    logger.warn("Books not connected — entity left PENDING", {entityId});
+    logger.warn("Books not connected. Entity left PENDING", {entityId});
     return "skipped";
   }
   const ref = db.collection(ENTITIES).doc(entityId);
@@ -75,7 +75,7 @@ export async function syncEntity(
         customer = await hl.updateCustomer(String(d.hlCustomerId), payload(profile));
       } catch (e) {
         if (!isNotFound(e)) throw e;
-        logger.warn("HL customer missing — re-creating", {entityId, hlCustomerId: d.hlCustomerId});
+        logger.warn("HL customer missing. Re-creating", {entityId, hlCustomerId: d.hlCustomerId});
         customer = await create();
       }
     }
@@ -131,7 +131,7 @@ export async function syncEntity(
     return "synced";
   } catch (e) {
     if (isNotConnected(e)) {
-      logger.warn("Books not connected — entity left PENDING", {entityId});
+      logger.warn("Books not connected. Entity left PENDING", {entityId});
       return "skipped";
     }
     const transient = e instanceof HlError ? e.transient : true;

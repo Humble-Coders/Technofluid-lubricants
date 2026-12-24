@@ -120,7 +120,7 @@ export function CompaniesScreen() {
                     <CompanyKindBadge company={c} />
                   </Td>
                   <Td className="num whitespace-nowrap">{c.lockedThrough ? prettyDay(c.lockedThrough) : <span className="text-ink-subtle">Open</span>}</Td>
-                  <Td className="num whitespace-nowrap text-ink-muted">{c.info?.lastEntryDate ? prettyDay(c.info.lastEntryDate) : "—"}</Td>
+                  <Td className="num whitespace-nowrap text-ink-muted">{c.info?.lastEntryDate ? prettyDay(c.info.lastEntryDate) : "-"}</Td>
                 </Tr>
               ))}
             </tbody>

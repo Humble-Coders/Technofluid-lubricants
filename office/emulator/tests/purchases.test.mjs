@@ -233,7 +233,7 @@ describe("recording a bill", () => {
       roundOffPaise: -9,
     };
     // exact 1,234,567 + 10,000 = 1,244,567 taxable; IGST 18 % = 224,022 → 1,468,589; −9 → 1,468,580.
-    await rejectsWith(buy(accounts, oilBill(delhi, { ...bill, supplierBillTotalPaise: 1_468_600 })), "invalid-argument", /₹14,685\.80.*₹14,686 /);
+    await rejectsWith(buy(accounts, oilBill(delhi, { ...bill, supplierBillTotalPaise: 1_468_600 })), "invalid-argument", /₹14,685\.80.*₹14,686\. /);
     const r = await buy(accounts, oilBill(delhi, { ...bill, supplierBillTotalPaise: 1_468_580 }));
     const p = await status("purchases", r.purchaseId, "SYNCED");
     assert.equal(p.supplyType, "INTER");

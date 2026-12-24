@@ -22,7 +22,8 @@ import { useCategories, useMoneyEntries, useRegisters } from "@/hooks/useMoney";
 import { recordExpense, saveExpenseCategory, type CategoryRow, type RegisterRow } from "@/services/moneyService";
 import type { EntityRow } from "@/services/entityService";
 import { ExpenseDetail } from "./ExpenseDetail";
-import { EntriesTable, rangeFor } from "./MoneyScreen";
+import { EntriesTable } from "./MoneyScreen";
+import { byDate, useDateRange } from "@/components/DateRangeFilter";
 
 const STATES = Object.entries(GST_STATES).sort((a, b) => a[1].localeCompare(b[1]));
 const RATES = [0, 500, 1200, 1800, 2800, 4000];
@@ -34,15 +35,16 @@ const RATES = [0, 500, 1200, 1800, 2800, 4000];
  */
 export function ExpensesScreen() {
   const { role } = useStaff();
-  const today = indiaDate();
   const categories = useCategories();
   const cats = useMemo(() => (categories.status === "ready" ? categories.data : []), [categories]);
   const registers = useRegisters();
   const regs = useMemo(() => (registers.status === "ready" ? registers.data.filter((r) => r.isActive && !r.placeholder) : []), [registers]);
   const entities = useEntities();
   const suppliers = useMemo(() => (entities.status === "ready" ? entities.data.filter((e) => e.isActive && e.gstin) : []), [entities]);
-  const [preset, setPreset] = useState<"today" | "week" | "month">("month");
-  const [from, to] = rangeFor(preset, today);
+  const dates = useDateRange("month", { order: true });
+  const { from, to } = dates;
+  /** Paid from which cash / bank account ("" = any). */
+  const [paidFrom, setPaidFrom] = useState("");
   const entries = useMoneyEntries(from, to);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
@@ -56,10 +58,12 @@ export function ExpensesScreen() {
       const exp = e.to.kind === "EXPENSE" ? e.to : e.from.kind === "EXPENSE" ? e.from : null;
       if (!exp) return false;
       if (category && exp.categoryId !== category) return false;
+      if (paidFrom && ![e.from, e.to].some((s) => (s.kind === "CASH" || s.kind === "BANK") && s.registerId === paidFrom)) return false;
       if (words && ![exp.name, e.note ?? "", e.gst?.supplier.name ?? "", e.gst?.billNo ?? ""].join(" ").toLowerCase().includes(words)) return false;
       return true;
     });
-  }, [entries, search, category]);
+  }, [entries, search, category, paidFrom]);
+  const ordered = useMemo(() => byDate(rows, (e) => e.businessDay, dates.order), [rows, dates.order]);
 
   const totals = useMemo(() => {
     const t = new Map<string, number>();
@@ -90,17 +94,8 @@ export function ExpensesScreen() {
             <>
               <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch("")} placeholder="Search" className="w-64" aria-label="Search expenses" />
               <FilterSelect label="Category" value={category} onChange={setCategory} options={[["", "All"], ...cats.map((c): [string, string] => [c.id, c.name])]} />
-              <FilterSelect
-                label="Dates"
-                value={preset}
-                onChange={(v) => setPreset(v as typeof preset)}
-                active={preset !== "month"}
-                options={[
-                  ["today", "Today"],
-                  ["week", "Last 7 days"],
-                  ["month", "This month"],
-                ]}
-              />
+              <FilterSelect label="Paid from" value={paidFrom} onChange={setPaidFrom} options={[["", "Any account"], ...regs.map((r): [string, string] => [r.id, r.name])]} />
+              {dates.controls}
             </>
           }
         />
@@ -121,7 +116,7 @@ export function ExpensesScreen() {
         ) : rows.length === 0 ? (
           <EmptyState icon={<Receipt />} title="No expenses in these dates" />
         ) : (
-          <EntriesTable rows={rows} isAdmin={role === "admin"} hideKind onSelect={(e) => setSelectedId((id) => (id === e.id ? null : e.id))} selectedId={selectedId} />
+          <EntriesTable rows={ordered} isAdmin={role === "admin"} hideKind onSelect={(e) => setSelectedId((id) => (id === e.id ? null : e.id))} selectedId={selectedId} />
         )}
       </Page>
       {selected ? <ExpenseDetail entry={selected} isAdmin={role === "admin"} original={original} onClose={() => setSelectedId(null)} /> : null}

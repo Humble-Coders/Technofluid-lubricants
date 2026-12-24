@@ -86,7 +86,7 @@ export function realBooksFromEmulator(env: NodeJS.ProcessEnv = process.env): {hl
  */
 export function refuseOpeningOnRealBooks(): void {
   if (realBooksFromEmulator()) {
-    throw new HttpsError("failed-precondition", "Opening balances are off in a real-books test run — they can't be undone in the real ledger. Set them after go-live.");
+    throw new HttpsError("failed-precondition", "Opening balances are off in a real-books test run. They can't be undone in the real ledger. Set them after go-live.");
   }
 }
 

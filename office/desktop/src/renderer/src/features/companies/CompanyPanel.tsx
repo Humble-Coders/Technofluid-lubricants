@@ -66,7 +66,7 @@ export function CompanyPanel({ company: c, companies, onClose, onNewYear }: { co
               onSelect: () => setDeleting(true),
               danger: true,
               disabled: !owns || Boolean(info && info.transactionCount > 0),
-              hint: !owns ? NOT_OWNER : info && info.transactionCount > 0 ? "It has entries — archive it instead" : undefined,
+              hint: !owns ? NOT_OWNER : info && info.transactionCount > 0 ? "It has entries. Archive it instead" : undefined,
             },
           ]}
         />
@@ -90,7 +90,7 @@ export function CompanyPanel({ company: c, companies, onClose, onNewYear }: { co
           <Detail label="What it keeps">{c.line === "main" ? "Sales, purchases, stock, money" : "Money only"}</Detail>
           {c.carriedFrom ? (
             <Detail label="Carried forward" className="col-span-2">
-              From {c.carriedFrom.name} as of {prettyDay(c.carriedFrom.asOf)} — unpaid bills {c.carriedFrom.pendingBills === "ITEMIZED" ? "one by one" : "as one total per party"}
+              From {c.carriedFrom.name} as of {prettyDay(c.carriedFrom.asOf)}. Unpaid bills {c.carriedFrom.pendingBills === "ITEMIZED" ? "one by one" : "as one total per party"}
             </Detail>
           ) : c.copiedFrom ? (
             <Detail label="Copied from" className="col-span-2">{c.copiedFrom.name}</Detail>
@@ -173,7 +173,7 @@ export function CloseYearDialog({ company: c, defaultDate, onClose, onDone }: { 
 
   return (
     <Dialog
-      title={`Close year — ${c.name}`}
+      title={`Close year. ${c.name}`}
       onClose={onClose}
       busy={busy}
       size="md"
@@ -192,7 +192,7 @@ export function CloseYearDialog({ company: c, defaultDate, onClose, onDone }: { 
       <Field label="Close up to and including" htmlFor="close-day" help={c.lockedThrough ? `Closed up to ${prettyDay(c.lockedThrough)} now.` : "Usually the last day of the financial year (31 March)."}>
         <Input id="close-day" type="date" value={day} max={today} onChange={(e) => setDay(e.target.value)} className="w-44" />
       </Field>
-      <Banner tone="warning">The app can't reopen a closed year — only Ansh can, in Humble Ledger. If a year is reopened after its balances were carried forward, the new year's opening balances go out of date.</Banner>
+      <Banner tone="warning">The app can't reopen a closed year. Only Ansh can, in Humble Ledger. If a year is reopened after its balances were carried forward, the new year's opening balances go out of date.</Banner>
       {error ? <FormError>{error}</FormError> : null}
     </Dialog>
   );

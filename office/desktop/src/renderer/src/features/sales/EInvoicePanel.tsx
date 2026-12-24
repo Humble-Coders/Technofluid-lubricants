@@ -1,7 +1,8 @@
+import clsx from "clsx";
 import { CircleCheck, FileCheck2, RefreshCw, Truck } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { formatINR } from "@technofluid/core";
-import { Badge, Banner, Button, Checkbox, Dialog, Field, FormError, Input, Select, Spinner } from "@/components/ui";
+import { Badge, Banner, Button, Dialog, Field, FormError, Input, Select, Spinner } from "@/components/ui";
 import { useStaff } from "@/features/auth/session";
 import {
   CANCEL_REASONS,
@@ -92,7 +93,7 @@ export function EInvoicePanel({ sale }: { sale: SaleRow }) {
         {generated ? <Badge tone="success">E-invoice made</Badge> : null}
         {e?.status === "CANCELLED" ? <Badge tone="danger">E-invoice cancelled</Badge> : null}
         {e?.status === "UNKNOWN" ? <Badge tone="warning">Result not known</Badge> : null}
-        {e?.test ? <Badge tone="warning">TEST — not a real e-invoice</Badge> : null}
+        {e?.test ? <Badge tone="warning">TEST. Not a real e-invoice</Badge> : null}
       </div>
 
       {!settings?.enabled && !generated ? (
@@ -120,7 +121,7 @@ export function EInvoicePanel({ sale }: { sale: SaleRow }) {
               ) : e?.ewb?.status === "CANCELLED" ? (
                 <>
                   <dt className="text-ink-muted">E-way bill</dt>
-                  <dd className="text-ink-muted">{e.ewb.ewbNo} — cancelled</dd>
+                  <dd className="text-ink-muted">{e.ewb.ewbNo}. Cancelled</dd>
                 </>
               ) : null}
               {e?.status === "CANCELLED" && e.cancel ? (
@@ -162,11 +163,22 @@ export function EInvoicePanel({ sale }: { sale: SaleRow }) {
                 </Banner>
               ) : null}
               {e?.status === "FAILED" && e.error ? <Banner tone="danger" title="Not made">{e.error}</Banner> : null}
-              <Checkbox
-                checked={withEwb}
-                onChange={(ev) => setWithEwb(ev.target.checked)}
-                label={<span>Also make the e-way bill {needsEwb ? <span className="text-ink-muted">(needed: more than ₹50,000)</span> : <span className="text-ink-muted">(not needed up to ₹50,000)</span>}</span>}
-              />
+              <div role="radiogroup" aria-label="What to make" className="grid gap-2 sm:grid-cols-2">
+                <Choice
+                  selected={withEwb}
+                  onSelect={() => setWithEwb(true)}
+                  title="E-invoice + e-way bill"
+                  note={needsEwb ? "For goods over ₹50,000" : "Only if you want one (not needed up to ₹50,000)"}
+                  tag={needsEwb ? "Needed" : null}
+                />
+                <Choice
+                  selected={!withEwb}
+                  onSelect={() => setWithEwb(false)}
+                  title="E-invoice only"
+                  note={needsEwb ? "Make the e-way bill later, before the goods leave" : "Up to ₹50,000, no e-way bill needed"}
+                  tag={needsEwb ? null : "Enough"}
+                />
+              </div>
               {withEwb ? <EwbFields value={ewb} onChange={setEwb} /> : null}
               <div className="flex items-center gap-2">
                 <Button variant="primary" loading={busy} disabled={!problems || problems.length > 0} onClick={() => void run(() => makeEInvoice(sale.id, withEwb ? ewb : null))}>
@@ -210,7 +222,7 @@ export function EInvoicePanel({ sale }: { sale: SaleRow }) {
                   </Button>
                 </>
               ) : (
-                <span className="text-caption text-ink-muted">The 24 hours to cancel have passed. A correction now needs a credit note — ask your CA.</span>
+                <span className="text-caption text-ink-muted">The 24 hours to cancel have passed. A correction now needs a credit note. Ask your CA.</span>
               )}
             </div>
           ) : null}
@@ -219,6 +231,33 @@ export function EInvoicePanel({ sale }: { sale: SaleRow }) {
       )}
       {cancelling ? <CancelDialog sale={sale} only={cancelling} onClose={() => setCancelling(null)} /> : null}
     </section>
+  );
+}
+
+/** One of the "what to make" options: a card that works like a radio button. */
+function Choice({ selected, onSelect, title, note, tag }: { selected: boolean; onSelect: () => void; title: string; note: string; tag: string | null }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
+      className={clsx(
+        "flex items-start gap-2.5 rounded-control border px-3 py-2.5 text-left transition-colors",
+        selected ? "border-accent bg-accent-50 ring-1 ring-accent" : "border-line-strong bg-surface hover:border-ink-faint",
+      )}
+    >
+      <span className={clsx("mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full border", selected ? "border-accent" : "border-line-strong")} aria-hidden>
+        {selected ? <span className="size-2 rounded-full bg-accent" /> : null}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-center gap-1.5 text-body font-medium text-ink">
+          {title}
+          {tag ? <Badge tone={tag === "Needed" ? "warning" : "neutral"}>{tag}</Badge> : null}
+        </span>
+        <span className="mt-0.5 block text-caption text-ink-muted">{note}</span>
+      </span>
+    </button>
   );
 }
 

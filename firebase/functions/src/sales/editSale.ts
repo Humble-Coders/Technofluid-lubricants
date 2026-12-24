@@ -59,10 +59,10 @@ export const editSale = onCall({region: "us-central1"}, async (request) => {
   for (const d of linked.docs) {
     const e = d.data();
     if (e.deleted === true || e.reversesEntryId) continue;
-    if (e.syncStatus !== "SYNCED") bad(`A payment on ${old!.invoiceNo} isn't in the books yet — wait a moment, or retry it in Money in & out, then change the invoice.`);
+    if (e.syncStatus !== "SYNCED") bad(`A payment on ${old!.invoiceNo} isn't in the books yet. Wait a moment, or retry it in Money in & out, then change the invoice.`);
     if (e.reversedByEntryId) {
       const m = (await db.collection(MONEY_ENTRIES).doc(String(e.reversedByEntryId)).get()).data();
-      if (m?.syncStatus !== "SYNCED") bad(`A payment on ${old!.invoiceNo} is being reversed — wait until that's in the books.`);
+      if (m?.syncStatus !== "SYNCED") bad(`A payment on ${old!.invoiceNo} is being reversed. Wait until that's in the books.`);
       continue;
     }
     const reg = String(e.to?.registerId ?? "");
@@ -72,7 +72,7 @@ export const editSale = onCall({region: "us-central1"}, async (request) => {
   const regSnaps = regIds.length ? await db.getAll(...regIds.map((id) => db.collection(REGISTERS).doc(id))) : [];
   const got: CarriedPayment[] = regIds.map((id, i) => {
     const r = regSnaps[i].data();
-    if (!r || r.deleted === true) bad("A cash / bank account the invoice was paid into no longer exists — ask an Admin.");
+    if (!r || r.deleted === true) bad("A cash / bank account the invoice was paid into no longer exists. Ask an Admin.");
     return {registerId: id, kind: r!.kind === "BANK" ? "BANK" : "CASH", name: String(r!.name), amountPaise: received.get(id)!};
   });
 
@@ -135,10 +135,10 @@ export const editSale = onCall({region: "us-central1"}, async (request) => {
 
 function checkChangeable(s: admin.firestore.DocumentData | undefined, saleId: string) {
   if (!s || s.deleted === true) throw new HttpsError("not-found", "That invoice doesn't exist.");
-  if (s.cancel?.replacedBy) throw new HttpsError("failed-precondition", `${s.invoiceNo} was already changed — change ${s.cancel.replacedBy.invoiceNo} instead.`);
+  if (s.cancel?.replacedBy) throw new HttpsError("failed-precondition", `${s.invoiceNo} was already changed. Change ${s.cancel.replacedBy.invoiceNo} instead.`);
   if (s.status === "CANCELLED") throw new HttpsError("failed-precondition", `${s.invoiceNo} is cancelled.`);
   if (s.syncStatus !== "SYNCED" || !s.hlInvoiceId) {
-    throw new HttpsError("failed-precondition", `${s.invoiceNo} isn't in the books yet — wait a moment (or press Retry on it), then change it.`);
+    throw new HttpsError("failed-precondition", `${s.invoiceNo} isn't in the books yet. Wait a moment (or press Retry on it), then change it.`);
   }
   if (!Array.isArray(s.stockMovementIds)) throw new HttpsError("failed-precondition", `${saleId} has no stock lines.`);
   assertNoLiveEInvoice(s);

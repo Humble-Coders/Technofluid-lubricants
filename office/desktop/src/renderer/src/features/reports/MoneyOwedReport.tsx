@@ -1,12 +1,13 @@
 import clsx from "clsx";
-import { Wallet } from "lucide-react";
-import { Fragment, useMemo, useState } from "react";
+import { ArrowDownLeft, ArrowUpRight, Wallet } from "lucide-react";
+import { SummaryCard } from "@/components/SummaryCard";
+import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { AGE_BUCKET_LABEL, AGE_BUCKETS, formatINR, paiseCsv, toCsv, type AgeBucket, type PartyOwed } from "@technofluid/core";
-import { Badge, EmptyState, FilterPill, SearchInput, Segmented, StatTiles, Table, Td, Th, Tr } from "@/components/ui";
+import { Badge, EmptyState, FilterPill, SearchInput, Segmented } from "@/components/ui";
 import { useMoneyOwedReport } from "@/hooks/useReports";
 import { OpenListPanel, type OpenListKind } from "./OpenListPanel";
-import { fileDay, NotReady, ReportBar, Stat } from "./reportParts";
+import { fileDay, NotReady, ReportBar } from "./reportParts";
 
 type Side = "owedToUs" | "weOwe";
 
@@ -65,62 +66,64 @@ export function MoneyOwedReportView() {
       <NotReady state={state} onRetry={refresh} />
       {r ? (
         <>
-          <StatTiles>
-            <Stat label="Owed to us" value={formatINR(r.owedToUsPaise)} hint={`${r.owedToUs.length} ${r.owedToUs.length === 1 ? "party" : "parties"} · from the books`} />
-            <Stat label="We owe" value={formatINR(r.weOwePaise)} hint={`${r.weOwe.length} ${r.weOwe.length === 1 ? "party" : "parties"} · from the books`} />
-          </StatTiles>
+          <div className="mb-8 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <SummaryCard icon={<ArrowDownLeft />} tone="success" label="Customers owe you" value={formatINR(r.owedToUsPaise)} sub={`${r.owedToUs.length} ${r.owedToUs.length === 1 ? "name" : "names"}`} onClick={() => setSide("owedToUs")} />
+            <SummaryCard icon={<ArrowUpRight />} tone="warning" label="You owe suppliers" value={formatINR(r.weOwePaise)} sub={`${r.weOwe.length} ${r.weOwe.length === 1 ? "name" : "names"}`} onClick={() => setSide("weOwe")} />
+          </div>
 
-          <Table>
-            <thead>
-              <tr>
-                <Th>Still due, by age</Th>
-                {AGE_BUCKETS.map((b) => (
-                  <Th key={b} align="right">
-                    {AGE_BUCKET_LABEL[b]}
-                  </Th>
-                ))}
-                <Th align="right">Total</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {(
-                [
-                  ["invoices", "Open invoices (owed to us)", r.invoiceAgeing, null],
-                  ["bills", "Open bills (we owe)", r.billAgeing, null],
-                  ["ledger", "Open ledger (not against an invoice or bill)", r.ledgerAgeing, OPEN_LEDGER_HELP],
-                ] as const
-              ).map(([kind, label, ageing, help]) => (
-                <Tr key={kind} onOpen={() => setDrill({ kind, bucket: null })} selected={drill?.kind === kind} title="Click to see each one">
-                  <Td title={help ?? undefined}>
-                    <span className="underline-offset-2 hover:underline">{label}</span>
-                    {help ? <div className="text-label text-ink-muted">+ owed to us · − advances and credit, or we owe</div> : null}
-                  </Td>
+          <h3 className="mb-1 text-title font-semibold text-ink">How long it's been unpaid</h3>
+          <p className="mb-3 text-label text-ink-muted">Unpaid invoices and bills by how old they are. Click an amount to see them; over 90 days is in red.</p>
+
+          <div className="overflow-x-auto rounded-sheet border border-line bg-surface">
+            <table className="w-full text-body">
+              <thead>
+                <tr className="border-b border-line bg-surface-alt/60 text-label text-ink-muted">
+                  <th scope="col" className="px-4 py-2.5 text-left font-medium" />
                   {AGE_BUCKETS.map((b) => (
-                    <Td key={b} num>
-                      {ageing[b] ? (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setDrill({ kind, bucket: b });
-                          }}
-                          title={`See the ones ${AGE_BUCKET_LABEL[b].toLowerCase()} old`}
-                          className={clsx("rounded-[4px] px-1 underline-offset-2 hover:text-accent hover:underline", b === "90+" && ageing[b] > 0 && "font-medium text-danger")}
-                        >
-                          {formatINR(ageing[b])}
-                        </button>
-                      ) : (
-                        "-"
-                      )}
-                    </Td>
+                    <th key={b} scope="col" className="px-4 py-2.5 text-right font-medium whitespace-nowrap">
+                      {AGE_BUCKET_LABEL[b]}
+                    </th>
                   ))}
-                  <Td num className="font-medium">
-                    {formatINR(AGE_BUCKETS.reduce((s, b) => s + ageing[b], 0))}
-                  </Td>
-                </Tr>
-              ))}
-            </tbody>
-          </Table>
+                  <th scope="col" className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-ink">
+                    Total
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {(
+                  [
+                    ["invoices", "Unpaid customer invoices", r.invoiceAgeing],
+                    ["bills", "Unpaid supplier bills", r.billAgeing],
+                  ] as const
+                ).map(([kind, label, ageing]) => (
+                  <tr key={kind} className={clsx("border-b border-line-row last:border-b-0", drill?.kind === kind && "bg-accent-50/50")}>
+                    <th scope="row" className="px-4 py-3 text-left font-medium text-ink">
+                      <button type="button" onClick={() => setDrill({ kind, bucket: null })} className="hover:text-accent hover:underline">
+                        {label}
+                      </button>
+                    </th>
+                    {AGE_BUCKETS.map((b) => (
+                      <td key={b} className="num px-4 py-3 text-right whitespace-nowrap">
+                        {ageing[b] ? (
+                          <button
+                            type="button"
+                            onClick={() => setDrill({ kind, bucket: b })}
+                            title={`See the ones ${AGE_BUCKET_LABEL[b].toLowerCase()} old`}
+                            className={clsx("underline-offset-2 hover:underline", b === "90+" ? "font-semibold text-danger" : b === "61-90" ? "font-medium text-warning" : "text-ink")}
+                          >
+                            {formatINR(ageing[b])}
+                          </button>
+                        ) : (
+                          <span className="text-ink-faint">-</span>
+                        )}
+                      </td>
+                    ))}
+                    <td className="num px-4 py-3 text-right font-semibold whitespace-nowrap text-ink">{formatINR(AGE_BUCKETS.reduce((s, b) => s + ageing[b], 0))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
           <div className="mt-10 mb-2 flex flex-wrap items-center gap-2">
             <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch("")} placeholder="Party, invoice or bill no." className="w-64" aria-label="Search" />
@@ -128,8 +131,8 @@ export function MoneyOwedReportView() {
               value={side}
               onChange={setSide}
               options={[
-                ["owedToUs", `Owed to us (${r.owedToUs.length})`],
-                ["weOwe", `We owe (${r.weOwe.length})`],
+                ["owedToUs", `Customers owe you (${r.owedToUs.length})`],
+                ["weOwe", `You owe (${r.weOwe.length})`],
               ]}
             />
             <FilterPill active={showZero} onClick={() => setShowZero(!showZero)}>
@@ -143,116 +146,105 @@ export function MoneyOwedReportView() {
               {search ? "Try other words." : "Balances come from the books; turn on “Show zero balances” to see settled parties."}
             </EmptyState>
           ) : (
-            <Table>
-              <thead>
-                <tr>
-                  <Th>Party / document</Th>
-                  <Th>Date</Th>
-                  <Th align="right">Total</Th>
-                  <Th align="right">Paid</Th>
-                  <Th align="right">Due</Th>
-                  <Th align="right">Age</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {parties.map((p, at) => (
-                  <Fragment key={p.entityId}>
-                    <Tr>
-                      <Td colSpan={4} className={clsx("font-semibold", at > 0 && "h-14 pt-5")}>
-                        {p.name}
-                      </Td>
-                      <Td num colSpan={2} className={clsx("font-semibold whitespace-nowrap", at > 0 && "h-14 pt-5")}>
-                        <span className={clsx(p.balancePaise !== null && p.balancePaise > 0 ? "text-ink" : p.balancePaise !== null && p.balancePaise < 0 ? "text-warning" : "text-ink-muted")}>{balanceText(p)}</span>
-                      </Td>
-                    </Tr>
-                    {p.documents.map((d) => (
-                      <Tr key={d.id}>
-                        <Td>
-                          <div className="pl-4">
-                            <Link to={d.kind === "INVOICE" ? `/sales/${d.id}` : `/purchases/${d.id}`} className="num font-medium text-ink underline-offset-2 hover:text-accent hover:underline">
-                              {d.ref}
-                            </Link>
-                            <span className="ml-2 text-label text-ink-muted">{d.kind === "INVOICE" ? "Invoice" : "Bill"}</span>
-                            {d.partyRef ? <span className="ml-2 text-label text-ink-muted">their bill {d.partyRef}</span> : null}
-                          </div>
-                        </Td>
-                        <Td className="whitespace-nowrap">{d.date}</Td>
-                        <Td num>{formatINR(d.totalPaise)}</Td>
-                        <Td num>{formatINR(d.paidPaise)}</Td>
-                        <Td num className="font-medium">
-                          {d.kind === "BILL" ? `−${formatINR(d.duePaise)}` : formatINR(d.duePaise)}
-                        </Td>
-                        <Td num className="whitespace-nowrap">
-                          {d.bucket === "90+" || d.bucket === "61-90" ? <Badge tone={d.bucket === "90+" ? "danger" : "warning"}>{d.ageDays} days</Badge> : <span className="text-ink-muted">{d.ageDays} days</span>}
-                        </Td>
-                      </Tr>
-                    ))}
-                    {p.openLedgerPaise !== 0 ? (
-                      <Tr>
-                        <Td colSpan={4} title={OPEN_LEDGER_HELP}>
-                          <div className="pl-4 font-medium text-ink">
-                            Open ledger
-                            <span className="ml-2 text-label font-normal text-ink-muted">{p.openLedgerPaise > 0 ? "on account, owed to us" : "on account, their advance or credit"}</span>
-                          </div>
-                        </Td>
-                        <Td num className="font-medium">
-                          {formatINR(p.openLedgerPaise)}
-                        </Td>
-                        <Td />
-                      </Tr>
-                    ) : null}
-                    {p.items.map((i, n) => (
-                      <Tr key={`i${n}`}>
-                        <Td muted>
-                          <div className="pl-4">
-                            {i.document ? (
-                              <Link to={i.document.kind === "INVOICE" ? `/sales/${i.document.id}` : `/purchases/${i.document.id}`} className="text-ink underline-offset-2 hover:text-accent hover:underline">
-                                {i.label}
-                              </Link>
-                            ) : (
-                              <span className="text-ink">{i.label}</span>
-                            )}
-                            {i.detail ? <span className="ml-2 text-label">{i.detail}</span> : null}
-                            {i.kind === "NOT_IN_BOOKS" || i.kind === "PAYMENT_NOT_IN_BOOKS" || i.kind === "CANCEL_NOT_IN_BOOKS" ? (
-                              <Badge tone="warning" className="ml-2">
-                                Saving to books
-                              </Badge>
-                            ) : null}
-                          </div>
-                        </Td>
-                        <Td muted className="whitespace-nowrap">
-                          {i.date ?? ""}
-                        </Td>
-                        <Td colSpan={2} />
-                        <Td num muted>
-                          {formatINR(i.amountPaise)}
-                        </Td>
-                        <Td />
-                      </Tr>
-                    ))}
-                    {p.unexplainedPaise !== 0 ? (
-                      <Tr>
-                        <Td colSpan={4} title="Not found in our records: an invoice or bill older than 1 April of last financial year, or something entered directly in the books. Check the party's statement.">
-                          <div className="pl-4 text-danger">{UNEXPLAINED}</div>
-                        </Td>
-                        <Td num>
-                          <span className="text-danger">{formatINR(p.unexplainedPaise)}</span>
-                        </Td>
-                        <Td />
-                      </Tr>
-                    ) : null}
-                  </Fragment>
-                ))}
-              </tbody>
-            </Table>
+            <div className="space-y-4">
+              {parties.map((p) => (
+                <PartyCard key={p.entityId} party={p} />
+              ))}
+            </div>
           )}
-          <p className="mt-4 max-w-4xl text-caption text-ink-subtle">
-            Balances are the books'. Under each party: the invoices and bills still open (ours, dated from 1 April of last financial year; a bill's due shows as “−”, we owe it), then the open ledger: everything else that makes up the balance, not against any invoice or bill: opening balance, money received or
-            paid without choosing an invoice or bill, corrections, money moved between parties, payments kept as credit after a cancellation, and anything still being saved to the books. “+” adds to what they owe us; “−” to what we owe them.
-          </p>
+          <p className="mt-4 max-w-4xl text-caption text-ink-subtle">Balances come from the books. Under each name: the invoices and bills still unpaid, then anything else in the balance that isn't against an invoice or bill.</p>
           {drill ? <OpenListPanel report={r} kind={drill.kind} bucket={drill.bucket} onClose={() => setDrill(null)} /> : null}
         </>
       ) : null}
     </>
+  );
+}
+
+/** How old a document is, as a small tag: red over 90 days, amber over 60. */
+function AgeTag({ days, bucket }: { days: number; bucket: AgeBucket }) {
+  const text = days === 0 ? "Today" : days === 1 ? "1 day" : `${days} days`;
+  return <Badge tone={bucket === "90+" ? "danger" : bucket === "61-90" ? "warning" : "neutral"}>{text}</Badge>;
+}
+
+/** One customer or supplier: what the balance is, each unpaid invoice or bill, and the rest of the balance (details on request). */
+function PartyCard({ party: p }: { party: PartyOwed }) {
+  const [open, setOpen] = useState(false);
+  const owesUs = p.balancePaise !== null && p.balancePaise > 0;
+  const weOwe = p.balancePaise !== null && p.balancePaise < 0;
+  const hasOther = p.openLedgerPaise !== 0 || p.items.length > 0 || p.unexplainedPaise !== 0;
+  return (
+    <div className="overflow-hidden rounded-sheet border border-line bg-surface">
+      <div className="flex items-center justify-between gap-3 border-b border-line-row bg-surface-alt/60 px-4 py-3">
+        <span className="min-w-0 truncate text-body font-semibold text-ink">{p.name}</span>
+        <span className={clsx("num shrink-0 rounded-badge px-2 py-0.5 text-label font-semibold", owesUs ? "bg-success-soft text-success" : weOwe ? "bg-warning-soft text-warning" : "bg-surface-alt text-ink-muted")}>{balanceText(p)}</span>
+      </div>
+      <ul className="divide-y divide-line-row">
+        {p.documents.map((d) => (
+          <li key={d.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5">
+            <span className="min-w-0 flex-1">
+              <span className="text-label text-ink-subtle">{d.kind === "INVOICE" ? "Invoice " : "Bill "}</span>
+              <Link to={d.kind === "INVOICE" ? `/sales/${d.id}` : `/purchases/${d.id}`} className="num font-medium text-ink underline-offset-2 hover:text-accent hover:underline">
+                {d.ref}
+              </Link>
+              {d.partyRef ? <span className="ml-2 text-caption text-ink-subtle">their no. {d.partyRef}</span> : null}
+              <span className="block text-caption text-ink-subtle">
+                {d.date}
+                {d.paidPaise > 0 ? ` · paid ${formatINR(d.paidPaise)} of ${formatINR(d.totalPaise)}` : ` · total ${formatINR(d.totalPaise)}`}
+              </span>
+            </span>
+            <AgeTag days={d.ageDays} bucket={d.bucket} />
+            <span className="num w-32 shrink-0 text-right">
+              <span className="block text-body font-semibold text-ink">{formatINR(d.duePaise)}</span>
+              <span className="block text-caption text-ink-subtle">{d.kind === "BILL" ? "you owe" : "due"}</span>
+            </span>
+          </li>
+        ))}
+        {hasOther ? (
+          <li className="px-4 py-2.5">
+            <div className="flex items-center gap-4">
+              <span className="min-w-0 flex-1">
+                <span className="block text-body text-ink" title={OPEN_LEDGER_HELP}>
+                  Not against an invoice or bill
+                </span>
+                <button type="button" onClick={() => setOpen(!open)} className="text-caption font-medium text-accent hover:underline">
+                  {open ? "Hide" : "Show how"}
+                </button>
+              </span>
+              <span className="num w-32 shrink-0 text-right">
+                <span className="block text-body font-semibold text-ink">{formatINR(Math.abs(p.openLedgerPaise))}</span>
+                <span className="block text-caption text-ink-subtle">{p.openLedgerPaise > 0 ? "they owe" : p.openLedgerPaise < 0 ? "their advance" : ""}</span>
+              </span>
+            </div>
+            {open ? (
+              <ul className="mt-2 space-y-1.5 border-l-2 border-line pl-3">
+                {p.items.map((i, n) => (
+                  <li key={n} className="flex items-start gap-3 text-label">
+                    <span className="min-w-0 flex-1">
+                      {i.document ? (
+                        <Link to={i.document.kind === "INVOICE" ? `/sales/${i.document.id}` : `/purchases/${i.document.id}`} className="text-ink underline-offset-2 hover:text-accent hover:underline">
+                          {i.label}
+                        </Link>
+                      ) : (
+                        <span className="text-ink">{i.label}</span>
+                      )}
+                      <span className="block text-caption text-ink-subtle">{[i.date, i.detail].filter(Boolean).join(" · ")}</span>
+                      {i.kind === "NOT_IN_BOOKS" || i.kind === "PAYMENT_NOT_IN_BOOKS" || i.kind === "CANCEL_NOT_IN_BOOKS" ? <Badge tone="warning">Saving to books</Badge> : null}
+                    </span>
+                    <span className={clsx("num shrink-0", i.amountPaise < 0 ? "text-ink-muted" : "text-ink")}>{i.amountPaise < 0 ? `−${formatINR(-i.amountPaise)}` : formatINR(i.amountPaise)}</span>
+                  </li>
+                ))}
+                {p.unexplainedPaise !== 0 ? (
+                  <li className="flex items-start gap-3 text-label text-danger">
+                    <span className="min-w-0 flex-1">{UNEXPLAINED}</span>
+                    <span className="num shrink-0">{formatINR(p.unexplainedPaise)}</span>
+                  </li>
+                ) : null}
+              </ul>
+            ) : null}
+          </li>
+        ) : null}
+        {p.documents.length === 0 && !hasOther ? <li className="px-4 py-2.5 text-label text-ink-subtle">Nothing open.</li> : null}
+      </ul>
+    </div>
   );
 }

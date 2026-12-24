@@ -130,7 +130,7 @@ Rules:
 - billNumber exactly as printed; billDate as YYYY-MM-DD.
 - One entry in "lines" per goods line. quantity and unit as printed (e.g. 2000 and "LTR", 180 and "KG", 50 and "NOS"). rate = price per unit BEFORE GST, in rupees. taxableAmount = that line's value BEFORE GST, in rupees. gstRatePercent = the GST % for the line (CGST+SGST added together, or IGST), e.g. 18.
 - freight: freight / transport / cartage charged on the bill (before GST), in rupees; roundOff: the round-off line (negative if it reduces the total); totalAmount: the bill's grand total in rupees.
-- Use plain numbers (no commas or ₹). If a number isn't printed or can't be read, use null; if a text isn't printed, use an empty string "" — never guess.`;
+- Use plain numbers (no commas or ₹). If a number isn't printed or can't be read, use null; if a text isn't printed, use an empty string "". Never guess.`;
 
 /** Does what was read hang together? (The reason when not, for the retry.) */
 export function readingProblem(r: BillReading): string | null {

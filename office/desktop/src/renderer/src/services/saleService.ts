@@ -134,6 +134,21 @@ export function watchSales(from: string, to: string, onChange: (rows: SaleRow[])
   );
 }
 
+/** A customer's invoices that aren't cancelled (to pick which one a payment is for). */
+export function watchCustomerSales(entityId: string, onChange: (rows: SaleRow[]) => void, onError: (e: Error) => void): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, "sales"), where("customer.entityId", "==", entityId), where("status", "==", "ACTIVE")),
+    (snap) =>
+      onChange(
+        snap.docs
+          .filter((d) => d.data().deleted !== true && inSalesView(d.data()))
+          .map((d) => toSale(d.id, d.data({ serverTimestamps: "estimate" })))
+          .sort((a, b) => a.invoiceDate.localeCompare(b.invoiceDate) || a.invoiceNo.localeCompare(b.invoiceNo, undefined, { numeric: true })),
+      ),
+    onError,
+  );
+}
+
 export function watchSale(saleId: string, onChange: (row: SaleRow | null) => void, onError: (e: Error) => void): Unsubscribe {
   return onSnapshot(doc(db, "sales", saleId), (snap) => onChange(snap.exists() ? toSale(snap.id, snap.data({ serverTimestamps: "estimate" })) : null), onError);
 }

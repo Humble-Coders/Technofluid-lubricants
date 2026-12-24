@@ -42,8 +42,8 @@ export function MissingTaxDetails({ missing, allProducts, canChangeProducts }: {
   };
 
   return (
-    <Banner tone="warning" className="mt-4" title={`HSN code and GST rate needed for ${rows.length} product${rows.length === 1 ? "" : "s"}`}>
-      <p className="mb-2">Needed on every invoice and for the e-invoice. Saved on the product, so it's asked only once. Check with your CA if unsure.</p>
+    <Banner tone="warning" className="mt-4" title={rows.length === 1 ? "Add the HSN code" : `Add HSN codes (${rows.length} products)`}>
+      <p className="mb-2">Asked once. It's saved on the product.</p>
       <div className="space-y-2">
         {rows.map((p) => {
           const v = valueOf(p);
@@ -55,7 +55,7 @@ export function MissingTaxDetails({ missing, allProducts, canChangeProducts }: {
               <Input
                 value={v.hsn}
                 onChange={(e) => setValues((x) => ({ ...x, [keyOf(p)]: { ...v, hsn: e.target.value } }))}
-                placeholder="HSN (6 or 8 digits)"
+                placeholder="6 or 8 digits"
                 inputMode="numeric"
                 maxLength={8}
                 className="num w-40"

@@ -502,6 +502,17 @@ describe("e-invoice + e-way bill (test provider in the emulators, 22 Dec 2026)",
     assert.equal((await get("sales", r2.saleId)).einvoice.status, "GENERATED");
   });
 
+  test("a PIN added to the customer after billing reaches the invoice (gaps only)", async () => {
+    await adminDb.doc(`entities/${haryana}`).update({ address: { line1: "GT Road, Sector 12", line2: "", city: "Karnal", district: "Karnal", pincode: "", stateCode: "06" } });
+    const r = await sell(accounts, haryana, withHsn);
+    assert.ok((await ein(accounts, r.saleId, "check")).problems.some((p) => /PIN code/.test(p)));
+    await adminDb.doc(`entities/${haryana}`).update({ "address.pincode": "132001", "address.city": "Somewhere else" });
+    assert.deepEqual((await ein(accounts, r.saleId, "check")).problems, []);
+    const a = (await get("sales", r.saleId)).customer.address;
+    assert.equal(a.pincode, "132001");
+    assert.equal(a.city, "Karnal"); // already on the invoice: kept
+  });
+
   test("a number already e-invoiced for a DIFFERENT invoice (other billing software) is refused, never adopted", async () => {
     const mine = await sell(accounts, haryana, withHsn);
     await ein(accounts, mine.saleId, "irn");

@@ -38,7 +38,7 @@ const CANCEL: Fields = {status: "cancelSyncStatus", error: "cancelSyncError", at
 
 async function fail(ref: admin.firestore.DocumentReference, f: Fields, e: unknown, prior: number, fromTrigger: boolean, extra: Record<string, unknown> = {}): Promise<SyncOutcome> {
   if (isNotConnected(e)) {
-    logger.warn("Books not connected — left PENDING", {path: ref.path});
+    logger.warn("Books not connected. Left PENDING", {path: ref.path});
     return "skipped";
   }
   const permanent = e instanceof Permanent || (e instanceof HlError && !e.transient);
@@ -290,7 +290,7 @@ async function postPaybacks(db: admin.firestore.Firestore, books: HlClient, p: a
     if (!account) throw new Permanent(`${d.name} isn't in the books yet.`);
     const r = await books.postTransaction({
       postingType: "REVERSAL",
-      description: `${p.ref} changed — payment moved to ${String(p.cancel?.replacedBy?.ref ?? "the new bill")}`.slice(0, 250),
+      description: `${p.ref} changed. Payment moved to ${String(p.cancel?.replacedBy?.ref ?? "the new bill")}`.slice(0, 250),
       date,
       sourceId: purchaseSourceIds.payback(id, i),
       actorRef: String(p.cancel?.by?.uid ?? "system"),

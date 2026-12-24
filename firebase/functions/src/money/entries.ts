@@ -145,7 +145,7 @@ export const recordMoneyEntry = onCall({region: "us-central1"}, async (request) 
   const saleId = typeof data.saleId === "string" && data.saleId.trim() ? data.saleId.trim() : null;
   const purchaseId = typeof data.purchaseId === "string" && data.purchaseId.trim() ? data.purchaseId.trim() : null;
   if (saleId && purchaseId) bad("A payment is for an invoice or a purchase, not both.");
-  if ((saleId || purchaseId) && company.line !== MAIN_LINE) bad("Invoices and purchases belong to the main business — this company keeps money only.");
+  if ((saleId || purchaseId) && company.line !== MAIN_LINE) bad("Invoices and purchases belong to the main business. This company keeps money only.");
   return onceInTx(db, reqId, "recordMoneyEntry", async (tx) => {
     // The invoice / bill and the payments already linked are read INSIDE the transaction, so two
     // payments at once can't both fit the same "still due", and a payment can't race a cancel.
@@ -171,11 +171,11 @@ async function saleLink(tx: admin.firestore.Transaction, db: admin.firestore.Fir
   const sale = (await tx.get(db.collection(SALES).doc(saleId))).data();
   if (!sale || sale.deleted === true) throw new HttpsError("not-found", "That invoice doesn't exist.");
   if (sale.customer?.entityId !== input.from.entityId) bad(`${sale.invoiceNo} is ${sale.customer?.name}'s invoice, not ${input.from.name}'s.`);
-  if (sale.status === "CANCELLED") bad(`${sale.invoiceNo} is cancelled — record it as money received without an invoice.`);
+  if (sale.status === "CANCELLED") bad(`${sale.invoiceNo} is cancelled. Record it as money received without an invoice.`);
   const paidLater = await paidLaterOn(tx, db, "saleId", saleId);
   const due = Number(sale.totals?.grandTotalPaise ?? 0) - Number(sale.paidAtBillingPaise ?? 0) - paidLater;
   if (input.amountPaise > due) {
-    bad(due <= 0 ? `${sale.invoiceNo} is already paid in full.` : `That's more than what's still due on ${sale.invoiceNo} (${formatRupees(due)}) — record the extra separately.`, "MORE_THAN_DUE");
+    bad(due <= 0 ? `${sale.invoiceNo} is already paid in full.` : `That's more than what's still due on ${sale.invoiceNo} (${formatRupees(due)}). Record the extra separately.`, "MORE_THAN_DUE");
   }
   return {saleId, invoiceNo: String(sale.invoiceNo)};
 }
@@ -191,10 +191,10 @@ async function purchaseLink(tx: admin.firestore.Transaction, db: admin.firestore
   const p = (await tx.get(db.collection(PURCHASES).doc(purchaseId))).data();
   if (!p || p.deleted === true) throw new HttpsError("not-found", "That purchase doesn't exist.");
   if (p.supplier?.entityId !== input.to.entityId) bad(`${p.ref} is ${p.supplier?.name}'s bill, not ${input.to.name}'s.`);
-  if (p.status === "CANCELLED") bad(`${p.ref} is cancelled — record it as money paid without a purchase.`);
+  if (p.status === "CANCELLED") bad(`${p.ref} is cancelled. Record it as money paid without a purchase.`);
   const due = Number(p.billTotalPaise ?? 0) - Number(p.paidAtPurchasePaise ?? 0) - (await paidLaterOn(tx, db, "purchaseId", purchaseId));
   if (input.amountPaise > due) {
-    bad(due <= 0 ? `${p.ref} is already paid in full.` : `That's more than what's still due on ${p.ref} (${formatRupees(due)}) — record the extra separately.`, "MORE_THAN_DUE");
+    bad(due <= 0 ? `${p.ref} is already paid in full.` : `That's more than what's still due on ${p.ref} (${formatRupees(due)}). Record the extra separately.`, "MORE_THAN_DUE");
   }
   return {purchaseId, purchaseRef: String(p.ref)};
 }
@@ -227,7 +227,7 @@ export const recordExpense = onCall({region: "us-central1"}, async (request) => 
       // A known supplier: its GSTIN and state come from OUR record, never the form.
       const e = (await db.collection(ENTITIES).doc(s.entityId.trim()).get()).data();
       if (!e || e.deleted === true) throw new HttpsError("not-found", "That supplier doesn't exist.");
-      if (!e.gstin) bad(`${e.name} has no GSTIN on record — add it there, or type the supplier's details.`);
+      if (!e.gstin) bad(`${e.name} has no GSTIN on record. Add it there, or type the supplier's details.`);
       supplier = {entityId: s.entityId.trim(), name: String(e.name), gstin: String(e.gstin), stateCode: String(e.address?.stateCode ?? String(e.gstin).slice(0, 2))};
     }
     if (!supplier.name) bad("Give the supplier's name.");
@@ -273,7 +273,7 @@ export const correctBalance = onCall({region: "us-central1", secrets: HL_SECRETS
   const businessDay = typeof data.businessDay === "string" ? data.businessDay : indiaToday();
   const company = await companyFor(db, caller, data.companyId, {from: target, to: {kind: "ADJUSTMENT"}, amountPaise: 1, businessDay, note: reason, isCorrection: true});
   const waiting = await db.collection(MONEY_ENTRIES).where("sideIds", "array-contains", sideId(target)).where("syncStatus", "in", ["PENDING", "FAILED"]).limit(1).get();
-  if (!waiting.empty) throw new HttpsError("failed-precondition", "Earlier entries for this account are still being saved to the books — try again once they show as saved.");
+  if (!waiting.empty) throw new HttpsError("failed-precondition", "Earlier entries for this account are still being saved to the books. Try again once they show as saved.");
 
   let current: number;
   try {
@@ -336,7 +336,7 @@ export const reverseMoneyEntry = onCall({region: "us-central1"}, async (request)
   const origCompanyId = String((await origRef.get()).data()?.companyId ?? MAIN_COMPANY_ID);
   const origCompany = await loadCompany(db, origCompanyId);
   if (origCompany.line !== MAIN_LINE && caller.role !== "admin") throw new HttpsError("permission-denied", "Only an Admin can work in another company.");
-  if (origCompany.archived) throw new HttpsError("failed-precondition", `${origCompany.name} is archived (read-only) — nothing can be added to it.`, {code: "COMPANY_ARCHIVED"});
+  if (origCompany.archived) throw new HttpsError("failed-precondition", `${origCompany.name} is archived (read-only). Nothing can be added to it.`, {code: "COMPANY_ARCHIVED"});
   assertOpenDay(origCompany, indiaToday(), "Today");
   // Money between companies: the other half (in the other company) is reversed with it.
   const pairId = (await origRef.get()).data()?.pairEntryId;
@@ -344,7 +344,7 @@ export const reverseMoneyEntry = onCall({region: "us-central1"}, async (request)
   const pairCompany = pairRef ? await loadCompany(db, String((await pairRef.get()).data()?.companyId ?? MAIN_COMPANY_ID)) : null;
   if (pairCompany) {
     if (caller.role !== "admin") throw new HttpsError("permission-denied", "Only an Admin can reverse money between companies.");
-    if (pairCompany.archived) throw new HttpsError("failed-precondition", `${pairCompany.name} is archived (read-only) — the other half can't be reversed.`, {code: "COMPANY_ARCHIVED"});
+    if (pairCompany.archived) throw new HttpsError("failed-precondition", `${pairCompany.name} is archived (read-only). The other half can't be reversed.`, {code: "COMPANY_ARCHIVED"});
     assertOpenDay(pairCompany, indiaToday(), "Today");
   }
 
@@ -419,7 +419,7 @@ export const recordCompanyTransfer = onCall({region: "us-central1"}, async (requ
   const toIn = side(data.to, "To");
   const fromCo = await routeToCompany(db, fromIn.companyId, businessDay);
   const toCo = await routeToCompany(db, toIn.companyId, businessDay);
-  if (fromCo.line === toCo.line) bad("Both accounts are in the same company's books — use a transfer between its own cash & bank instead.");
+  if (fromCo.line === toCo.line) bad("Both accounts are in the same company's books. Use a transfer between its own cash & bank instead.");
 
   const register = async (id: string, line: string, label: string): Promise<Extract<MoneyAccountRef, {kind: "CASH" | "BANK"}>> => {
     const r = (await db.collection(REGISTERS).doc(id).get()).data();

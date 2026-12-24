@@ -78,7 +78,7 @@ export const requestRecipeChange = onCall({region: "us-central1"}, async (reques
       requestedAt: now,
       decidedBy: isAdmin ? by : null,
       decidedAt: isAdmin ? now : null,
-      decisionNote: isAdmin ? "Changed by an Admin — applied at once." : null,
+      decisionNote: isAdmin ? "Changed by an Admin. Applied at once." : null,
     });
 
     if (isAdmin) {

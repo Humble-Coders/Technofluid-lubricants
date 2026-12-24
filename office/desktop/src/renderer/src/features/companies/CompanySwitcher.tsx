@@ -140,7 +140,7 @@ export function CompanySwitcher({ variant, collapsed = false }: { variant: "side
           aria-haspopup="listbox"
           aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
-          title={collapsed ? `${name}${period ? ` · ${period}` : ""} — switch company` : undefined}
+          title={collapsed ? `${name}${period ? ` · ${period}` : ""}. Switch company` : undefined}
           className={clsx(shell, "hover:border-brand-orange hover:bg-brand-orange/[0.2]")}
         >
           {card}

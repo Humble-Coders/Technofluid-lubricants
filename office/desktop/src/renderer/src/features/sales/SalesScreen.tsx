@@ -2,18 +2,15 @@ import clsx from "clsx";
 import { Plus, ReceiptIndianRupee } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { financialYear, formatINR, indiaDate } from "@technofluid/core";
-import { Banner, Button, EmptyState, ErrorState, FilterSelect, Input, LoadingState, Page, PageHeader, SearchInput, StatTile, StatTiles, Table, TableFooter, Td, Th, Tr, Badge } from "@/components/ui";
+import { formatINR } from "@technofluid/core";
+import { Banner, Button, EmptyState, ErrorState, FilterSelect, LoadingState, Page, PageHeader, SearchInput, StatTile, StatTiles, Table, TableFooter, Td, Th, Tr, Badge } from "@/components/ui";
 import { useStaff } from "@/features/auth/session";
-import { rangeFor } from "@/features/money/MoneyScreen";
+import { useDateRange } from "@/components/DateRangeFilter";
 import { useCompany, useSales, useSalesPaid } from "@/hooks/useSales";
 import { BooksStatus, PaidBadge } from "./saleBadges";
 
-type Preset = "today" | "week" | "month" | "fy" | "custom";
 type PaidFilter = "all" | "UNPAID" | "PART_PAID" | "PAID" | "CANCELLED";
 
-/** 1 April of the financial year `day` falls in. */
-const fyStart = (day: string) => `${financialYear(day).slice(0, 4)}-04-01`;
 
 /**
  * Sales & invoices (Admin, Accounts): every invoice in a date range with what's been
@@ -23,11 +20,9 @@ const fyStart = (day: string) => `${financialYear(day).slice(0, 4)}-04-01`;
 export function SalesScreen() {
   const { role } = useStaff();
   const navigate = useNavigate();
-  const today = indiaDate();
   const company = useCompany();
-  const [preset, setPreset] = useState<Preset>("month");
-  const [custom, setCustom] = useState<[string, string]>([`${today.slice(0, 7)}-01`, today]);
-  const [from, to] = preset === "custom" ? custom : preset === "fy" ? [fyStart(today), today] : rangeFor(preset, today);
+  const dates = useDateRange("month", { order: true });
+  const { from, to } = dates;
   const sales = useSales(from, to);
   const rows = useMemo(() => (sales.status === "ready" ? sales.data : []), [sales]);
   const paid = useSalesPaid(rows);
@@ -43,6 +38,8 @@ export function SalesScreen() {
       return words.every((w) => text.includes(w));
     });
   }, [rows, paid, search, filter]);
+  // The list comes newest first; oldest first is the same list turned round.
+  const ordered = useMemo(() => (dates.order === "new" ? shown : [...shown].reverse()), [shown, dates.order]);
 
   const live = rows.filter((s) => s.status === "ACTIVE");
   const billed = live.reduce((sum, s) => sum + s.totals.grandTotalPaise, 0);
@@ -61,26 +58,7 @@ export function SalesScreen() {
         toolbar={
           <>
             <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch("")} placeholder="Invoice no., customer or GSTIN" aria-label="Search" />
-            <FilterSelect
-              label="Dates"
-              value={preset}
-              onChange={(v) => setPreset(v as Preset)}
-              active={preset !== "month"}
-              options={[
-                ["today", "Today"],
-                ["week", "Last 7 days"],
-                ["month", "This month"],
-                ["fy", "This financial year"],
-                ["custom", "Custom…"],
-              ]}
-            />
-            {preset === "custom" ? (
-              <>
-                <Input type="date" value={custom[0]} max={custom[1]} onChange={(e) => e.target.value && setCustom([e.target.value, custom[1]])} aria-label="From" className="w-36" />
-                <span className="text-ink-muted">–</span>
-                <Input type="date" value={custom[1]} min={custom[0]} max={today} onChange={(e) => e.target.value && setCustom([custom[0], e.target.value])} aria-label="To" className="w-36" />
-              </>
-            ) : null}
+            {dates.controls}
             <FilterSelect
               label="Show"
               value={filter}
@@ -139,7 +117,7 @@ export function SalesScreen() {
               </tr>
             </thead>
             <tbody>
-              {shown.map((s) => {
+              {ordered.map((s) => {
                 const p = paid.get(s.id);
                 const cancelled = s.status === "CANCELLED";
                 return (

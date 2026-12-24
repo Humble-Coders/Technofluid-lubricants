@@ -43,7 +43,7 @@ function printNameOf(value: unknown, allowed: unknown[]): string | null | undefi
   if (value === null || (typeof value === "string" && !value.trim())) return null;
   if (typeof value !== "string" || value.length > 120) bad("Print name must be one of the item's names.");
   const v = (value as string).replace(/\s+/g, " ").trim();
-  if (!lowerSet(allowed).has(v.toLowerCase())) bad(`"${v}" isn't one of this item's names — add it as another name first.`);
+  if (!lowerSet(allowed).has(v.toLowerCase())) bad(`"${v}" isn't one of this item's names. Add it as another name first.`);
   return v;
 }
 
@@ -123,7 +123,7 @@ export const saveStockItem = onCall({region: "us-central1"}, async (request) => 
         tx.update(ref, {aliases, recipeUse: aliases.length ? use : null, updatedAt: now, updatedBy: by});
         return {itemId: ref.id};
       }
-      bad("Product stock pools come from the products — edit the product instead.");
+      bad("Product stock pools come from the products. Edit the product instead.");
     }
     // The cost price only (Admin): stockCosts/{itemId}, with a log of every change.
     if (existing && Object.keys(data).every((k) => ["itemId", "costPaise"].includes(k)) && data.costPaise !== undefined) {
@@ -151,7 +151,7 @@ export const saveStockItem = onCall({region: "us-central1"}, async (request) => 
     // Delete / restore only.
     if (existing && typeof data.deleted === "boolean" && Object.keys(data).every((k) => ["itemId", "deleted"].includes(k))) {
       if (data.deleted && (existing.onHandMilli ?? 0) !== 0) {
-        bad(`${existing.name} still has stock — correct the count to 0 before deleting it.`);
+        bad(`${existing.name} still has stock. Correct the count to 0 before deleting it.`);
       }
       if (existing.deleted !== data.deleted) {
         tx.update(ref, {deleted: data.deleted, updatedAt: now, updatedBy: by});
@@ -172,7 +172,7 @@ export const saveStockItem = onCall({region: "us-central1"}, async (request) => 
       if (unitless && caller.role !== "admin") bad("Only an Admin can set the unit.");
     }
     if (existing && hasHistory && existing.baseUnit !== baseUnit) {
-      bad(`${existing.name} already has stock history in ${existing.baseUnit} — its unit can't change.`);
+      bad(`${existing.name} already has stock history in ${existing.baseUnit}. Its unit can't change.`);
     }
 
     let code: string | null = null;

@@ -25,7 +25,7 @@ export interface PurchaseRow {
   freight: PurchaseFreight | null;
   totals: PurchaseTotals;
   billTotalPaise: number;
-  payments: { registerId: string; kind: "CASH" | "BANK"; name: string; amountPaise: number; hlTxnId: string | null }[];
+  payments: { registerId: string; kind: "CASH" | "BANK"; name: string; amountPaise: number; hlTxnId: string | null; carried?: boolean }[];
   paidAtPurchasePaise: number;
   stockAlreadyCounted: boolean;
   note: string | null;
@@ -79,6 +79,21 @@ export function toPurchase(id: string, d: DocumentData): PurchaseRow {
 }
 
 /** Bills dated in [from, to], newest first. */
+/** A supplier's bills that aren't cancelled (to pick which one a payment is for). */
+export function watchSupplierPurchases(entityId: string, onChange: (rows: PurchaseRow[]) => void, onError: (e: Error) => void): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, "purchases"), where("supplier.entityId", "==", entityId), where("status", "==", "ACTIVE")),
+    (snap) =>
+      onChange(
+        snap.docs
+          .filter((d) => d.data().deleted !== true && inSalesView(d.data()))
+          .map((d) => toPurchase(d.id, d.data({ serverTimestamps: "estimate" })))
+          .sort((a, b) => a.billDate.localeCompare(b.billDate) || a.ref.localeCompare(b.ref, undefined, { numeric: true })),
+      ),
+    onError,
+  );
+}
+
 export function watchPurchases(from: string, to: string, onChange: (rows: PurchaseRow[]) => void, onError: (e: Error) => void): Unsubscribe {
   return onSnapshot(
     query(collection(db, "purchases"), where("billDate", ">=", from), where("billDate", "<=", to), orderBy("billDate", "desc")),

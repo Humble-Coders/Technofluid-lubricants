@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2, UserRound } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import {
@@ -303,6 +303,7 @@ export function NewSaleScreen() {
       const e = priced.errors[0]!;
       return `Line ${lines.indexOf(filled[e.line]!) + 1}: ${lineError(filled[e.line]!) ?? SALE_LINE_ERROR_TEXT[e.code]}`;
     }
+    if (pays.some((p) => !p.amount.trim())) return "Type the amount paid now, or remove that payment.";
     const who = walkInBuyerError(customer.isWalkIn, buyer, priced.totals.taxablePaise);
     if (who) return WALK_IN_BUYER_ERROR_TEXT[who];
     if (shipElsewhere && !customer.isWalkIn && !shipTo) return DISPATCH_ERROR_TEXT.SHIP_TO_NO_NAME;
@@ -348,6 +349,13 @@ export function NewSaleScreen() {
     }
   };
 
+  const [showBreakdown, setShowBreakdown] = useState(false);
+  /** Prices come from the customer's price list: point to the customer box. */
+  const focusCustomer = () => {
+    const el = document.getElementById("ns-customer");
+    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+    el?.focus();
+  };
   const loading = entities.status === "loading" || products.status === "loading" || company.status === "loading";
 
   return (
@@ -358,6 +366,7 @@ export function NewSaleScreen() {
           title="Invoice details"
           footer={
             <>
+              {showBreakdown ? (
               <div className="space-y-1 text-label">
                 <Row label="Value before discount" value={t ? formatINR(t.grossPaise) : "-"} />
                 {t && t.discountPaise > 0 ? <Row label="Discount" value={`−${formatINR(t.discountPaise)}`} /> : null}
@@ -373,12 +382,22 @@ export function NewSaleScreen() {
                 ) : null}
                 {t && t.roundOffPaise !== 0 ? <Row label="Round off" value={`${t.roundOffPaise > 0 ? "+" : "−"}${formatINR(Math.abs(t.roundOffPaise))}`} /> : null}
               </div>
-              <div className="border-t border-line pt-3">
+              ) : null}
+              <div className={clsx(showBreakdown && "border-t border-line pt-3")}>
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="font-semibold text-ink">Invoice total</span>
                   <span className="num text-page font-semibold text-ink">{t ? formatINR(t.grandTotalPaise) : "-"}</span>
                 </div>
-                {t ? <p className="mt-0.5 text-caption text-ink-muted">{amountInWords(t.grandTotalPaise)}</p> : null}
+                {t ? (
+                  <p className="mt-0.5 flex items-center justify-between gap-2 text-caption text-ink-muted">
+                    <span className="num">
+                      Taxable {formatINR(t.taxablePaise)} + GST {formatINR(t.cgstPaise + t.sgstPaise + t.igstPaise)}
+                    </span>
+                    <button type="button" className="shrink-0 font-medium text-accent hover:underline" onClick={() => setShowBreakdown((x) => !x)}>
+                      {showBreakdown ? "Hide details" : "Details"}
+                    </button>
+                  </p>
+                ) : null}
               </div>
               {t && paidNow > 0 ? (
                 <div className="space-y-1 text-label">
@@ -521,7 +540,7 @@ export function NewSaleScreen() {
                       </option>
                     ))}
                   </Select>
-                  <MoneyInput value={p.amount} onChange={(e) => setPays((ps) => ps.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} placeholder="Amount" className="w-28 shrink-0" aria-label={`Payment ${i + 1} amount`} />
+                  <MoneyInput value={p.amount} onChange={(e) => setPays((ps) => ps.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} placeholder="Amount" className="w-28 shrink-0" aria-label={`Payment ${i + 1} amount`} autoFocus={i === pays.length - 1 && p.amount === ""} />
                   <IconButton size="sm" label={`Remove payment ${i + 1}`} onClick={() => setPays((ps) => ps.filter((_, j) => j !== i))}>
                     <Trash2 />
                   </IconButton>
@@ -557,6 +576,17 @@ export function NewSaleScreen() {
             ) : undefined
           }
         />
+
+        {!customer ? (
+          <button
+            type="button"
+            onClick={focusCustomer}
+            className="mt-2 mb-1 inline-flex items-center gap-2 rounded-control border border-accent-100 bg-accent-50 px-3 py-1.5 text-label font-medium text-accent hover:border-accent"
+          >
+            <UserRound className="size-4" aria-hidden />
+            Choose the customer first to see prices
+          </button>
+        ) : null}
 
         <table className={clsx(tableClass.table, stackTable)}>
           <thead className={stackHead}>
@@ -607,18 +637,19 @@ export function NewSaleScreen() {
                         const price = tier ? tierPrice(toSaleProduct(p), tier) : null;
                         return price === null ? "no price" : `${formatINR(price)} ${p.pricePer ?? ""}`;
                       }}
+                      related={(p, cur) => p.productKey === cur.productKey}
+                      relatedLabel={(cur) => `Pack sizes of ${[cur.name, cur.grade].filter(Boolean).join(" ")}`}
                       placeholder={`Line ${idx + 1}: type a product`}
                       autoFocus={idx > 0 && !l.product}
                     />
-                    <div className="mt-1 flex flex-wrap gap-x-3 text-caption empty:hidden">
-                      {l.product && listPrice !== null ? <span className="text-ink-subtle">{formatINR(listPrice)} {l.product.pricePer}</span> : null}
-                      {pl ? (
-                        <span className="num text-ink-subtle @4xl:hidden">
-                          Taxable {formatINR(pl.taxablePaise)} · GST {formatRate(pl.gstRateBp)}
-                        </span>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-caption empty:hidden">
+                      {pl ? <span className="num text-ink-subtle">GST {formatRate(pl.gstRateBp)}</span> : null}
+                      {l.product && !l.product.hsnCode ? <Badge tone="warning">No HSN</Badge> : null}
+                      {pool && shortPools.short.has(pool) ? (
+                        <Badge tone="warning" title="You can still save; stock goes below zero.">
+                          Only {left} in stock
+                        </Badge>
                       ) : null}
-                      {l.product && !l.product.hsnCode ? <span className="text-warning">No HSN code</span> : null}
-                      {pool && shortPools.short.has(pool) ? <span className="text-warning">Stock short: {left} pack{left === 1 ? "" : "s"} in stock</span> : null}
                       {err ? <span className="text-danger">{err}</span> : null}
                     </div>
                   </td>
@@ -644,6 +675,10 @@ export function NewSaleScreen() {
                       </>
                     ) : pl ? (
                       formatINR(pl.packPricePaise)
+                    ) : l.product && !customer ? (
+                      <button type="button" onClick={focusCustomer} className="text-label font-medium text-accent hover:underline">
+                        Choose customer
+                      </button>
                     ) : (
                       "-"
                     )}
@@ -693,11 +728,6 @@ export function NewSaleScreen() {
         </div>
 
         <MissingTaxDetails missing={missingTax} allProducts={products.status === "ready" ? products.data : []} canChangeProducts={access.rights.has("products")} />
-        {shortPools.short.size > 0 ? (
-          <Banner tone="warning" className="mt-4">
-            Some products are short in stock. The sale is still recorded and stock goes below zero.
-          </Banner>
-        ) : null}
 
         <Section title="Dispatch" description="Printed on the invoice; all optional">
           <div className="grid grid-cols-2 gap-4 @xl:grid-cols-4">
@@ -789,9 +819,9 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
 function whyNotChangeable(s: SaleRow | null, loadStatus: string, access: Parameters<typeof cancelAccess>[0]): string | null {
   if (loadStatus === "loading") return null;
   if (!s) return "That invoice doesn't exist.";
-  if (s.cancel?.replacedBy) return `${s.invoiceNo} was already changed — change ${s.cancel.replacedBy.invoiceNo} instead.`;
+  if (s.cancel?.replacedBy) return `${s.invoiceNo} was already changed. Change ${s.cancel.replacedBy.invoiceNo} instead.`;
   if (s.status === "CANCELLED") return `${s.invoiceNo} is cancelled.`;
-  if (s.syncStatus !== "SYNCED") return `${s.invoiceNo} isn't in the books yet — wait a moment, then try again.`;
+  if (s.syncStatus !== "SYNCED") return `${s.invoiceNo} isn't in the books yet. Wait a moment, then try again.`;
   const a = cancelAccess(access, "sale", s.createdAt);
   if (!a.show) return "You can't change invoices.";
   return a.allowed ? null : (a.hint ?? "Only an Admin can change it now.").replace("cancel", "change");

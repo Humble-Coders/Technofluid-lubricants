@@ -92,7 +92,7 @@ export const importDistributorEntities = onCall({region: "us-central1"}, async (
     }
     const v = check.value;
     const stateFrom = v.address.stateCode ? "gstin" : "needed";
-    if (stateFrom === "needed") notes.push("State needed — no valid GSTIN to take it from");
+    if (stateFrom === "needed") notes.push("State needed. No valid GSTIN to take it from");
     notes.push("Price list not chosen yet");
     planned.push({
       distributorId: doc.id,

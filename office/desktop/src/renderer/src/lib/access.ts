@@ -121,5 +121,5 @@ export function cancelAccess(access: Access, kind: "sale" | "purchase", savedAt:
   const w = changeWindow(savedAt ? savedAt.getTime() : null, access.isAdmin ? null : days, now);
   if (w.open) return { show: true, allowed: true };
   const limit = days === 0 ? "once it's saved" : `${days} day${days === 1 ? "" : "s"} after saving`;
-  return { show: true, allowed: false, hint: `Only an Admin can cancel it now — your role allows it up to ${limit}.` };
+  return { show: true, allowed: false, hint: `Only an Admin can cancel it now. Your role allows it up to ${limit}.` };
 }

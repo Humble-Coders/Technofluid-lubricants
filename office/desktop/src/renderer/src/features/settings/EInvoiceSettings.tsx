@@ -45,7 +45,7 @@ export function EInvoiceSettings() {
       setGspPassword("");
       setApiKey("");
       if (!test) setResult("Saved.");
-      else if (r.connection === "ok") setResult(r.test ? "Saved. Connected — with a TEST key (no real e-invoices)." : "Saved. Connected to the GST portal.");
+      else if (r.connection === "ok") setResult(r.test ? "Saved. Connected. With a TEST key (no real e-invoices)." : "Saved. Connected to the GST portal.");
       else if (r.connection === "incomplete") setError("Saved, but can't test yet: the API key, API username, password and the company GSTIN are all needed.");
       else setError(`Saved, but the connection failed: ${r.message ?? r.connection}`);
     } catch (e) {
@@ -81,18 +81,18 @@ export function EInvoiceSettings() {
             </Select>
           </Field>
         ) : null}
-        <Field label="API Sathi key" htmlFor="ein-key" help={view?.hasApiKey ? "Saved — leave empty to keep it. Starts with live_ (or test_ for trying)." : "From your API Sathi dashboard. Starts with live_ (or test_ for trying)."}>
+        <Field label="API Sathi key" htmlFor="ein-key" help={view?.hasApiKey ? "Saved. Leave empty to keep it. Starts with live_ (or test_ for trying)." : "From your API Sathi dashboard. Starts with live_ (or test_ for trying)."}>
           <Input id="ein-key" value={apiKey} onChange={(e) => setApiKey(e.target.value)} type="password" autoComplete="off" placeholder={view?.hasApiKey ? "•••••••• (saved)" : "live_…"} data-1p-ignore data-lpignore="true" />
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="GST portal API username" htmlFor="ein-user" help="The API user made 'Through GSP' — not the normal GST login.">
+          <Field label="GST portal API username" htmlFor="ein-user" help="The API user made 'Through GSP'. Not the normal GST login.">
             <Input id="ein-user" value={gspUsername} onChange={(e) => setGspUsername(e.target.value)} autoComplete="off" />
           </Field>
-          <Field label="GST portal API password" htmlFor="ein-pass" help={view?.hasPassword ? "Saved — leave empty to keep it." : undefined}>
+          <Field label="GST portal API password" htmlFor="ein-pass" help={view?.hasPassword ? "Saved. Leave empty to keep it." : undefined}>
             <Input id="ein-pass" value={gspPassword} onChange={(e) => setGspPassword(e.target.value)} type="password" autoComplete="new-password" placeholder={view?.hasPassword ? "•••••••• (saved)" : ""} data-1p-ignore data-lpignore="true" />
           </Field>
         </div>
-        <Field label="Freight code (SAC)" htmlFor="ein-freight" help="Freight is sent as its own line with this code. 996511 = goods transport by road — confirm with your CA.">
+        <Field label="Freight code (SAC)" htmlFor="ein-freight" help="Freight is sent as its own line with this code. 996511 = goods transport by road. Confirm with your CA.">
           <Input id="ein-freight" value={freightHsn} onChange={(e) => setFreightHsn(e.target.value)} inputMode="numeric" maxLength={8} className="num w-40" />
         </Field>
         <div className="flex flex-wrap items-center gap-2">

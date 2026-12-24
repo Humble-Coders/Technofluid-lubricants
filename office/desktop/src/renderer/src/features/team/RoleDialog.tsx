@@ -68,7 +68,7 @@ export function RoleDialog({ role, holders, onClose }: { role: OfficeRoleRow | n
   return (
     <Dialog
       title={creating ? "New role" : role.name}
-      subtitle={creating ? "A set of rights you can give to many people at once." : holders === 1 ? "1 person has this role — a change reaches them straight away." : `${holders} people have this role — a change reaches them straight away.`}
+      subtitle={creating ? "A set of rights you can give to many people at once." : holders === 1 ? "1 person has this role. A change reaches them straight away." : `${holders} people have this role. A change reaches them straight away.`}
       onClose={onClose}
       busy={busy}
       size="lg"

@@ -164,7 +164,7 @@ export interface AccountChanges {
 /** Changes an office login: details, role, extra rights, or switching it off / on. */
 export async function updateOfficeAccount(uid: string, changes: AccountChanges, by: { uid: string }): Promise<void> {
   if (changes.active === false && uid === by.uid) throw new Error("You can't switch off your own login.");
-  if (changes.role !== undefined && changes.role !== "admin" && uid === by.uid) throw new Error("You can't take Admin away from yourself — another Admin has to.");
+  if (changes.role !== undefined && changes.role !== "admin" && uid === by.uid) throw new Error("You can't take Admin away from yourself. Another Admin has to.");
   if (changes.active !== undefined) {
     // Switched off / on in Firebase Auth too (they can't sign in at all) — a Cloud Function, Admin only.
     try {

@@ -136,7 +136,7 @@ export function UndoForm({ m, edit, onDone }: { m: StockMovement; edit: boolean;
 
   return (
     <form
-      className="flex flex-wrap items-center gap-2"
+      className="flex flex-wrap items-start gap-2"
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
@@ -144,7 +144,7 @@ export function UndoForm({ m, edit, onDone }: { m: StockMovement; edit: boolean;
       onKeyDown={(e) => e.key === "Escape" && onDone()}
     >
       {edit ? (
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-start gap-1.5">
           <UnitQtyInput
             ariaLabel="Correct quantity"
             value={qty}

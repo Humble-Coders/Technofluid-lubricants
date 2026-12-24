@@ -227,7 +227,7 @@ export async function routeToCompany(db: admin.firestore.Firestore, companyId: s
   const start = companies.find((c) => c.id === (companyId || MAIN_COMPANY_ID)) ?? (isMainCompany(companyId) ? await loadCompany(db, MAIN_COMPANY_ID) : null);
   if (!start) throw new HttpsError("not-found", "That company doesn't exist (or was removed).");
   const routed = companyForDate(companies.length ? companies : [start], start.line, day) ?? start;
-  if (routed.archived) throw new HttpsError("failed-precondition", `${routed.name} is archived (read-only) — nothing can be added to it.`, {code: "COMPANY_ARCHIVED"});
+  if (routed.archived) throw new HttpsError("failed-precondition", `${routed.name} is archived (read-only). Nothing can be added to it.`, {code: "COMPANY_ARCHIVED"});
   if (routed.accessLost) throw new HttpsError("failed-precondition", `The app can no longer open ${routed.name} in Humble Ledger.`, {code: "COMPANY_ACCESS_REVOKED"});
   assertOpenDay(routed, day, what);
   return routed;

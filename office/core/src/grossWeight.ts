@@ -326,7 +326,7 @@ export function packingFor(p: WeightProduct): { parts: { key: string; count: num
     add(single, 1);
     return { parts, problem: null };
   }
-  return { parts, problem: "Sold by the piece — no weight worked out." };
+  return { parts, problem: "Sold by the piece. No weight worked out." };
 }
 
 export interface WeightLine {
