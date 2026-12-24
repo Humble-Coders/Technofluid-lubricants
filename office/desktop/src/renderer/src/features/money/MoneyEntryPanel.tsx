@@ -8,6 +8,7 @@ import { EntityForm } from "@/features/entities/EntityForm";
 import type { EntityRow } from "@/services/entityService";
 import type { EntityBalance } from "@/services/ledgerService";
 import { recordMoneyEntry, type RegisterRow } from "@/services/moneyService";
+import { useOpenDocuments } from "@/hooks/useOpenDocuments";
 import { newRequestId } from "@/services/stockService";
 import { accountOptions } from "./MoneyForms";
 
@@ -22,6 +23,12 @@ interface Choice {
   search: string;
   meta: ReactNode;
 }
+
+/**
+ * What's typed but not recorded yet. Kept outside the form so going to an account's History
+ * (or anywhere else) and back doesn't lose it; cleared once it's recorded.
+ */
+const draft = { from: "", to: "", amount: "", day: "", note: "", against: "" };
 
 const GROUP_ACCOUNTS = "Your accounts";
 const GROUP_PARTIES = "Customers & suppliers";
@@ -64,11 +71,16 @@ export function MoneyEntryPanel({
 }) {
   const formId = useId();
   const today = indiaDate();
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [amount, setAmount] = useState("");
-  const [day, setDay] = useState(today);
-  const [note, setNote] = useState("");
+  const [from, setFrom] = useState(draft.from);
+  const [to, setTo] = useState(draft.to);
+  const [amount, setAmount] = useState(draft.amount);
+  const [day, setDay] = useState(draft.day || today);
+  const [note, setNote] = useState(draft.note);
+  /** The invoice or bill this money is for ("" = none in particular, on account). */
+  const [against, setAgainst] = useState(draft.against);
+  useEffect(() => {
+    Object.assign(draft, { from, to, amount, day: day === today ? "" : day, note, against });
+  }, [from, to, amount, day, note, against, today]);
   const [busy, setBusy] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [recorded, setRecorded] = useState(false);
@@ -144,18 +156,37 @@ export function MoneyEntryPanel({
         : !(fromRef && toRef) && note.trim().length > 500
           ? errorText("NOTE_TOO_LONG")
           : null;
-  const ready = Boolean(fromRef && toRef && !code);
+  // Money from a customer into our account: which of their invoices? To a supplier: which bill?
+  const isOwn = (r: MoneyAccountRef | undefined) => r?.kind === "CASH" || r?.kind === "BANK";
+  const docKind = fromRef?.kind === "PARTY" && isOwn(toRef) ? "sale" : toRef?.kind === "PARTY" && isOwn(fromRef) ? "purchase" : null;
+  const docParty = docKind === "sale" && fromRef?.kind === "PARTY" ? fromRef.entityId : docKind === "purchase" && toRef?.kind === "PARTY" ? toRef.entityId : null;
+  const openDocs = useOpenDocuments(docKind, docParty);
+  const chosenDoc = openDocs.find((d) => d.id === against) ?? null;
+  // A choice that no longer applies (other customer, or now fully paid) is dropped.
+  useEffect(() => {
+    if (against && !openDocs.some((d) => d.id === against) && openDocs.length > 0) setAgainst("");
+  }, [openDocs, against]);
+  // A different customer/supplier picked: the old choice goes (not while the lists are still loading).
+  const lastParty = useRef(docParty);
+  useEffect(() => {
+    if (lastParty.current && lastParty.current !== docParty) setAgainst("");
+    if (docParty) lastParty.current = docParty;
+  }, [docParty]);
+  const overDue = chosenDoc && amountOk && amountPaise > chosenDoc.duePaise ? `Only ${formatINR(chosenDoc.duePaise)} is due on ${chosenDoc.number}. Record the rest without an invoice.` : null;
+  const ready = Boolean(fromRef && toRef && !code && !overDue);
 
   const submit = async () => {
     if (!ready || busy || !canRecord || !fromRef || !toRef) return;
     setBusy(true);
     setServerError(null);
     try {
-      const { entryId } = await recordMoneyEntry({ from: fromRef, to: toRef, amountPaise, businessDay: day, note: note.trim() || null, requestId });
+      const link = chosenDoc ? (chosenDoc.kind === "sale" ? { saleId: chosenDoc.id } : { purchaseId: chosenDoc.id }) : {};
+      const { entryId } = await recordMoneyEntry({ from: fromRef, to: toRef, amountPaise, businessDay: day, note: note.trim() || null, requestId, ...link });
       setFrom("");
       setTo("");
       setAmount("");
       setNote("");
+      setAgainst("");
       setDay(indiaDate());
       setRequestId(newRequestId());
       setRecorded(true);
@@ -189,7 +220,7 @@ export function MoneyEntryPanel({
             <span className="text-title font-semibold text-ink">Amount</span>
             <span className="num min-w-0 truncate text-stat font-semibold tracking-[-0.015em] text-ink">{formatINR(amountOk ? amountPaise : 0)}</span>
           </div>
-          {serverError ? <FormError>{serverError}</FormError> : shownProblem ? <FormError>{shownProblem}</FormError> : null}
+          {serverError ? <FormError>{serverError}</FormError> : shownProblem ? <FormError>{shownProblem}</FormError> : overDue ? <FormError>{overDue}</FormError> : null}
           <Button
             type="submit"
             form={formId}
@@ -255,6 +286,36 @@ export function MoneyEntryPanel({
           </Field>
           <BalanceLine choice={toChoice} registerBalances={registerBalances} partyBalances={partyBalances} loading={balancesLoading} />
         </FormSection>
+
+        {docKind && openDocs.length > 0 ? (
+          <FormSection title={docKind === "sale" ? "For which invoice?" : "For which bill?"}>
+            <div role="radiogroup" aria-label={docKind === "sale" ? "For which invoice" : "For which bill"} className="space-y-1.5">
+              {openDocs.map((d) => (
+                <DocChoice
+                  key={d.id}
+                  selected={against === d.id}
+                  onSelect={() => {
+                    setAgainst(d.id);
+                    if (!amount.trim()) setAmount(String(d.duePaise / 100));
+                    touch();
+                  }}
+                  title={d.number}
+                  note={`${d.date} · total ${formatINR(d.totalPaise)}`}
+                  right={`${formatINR(d.duePaise)} due`}
+                />
+              ))}
+              <DocChoice
+                selected={!against}
+                onSelect={() => {
+                  setAgainst("");
+                  touch();
+                }}
+                title={docKind === "sale" ? "No particular invoice" : "No particular bill"}
+                note="Goes against what they owe overall"
+              />
+            </div>
+          </FormSection>
+        ) : null}
 
         <FormSection title="Amount">
           <MoneyInput
@@ -594,5 +655,27 @@ function AccountCombo({ id, choices, value, onChange, onCreate }: { id: string; 
         </ul>
       ) : null}
     </div>
+  );
+}
+
+/** One row of "For which invoice?": works like a radio button. */
+function DocChoice({ selected, onSelect, title, note, right }: { selected: boolean; onSelect: () => void; title: string; note: string; right?: string }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
+      className={clsx("flex w-full items-center gap-2.5 rounded-control border px-3 py-2 text-left transition-colors", selected ? "border-accent bg-accent-50 ring-1 ring-accent" : "border-line-strong hover:border-ink-faint")}
+    >
+      <span className={clsx("inline-flex size-4 shrink-0 items-center justify-center rounded-full border", selected ? "border-accent" : "border-line-strong")} aria-hidden>
+        {selected ? <span className="size-2 rounded-full bg-accent" /> : null}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="num block truncate text-body font-medium text-ink">{title}</span>
+        <span className="block truncate text-caption text-ink-muted">{note}</span>
+      </span>
+      {right ? <span className="num shrink-0 text-label font-medium text-warning">{right}</span> : null}
+    </button>
   );
 }
