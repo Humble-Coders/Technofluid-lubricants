@@ -72,7 +72,7 @@ export function MoneyOwedReportView() {
           </div>
 
           <h3 className="mb-1 text-title font-semibold text-ink">How long it's been unpaid</h3>
-          <p className="mb-3 text-label text-ink-muted">Unpaid invoices and bills by how old they are. Click an amount to see them; over 90 days is in red.</p>
+          <p className="mb-3 text-label text-ink-muted">Unpaid invoices, bills and the open ledger by how old they are. Click a name or an amount to see each one; over 90 days is in red.</p>
 
           <div className="overflow-x-auto rounded-sheet border border-line bg-surface">
             <table className="w-full text-body">
@@ -92,15 +92,17 @@ export function MoneyOwedReportView() {
               <tbody>
                 {(
                   [
-                    ["invoices", "Unpaid customer invoices", r.invoiceAgeing],
-                    ["bills", "Unpaid supplier bills", r.billAgeing],
+                    ["invoices", "Unpaid customer invoices", r.invoiceAgeing, null],
+                    ["bills", "Unpaid supplier bills", r.billAgeing, null],
+                    ["ledger", "Open ledger", r.ledgerAgeing, "Not against an invoice or bill: advances, opening balances, set-offs. A minus is their advance."],
                   ] as const
-                ).map(([kind, label, ageing]) => (
+                ).map(([kind, label, ageing, help]) => (
                   <tr key={kind} className={clsx("border-b border-line-row last:border-b-0", drill?.kind === kind && "bg-accent-50/50")}>
                     <th scope="row" className="px-4 py-3 text-left font-medium text-ink">
-                      <button type="button" onClick={() => setDrill({ kind, bucket: null })} className="hover:text-accent hover:underline">
+                      <button type="button" onClick={() => setDrill({ kind, bucket: null })} className="hover:text-accent hover:underline" title={help ?? undefined}>
                         {label}
                       </button>
+                      {help ? <span className="block text-caption font-normal text-ink-subtle">{help}</span> : null}
                     </th>
                     {AGE_BUCKETS.map((b) => (
                       <td key={b} className="num px-4 py-3 text-right whitespace-nowrap">
@@ -109,7 +111,7 @@ export function MoneyOwedReportView() {
                             type="button"
                             onClick={() => setDrill({ kind, bucket: b })}
                             title={`See the ones ${AGE_BUCKET_LABEL[b].toLowerCase()} old`}
-                            className={clsx("underline-offset-2 hover:underline", b === "90+" ? "font-semibold text-danger" : b === "61-90" ? "font-medium text-warning" : "text-ink")}
+                            className={clsx("underline-offset-2 hover:underline", ageing[b] < 0 ? "text-ink-muted" : b === "90+" ? "font-semibold text-danger" : b === "61-90" ? "font-medium text-warning" : "text-ink")}
                           >
                             {formatINR(ageing[b])}
                           </button>
