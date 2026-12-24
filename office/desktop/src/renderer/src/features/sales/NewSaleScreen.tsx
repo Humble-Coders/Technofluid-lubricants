@@ -637,6 +637,8 @@ export function NewSaleScreen() {
                         const price = tier ? tierPrice(toSaleProduct(p), tier) : null;
                         return price === null ? "no price" : `${formatINR(price)} ${p.pricePer ?? ""}`;
                       }}
+                      related={(p, cur) => p.productKey === cur.productKey}
+                      relatedLabel={(cur) => `Pack sizes of ${[cur.name, cur.grade].filter(Boolean).join(" ")}`}
                       placeholder={`Line ${idx + 1}: type a product`}
                       autoFocus={idx > 0 && !l.product}
                     />
