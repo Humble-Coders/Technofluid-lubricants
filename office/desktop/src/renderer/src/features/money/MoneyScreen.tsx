@@ -2,6 +2,7 @@ import clsx from "clsx";
 import { ArrowLeftRight, ArrowRightLeft, RefreshCw, Scale, Settings2, Undo2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { useDateRange } from "@/components/DateRangeFilter";
 import { canReverse, formatINR, indiaDate, isCancelled, MONEY_CATEGORY_LABEL, moneyCategory, moneyDirection, reversalState, type MoneyAccountRef } from "@technofluid/core";
 import {
   Badge,
@@ -90,9 +91,10 @@ export function MoneyScreen() {
   const parties = useMemo(() => (entities.status === "ready" ? entities.data : []), [entities]);
   const books = useRegisterBalances();
   const partyBooks = useEntityBalances(null);
-  const [preset, setPreset] = useState<Preset>("month");
-  const [custom, setCustom] = useState<[string, string]>(rangeFor("month", today));
-  const [from, to] = preset === "custom" ? custom : rangeFor(preset, today);
+  const dates = useDateRange("month");
+  const { from, to } = dates;
+  /** Only entries in or out of this cash / bank account ("" = all). */
+  const [account, setAccount] = useState("");
   const entries = useMoneyEntries(from, to);
   const [search, setSearch] = useState("");
   const [accounting, setAccounting] = useState(false);
@@ -147,6 +149,7 @@ export function MoneyScreen() {
     const list = loaded.filter((e) => {
       // Normal view: a reversal that's in the books is hidden; its original shows struck through.
       if (!accounting && e.reversesEntryId && e.syncStatus === "SYNCED") return false;
+      if (account && ![e.from, e.to].some((s) => (s.kind === "CASH" || s.kind === "BANK") && s.registerId === account)) return false;
       if (words.length === 0) return true;
       const text = haystack(e);
       return words.every((w) => text.includes(w) || text.includes(w.replace(/[₹,]/g, "")));
@@ -157,12 +160,13 @@ export function MoneyScreen() {
         ? sign * (a.amountPaise - b.amountPaise) || b.businessDay.localeCompare(a.businessDay)
         : sign * (a.businessDay.localeCompare(b.businessDay) || (a.createdAt?.getTime() ?? 0) - (b.createdAt?.getTime() ?? 0)),
     );
-  }, [loaded, search, accounting, sort]);
+  }, [loaded, search, accounting, sort, account]);
 
-  const filtered = Boolean(search.trim()) || preset !== "month";
+  const filtered = Boolean(search.trim()) || dates.changed || Boolean(account);
   const clear = () => {
     setSearch("");
-    setPreset("month");
+    setAccount("");
+    dates.reset();
   };
   const toggleSort = (key: Sort["key"]) => setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: "desc" }));
   const setupLoading = registers.status === "loading" || entities.status === "loading";
@@ -214,22 +218,12 @@ export function MoneyScreen() {
         </Banner>
       ) : null}
 
-      {/* One row that never wraps: on a narrow window the search shrinks and Clear / the switch shorten their words. */}
+      {/* Wraps onto a second line on a narrow window; Clear / the switch shorten their words. */}
       <div className="@container/tb mb-4 shrink-0">
-        <div className="flex items-center gap-2">
-          <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch("")} placeholder="Search party, note or amount" aria-label="Search entries" className="w-72 min-w-20 shrink" />
-          <FilterSelect
-            label="Dates"
-            value={preset}
-            onChange={(v) => setPreset(v as Preset)}
-            active={preset !== "month"}
-            options={[
-              ["today", "Today"],
-              ["week", "Last 7 days"],
-              ["month", "This month"],
-              ["custom", "Custom…"],
-            ]}
-          />
+        <div className="flex flex-wrap items-center gap-2">
+          <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch("")} placeholder="Search party, note or amount" aria-label="Search entries" className="w-72 min-w-48 shrink" />
+          <FilterSelect label="Account" value={account} onChange={setAccount} options={[["", "All accounts"], ...realRegs.map((r): [string, string] => [r.id, r.name])]} />
+          {dates.controls}
           {filtered ? (
             <Button size="sm" variant="ghost" icon={<X />} onClick={clear} title="Clear the search and dates" aria-label="Clear">
               <span className="hidden @[34rem]/tb:inline">Clear</span>
@@ -243,13 +237,6 @@ export function MoneyScreen() {
           </label>
         </div>
       </div>
-      {preset === "custom" ? (
-        <div className="-mt-2 mb-4 flex shrink-0 items-center gap-2">
-          <Input type="date" value={custom[0]} max={custom[1]} onChange={(e) => e.target.value && setCustom([e.target.value, custom[1]])} aria-label="From" className="w-36" />
-          <span className="text-ink-muted">to</span>
-          <Input type="date" value={custom[1]} min={custom[0]} max={today} onChange={(e) => e.target.value && setCustom([custom[0], e.target.value])} aria-label="To" className="w-36" />
-        </div>
-      ) : null}
 
       <div className="@container min-h-0 flex-1 overflow-auto">
         {!loaded && entries.status === "loading" ? (

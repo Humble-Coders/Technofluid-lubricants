@@ -111,8 +111,8 @@ export function FinanceSections({ isAdmin }: { isAdmin: boolean }) {
           <LoadingState label="Loading accounts…" className="py-10" />
         ) : (
           <div className="grid grid-cols-1 gap-x-8 gap-y-8 md:grid-cols-2">
-            <AccountColumn label="Cash" total={totalOf(cash)} rows={cash} empty="No cash accounts." balanceOf={balanceOf} onEdit={isAdmin ? setCorrecting : null} onOpen={(r) => navigate(`/payments/registers/${r.id}`)} />
-            <AccountColumn label="Bank" total={totalOf(bank)} rows={bank} empty="No bank accounts." balanceOf={balanceOf} onEdit={isAdmin ? setCorrecting : null} onOpen={(r) => navigate(`/payments/registers/${r.id}`)} />
+            <AccountColumn label="Cash" total={totalOf(cash)} rows={cash} empty="No cash accounts." balanceOf={balanceOf} onEdit={isAdmin ? setCorrecting : null} onOpen={(r) => navigate(`/payments/registers/${r.id}`, { state: { back: { to: "/", label: "Dashboard" } } })} />
+            <AccountColumn label="Bank" total={totalOf(bank)} rows={bank} empty="No bank accounts." balanceOf={balanceOf} onEdit={isAdmin ? setCorrecting : null} onOpen={(r) => navigate(`/payments/registers/${r.id}`, { state: { back: { to: "/", label: "Dashboard" } } })} />
           </div>
         )}
       </Section>

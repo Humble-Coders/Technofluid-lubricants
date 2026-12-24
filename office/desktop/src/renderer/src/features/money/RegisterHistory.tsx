@@ -1,8 +1,9 @@
 import { RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
-import { useParams } from "react-router";
-import { formatINR, indiaDate } from "@technofluid/core";
-import { Banner, Button, ErrorState, FilterSelect, Input, LoadingState, Page, PageHeader, StatTile, Table, Td, Th, Tr } from "@/components/ui";
+import { useLocation, useParams } from "react-router";
+import { useDateRange } from "@/components/DateRangeFilter";
+import { formatINR } from "@technofluid/core";
+import { Banner, Button, ErrorState, FilterSelect, LoadingState, Page, PageHeader, StatTile, Table, Td, Th, Tr } from "@/components/ui";
 import { useRegisters, useRegisterStatement } from "@/hooks/useMoney";
 import type { RegisterStatementRow } from "@/services/moneyService";
 
@@ -22,23 +23,25 @@ export function RegisterHistory() {
   const { registerId = "" } = useParams();
   const registers = useRegisters();
   const register = registers.status === "ready" ? registers.data.find((r) => r.id === registerId) : undefined;
-  const today = indiaDate();
-  const [from, setFrom] = useState(`${today.slice(0, 7)}-01`);
-  const [to, setTo] = useState(today);
+  // Back goes where you came from (the Dashboard opens accounts too); Money in & out otherwise.
+  const back = (useLocation().state as { back?: { to: string; label: string } } | null)?.back ?? { to: "/payments", label: "Money in & out" };
+  const dates = useDateRange("month", { order: true, initialOrder: "old" });
+  const { from, to } = dates;
   const [kind, setKind] = useState<"all" | RegisterStatementRow["kind"]>("all");
   const { state, retry } = useRegisterStatement(registerId, from, to);
-  const rows = useMemo(() => (state.status === "ready" ? state.data.rows.filter((r) => kind === "all" || r.kind === kind) : []), [state, kind]);
+  const rows = useMemo(() => {
+    const list = state.status === "ready" ? state.data.rows.filter((r) => kind === "all" || r.kind === kind) : [];
+    return dates.order === "old" ? list : [...list].reverse();
+  }, [state, kind, dates.order]);
 
   return (
     <Page>
       <PageHeader
-        back={{ to: "/payments", label: "Money in & out" }}
+        back={back}
         title={register?.name ?? "Cash / bank account"}
         toolbar={
           <>
-            <Input type="date" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} aria-label="From" className="w-36" />
-            <span className="text-ink-muted">–</span>
-            <Input type="date" value={to} min={from} max={today} onChange={(e) => e.target.value && setTo(e.target.value)} aria-label="To" className="w-36" />
+            {dates.controls}
             <FilterSelect
               label="Type"
               value={kind}

@@ -2,17 +2,15 @@ import clsx from "clsx";
 import { Plus, Truck } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
-import { financialYear, formatINR, indiaDate } from "@technofluid/core";
-import { Button, EmptyState, ErrorState, FilterSelect, Input, LoadingState, Page, PageHeader, SearchInput, StatTile, StatTiles, Table, TableFooter, Td, Th, Tr, Badge } from "@/components/ui";
-import { rangeFor } from "@/features/money/MoneyScreen";
+import { formatINR } from "@technofluid/core";
+import { Button, EmptyState, ErrorState, FilterSelect, LoadingState, Page, PageHeader, SearchInput, StatTile, StatTiles, Table, TableFooter, Td, Th, Tr, Badge } from "@/components/ui";
+import { useDateRange } from "@/components/DateRangeFilter";
 import { PaidBadge } from "@/features/sales/saleBadges";
 import { usePurchases, usePurchasesPaid } from "@/hooks/usePurchases";
 import { PurchaseBooksStatus } from "./purchaseBadges";
 
-type Preset = "today" | "week" | "month" | "fy" | "custom";
 type PaidFilter = "all" | "UNPAID" | "PART_PAID" | "PAID" | "CANCELLED";
 
-const fyStart = (day: string) => `${financialYear(day).slice(0, 4)}-04-01`;
 
 /**
  * Suppliers & purchases (Admin, Accounts): every supplier bill in a date range, with
@@ -21,10 +19,8 @@ const fyStart = (day: string) => `${financialYear(day).slice(0, 4)}-04-01`;
  */
 export function PurchasesScreen() {
   const navigate = useNavigate();
-  const today = indiaDate();
-  const [preset, setPreset] = useState<Preset>("month");
-  const [custom, setCustom] = useState<[string, string]>([`${today.slice(0, 7)}-01`, today]);
-  const [from, to] = preset === "custom" ? custom : preset === "fy" ? [fyStart(today), today] : rangeFor(preset, today);
+  const dates = useDateRange("month", { order: true });
+  const { from, to } = dates;
   const purchases = usePurchases(from, to);
   const rows = useMemo(() => (purchases.status === "ready" ? purchases.data : []), [purchases]);
   const paid = usePurchasesPaid(rows);
@@ -56,26 +52,7 @@ export function PurchasesScreen() {
         toolbar={
           <>
             <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch("")} placeholder="PB ref, bill no., supplier or GSTIN" aria-label="Search" />
-            <FilterSelect
-              label="Dates"
-              value={preset}
-              onChange={(v) => setPreset(v as Preset)}
-              active={preset !== "month"}
-              options={[
-                ["today", "Today"],
-                ["week", "Last 7 days"],
-                ["month", "This month"],
-                ["fy", "This financial year"],
-                ["custom", "Custom…"],
-              ]}
-            />
-            {preset === "custom" ? (
-              <>
-                <Input type="date" value={custom[0]} max={custom[1]} onChange={(e) => e.target.value && setCustom([e.target.value, custom[1]])} aria-label="From" className="w-36" />
-                <span className="text-ink-muted">–</span>
-                <Input type="date" value={custom[1]} min={custom[0]} max={today} onChange={(e) => e.target.value && setCustom([custom[0], e.target.value])} aria-label="To" className="w-36" />
-              </>
-            ) : null}
+            {dates.controls}
             <FilterSelect
               label="Paid"
               value={filter}
@@ -121,7 +98,7 @@ export function PurchasesScreen() {
               </tr>
             </thead>
             <tbody>
-              {shown.map((p) => {
+              {(dates.order === "new" ? shown : [...shown].reverse()).map((p) => {
                 const pp = paid.get(p.id);
                 const off = p.status === "CANCELLED" ? "text-ink-subtle" : undefined;
                 return (

@@ -1,12 +1,10 @@
 import { Check, ReceiptIndianRupee } from "lucide-react";
 import { useState } from "react";
-import { financialYear, formatINR, indiaDate, milliCsv, paiseCsv, toCsv, type SalesGroupBy } from "@technofluid/core";
-import { Banner, EmptyState, FilterSelect, Input, Segmented, StatTiles, Table, Td, Th, Tr } from "@/components/ui";
-import { rangeFor } from "@/features/money/MoneyScreen";
+import { formatINR, milliCsv, paiseCsv, toCsv, type SalesGroupBy } from "@technofluid/core";
+import { Banner, EmptyState, FilterSelect, Segmented, StatTiles, Table, Td, Th, Tr } from "@/components/ui";
+import { useDateRange } from "@/components/DateRangeFilter";
 import { useSalesReport } from "@/hooks/useReports";
 import { NotReady, quantities, ReportBar, Stat } from "./reportParts";
-
-type Preset = "today" | "week" | "month" | "fy" | "custom";
 
 const GROUP_HEAD: Record<SalesGroupBy, [string, string]> = { pack: ["Product", "Pack"], product: ["Product", "Packs"], customer: ["Customer", "Invoices"] };
 
@@ -16,10 +14,8 @@ const GROUP_HEAD: Record<SalesGroupBy, [string, string]> = { pack: ["Product", "
  * and a check that the report adds up to the invoices' total to the paisa.
  */
 export function SalesReportView() {
-  const today = indiaDate();
-  const [preset, setPreset] = useState<Preset>("month");
-  const [custom, setCustom] = useState<[string, string]>([`${today.slice(0, 7)}-01`, today]);
-  const [from, to] = preset === "custom" ? custom : preset === "fy" ? [`${financialYear(today).slice(0, 4)}-04-01`, today] : rangeFor(preset, today);
+  const dates = useDateRange("month");
+  const { from, to } = dates;
   const [groupBy, setGroupBy] = useState<SalesGroupBy>("pack");
   const [customer, setCustomer] = useState<string>("");
   const { state, refresh } = useSalesReport(from, to, groupBy, customer || null);
@@ -44,26 +40,7 @@ export function SalesReportView() {
   return (
     <>
       <ReportBar asOf={state.status === "ready" ? state.asOf : null} loading={state.status === "loading"} onRefresh={refresh} csv={csv}>
-        <FilterSelect
-          label="Dates"
-          value={preset}
-          onChange={(v) => setPreset(v as Preset)}
-          active={preset !== "month"}
-          options={[
-            ["today", "Today"],
-            ["week", "Last 7 days"],
-            ["month", "This month"],
-            ["fy", "This financial year"],
-            ["custom", "Custom…"],
-          ]}
-        />
-        {preset === "custom" ? (
-          <>
-            <Input type="date" value={custom[0]} max={custom[1]} onChange={(e) => e.target.value && setCustom([e.target.value, custom[1]])} aria-label="From" className="w-36" />
-            <span className="text-ink-muted">–</span>
-            <Input type="date" value={custom[1]} min={custom[0]} max={today} onChange={(e) => e.target.value && setCustom([custom[0], e.target.value])} aria-label="To" className="w-36" />
-          </>
-        ) : null}
+        {dates.controls}
         <FilterSelect label="Customer" value={customer} onChange={setCustomer} options={customerOptions} />
         <Segmented
           value={groupBy}
