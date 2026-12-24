@@ -72,18 +72,57 @@ export function MoneyOwedReportView() {
           </div>
 
           <h3 className="mb-1 text-title font-semibold text-ink">How long it's been unpaid</h3>
-          <p className="mb-3 text-label text-ink-muted">Click any amount to see the invoices or bills behind it. Over 90 days is in red.</p>
+          <p className="mb-3 text-label text-ink-muted">Unpaid invoices and bills by how old they are. Click an amount to see them; over 90 days is in red.</p>
 
-          <div className="divide-y divide-line-row rounded-sheet border border-line bg-surface">
-            {(
-              [
-                ["invoices", "Customers' unpaid invoices", r.invoiceAgeing, null],
-                ["bills", "Your unpaid supplier bills", r.billAgeing, null],
-                ["ledger", "Other balances", r.ledgerAgeing, "Advances, opening balances, payments not against an invoice"],
-              ] as const
-            ).map(([kind, label, ageing, help]) => (
-              <AgeRow key={kind} label={label} help={help} ageing={ageing} selected={drill?.kind === kind} onOpen={(bucket) => setDrill({ kind, bucket })} />
-            ))}
+          <div className="overflow-x-auto rounded-sheet border border-line bg-surface">
+            <table className="w-full text-body">
+              <thead>
+                <tr className="border-b border-line bg-surface-alt/60 text-label text-ink-muted">
+                  <th scope="col" className="px-4 py-2.5 text-left font-medium" />
+                  {AGE_BUCKETS.map((b) => (
+                    <th key={b} scope="col" className="px-4 py-2.5 text-right font-medium whitespace-nowrap">
+                      {AGE_BUCKET_LABEL[b]}
+                    </th>
+                  ))}
+                  <th scope="col" className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-ink">
+                    Total
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {(
+                  [
+                    ["invoices", "Unpaid customer invoices", r.invoiceAgeing],
+                    ["bills", "Unpaid supplier bills", r.billAgeing],
+                  ] as const
+                ).map(([kind, label, ageing]) => (
+                  <tr key={kind} className={clsx("border-b border-line-row last:border-b-0", drill?.kind === kind && "bg-accent-50/50")}>
+                    <th scope="row" className="px-4 py-3 text-left font-medium text-ink">
+                      <button type="button" onClick={() => setDrill({ kind, bucket: null })} className="hover:text-accent hover:underline">
+                        {label}
+                      </button>
+                    </th>
+                    {AGE_BUCKETS.map((b) => (
+                      <td key={b} className="num px-4 py-3 text-right whitespace-nowrap">
+                        {ageing[b] ? (
+                          <button
+                            type="button"
+                            onClick={() => setDrill({ kind, bucket: b })}
+                            title={`See the ones ${AGE_BUCKET_LABEL[b].toLowerCase()} old`}
+                            className={clsx("underline-offset-2 hover:underline", b === "90+" ? "font-semibold text-danger" : b === "61-90" ? "font-medium text-warning" : "text-ink")}
+                          >
+                            {formatINR(ageing[b])}
+                          </button>
+                        ) : (
+                          <span className="text-ink-faint">-</span>
+                        )}
+                      </td>
+                    ))}
+                    <td className="num px-4 py-3 text-right font-semibold whitespace-nowrap text-ink">{formatINR(AGE_BUCKETS.reduce((s, b) => s + ageing[b], 0))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
 
           <div className="mt-10 mb-2 flex flex-wrap items-center gap-2">
@@ -118,47 +157,6 @@ export function MoneyOwedReportView() {
         </>
       ) : null}
     </>
-  );
-}
-
-const BUCKET_STYLE: Record<AgeBucket, string> = { "0-30": "bg-info", "31-60": "bg-warning-fill/60", "61-90": "bg-warning-fill", "90+": "bg-danger-fill" };
-
-/** One "how long unpaid" row: the total, a bar split by age, and the amount in each age (click to see them). */
-function AgeRow({ label, help, ageing, selected, onOpen }: { label: string; help: string | null; ageing: Record<AgeBucket, number>; selected: boolean; onOpen: (bucket: AgeBucket | null) => void }) {
-  const total = AGE_BUCKETS.reduce((s, b) => s + ageing[b], 0);
-  const size = AGE_BUCKETS.reduce((s, b) => s + Math.abs(ageing[b]), 0);
-  return (
-    <div className={clsx("px-4 py-3.5", selected && "bg-accent-50/50")}>
-      <div className="flex items-baseline justify-between gap-3">
-        <button type="button" onClick={() => onOpen(null)} className="min-w-0 text-left">
-          <span className="block text-body font-medium text-ink hover:text-accent">{label}</span>
-          {help ? <span className="block text-caption text-ink-subtle">{help}</span> : null}
-        </button>
-        <span className="num shrink-0 text-title font-semibold text-ink">
-          {formatINR(Math.abs(total))}
-          {total < 0 ? <span className="ml-1 text-caption font-normal text-ink-subtle">in advances</span> : null}
-        </span>
-      </div>
-      <div className="mt-2 flex h-2 overflow-hidden rounded-full bg-surface-alt">
-        {size > 0 ? AGE_BUCKETS.map((b) => (ageing[b] ? <span key={b} className={ageing[b] < 0 ? "bg-ink-faint/50" : BUCKET_STYLE[b]} title={ageing[b] < 0 ? "Advance or credit" : undefined} style={{ width: `${(Math.abs(ageing[b]) / size) * 100}%` }} /> : null)) : null}
-      </div>
-      <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-caption">
-        {AGE_BUCKETS.map((b) => (
-          <button
-            key={b}
-            type="button"
-            disabled={!ageing[b]}
-            onClick={() => onOpen(b)}
-            className={clsx("flex items-center gap-1.5", ageing[b] ? "text-ink-muted hover:text-accent" : "text-ink-faint")}
-            title={ageing[b] ? `See the ones ${AGE_BUCKET_LABEL[b].toLowerCase()} old` : undefined}
-          >
-            <span className={clsx("size-2 rounded-full", ageing[b] < 0 ? "bg-ink-faint/50" : BUCKET_STYLE[b])} aria-hidden />
-            {AGE_BUCKET_LABEL[b]}
-            <span className={clsx("num font-medium", b === "90+" && ageing[b] > 0 ? "text-danger" : ageing[b] ? "text-ink" : "")}>{ageing[b] ? (ageing[b] < 0 ? `${formatINR(-ageing[b])} advance` : formatINR(ageing[b])) : "-"}</span>
-          </button>
-        ))}
-      </div>
-    </div>
   );
 }
 
