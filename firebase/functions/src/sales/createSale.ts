@@ -31,7 +31,6 @@ import {
   dispatchError,
   companyError,
   financialYear,
-  invoiceNumber,
   priceSale,
   saleError,
   salePaymentError,
@@ -46,7 +45,7 @@ import {
 import {MAIN_COMPANY_ID, MAIN_LINE} from "../companies/companyModel";
 import {routeToCompany} from "../companies/companyStore";
 import {chargesTotal, parseCharges, type Charge} from "./charges";
-import {NUMBER_EVENTS, REUSE_ERROR_TEXT, checkNumberChoice, refuseNumber, reuseError, skipEvent} from "./invoiceNumbers";
+import {NUMBER_EVENTS, REUSE_ERROR_TEXT, checkNumberChoice, formatAt, numberAt, refuseNumber, reuseError, seriesFormats, skipEvent} from "./invoiceNumbers";
 
 /**
  * Bill a customer ("Make sale invoices"). In ONE transaction:
@@ -312,11 +311,13 @@ export function writeSale(
   // A real-books test run numbers its invoices TST/… so the live series (TF/…) never
   // finds its numbers already taken in the real ledger (HL refuses a reused number).
   const prefix = realBooksFromEmulator() ? REAL_BOOKS_TEST_PREFIX : String(series?.prefix ?? p.company.invoicePrefix);
+  // The series' number formats (each number keeps the format of its time; 25 Dec 2026).
+  const formats = seriesFormats(series, p.company as unknown as Record<string, unknown>, realBooksFromEmulator() ? REAL_BOOKS_TEST_PREFIX : undefined);
   // The next number, or the Admin's choice: forward only; the numbers it jumps are skipped.
   let seq = lastSeq + 1;
   let skipped: ReturnType<typeof checkNumberChoice>["skipped"] = null;
   if (p.chosenSeq !== null && p.chosenSeq !== seq) {
-    const c = checkNumberChoice({lastSeq, wantSeq: p.chosenSeq, reason: p.numberReason, prefix, fy, skipKind: p.skipKind});
+    const c = checkNumberChoice({lastSeq, wantSeq: p.chosenSeq, reason: p.numberReason, prefix, fy, formats, skipKind: p.skipKind});
     if (c.code) refuseNumber(c.code);
     seq = p.chosenSeq;
     skipped = c.skipped;
@@ -344,15 +345,15 @@ export function writeSale(
   }
   let invoiceNo: string;
   try {
-    invoiceNo = invoiceNumber(prefix, fy, seq);
+    invoiceNo = numberAt(formats, fy, seq);
   } catch (e) {
-    throw new HttpsError("failed-precondition", `Can't number this invoice: ${(e as Error).message}. Use a shorter prefix from next year.`);
+    throw new HttpsError("failed-precondition", `Can't number this invoice: ${(e as Error).message}. Change the number format in Sales > Invoice numbers.`);
   }
   const now = FieldValue.serverTimestamp();
   const by = {uid: caller.uid, name: caller.name};
   const lastDate = typeof series?.lastDate === "string" && series.lastDate > p.invoiceDate ? series.lastDate : p.invoiceDate;
   // A recorded outside bill sits below the counter: the counter never moves back.
-  tx.set(db.collection(INVOICE_SERIES).doc(fy), {fy, prefix, lastSeq: Math.max(seq, lastSeq), lastDate, updatedAt: now}, {merge: true});
+  tx.set(db.collection(INVOICE_SERIES).doc(fy), {fy, prefix, lastSeq: Math.max(seq, lastSeq), lastDate, ...(realBooksFromEmulator() ? {} : {formats}), updatedAt: now}, {merge: true});
   if (p.reuseSeq !== null) {
     tx.create(db.collection(INVOICE_SERIES).doc(fy).collection(NUMBER_EVENTS).doc(), {
       kind: "REUSED", fy, prefix, seq, invoiceNo, saleId: saleRef.id, skipEventId: reads.reuseSkip!.id,
@@ -403,6 +404,7 @@ export function writeSale(
   const customer = p.customer;
   tx.create(saleRef, {
     invoiceNo, fy, seq, invoiceDate: p.invoiceDate,
+    numberFormat: formatAt(formats, seq),
     // How the number was chosen, when an Admin jumped ahead (null = simply the next one).
     numbering: skipped ? {chosenBy: by, reason: p.numberReason.trim().replace(/\s+/g, " "), skipKind: p.skipKind, skipped} : null,
     // Entered here afterwards: the bill itself was issued outside the app under this number.

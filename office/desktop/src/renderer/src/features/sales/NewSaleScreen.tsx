@@ -29,7 +29,6 @@ import {
   walkInBuyerError,
   type SaleLineInput,
   type SaleProduct,
-  invoiceNumber,
 } from "@technofluid/core";
 import { Badge, Banner, Button, Checkbox, Field, IconButton, Input, MoneyInput, PageHeader, Section, Select, Spinner, tableClass, Workspace, WorkspacePanel } from "@/components/ui";
 import { EntityForm } from "@/features/entities/EntityForm";
@@ -239,12 +238,12 @@ export function NewSaleScreen() {
   const charged = chargesFromRows(chargeRows);
   const freightPaise = charged.totalPaise;
   const payments = pays.map((p) => ({ registerId: p.registerId, amountPaise: paiseOf(p.amount) }));
-  const series = useInvoiceSeries(invoiceDate, seller?.invoicePrefix ?? null);
+  const series = useInvoiceSeries(invoiceDate, seller?.invoicePrefix ?? null, seller?.invoiceFormat ?? null);
   const skippedNumbers = useSkippedNumbers(invoiceDate, isAdmin && !changeId);
   const reuseContext = { unused: skippedNumbers.unused, today, invoiceDate };
   const chosen = readChoice(numberChoice, series, reuseContext);
   const toRecord = skippedNumbers.outside;
-  const outsideNo = outsideSeq !== null && series ? invoiceNumber(series.prefix, series.fy, outsideSeq) : null;
+  const outsideNo = outsideSeq !== null && series ? series.numberOf(outsideSeq) : null;
   const nextInvoiceNo = outsideNo ?? chosen.no;
   // Another financial year = another series: start the choice again.
   const seriesFy = series?.fy ?? null;

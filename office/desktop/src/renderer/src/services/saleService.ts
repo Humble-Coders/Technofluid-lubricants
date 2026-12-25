@@ -1,7 +1,7 @@
 import { FirebaseError } from "firebase/app";
 import { collection, doc, limit, onSnapshot, orderBy, query, where, type DocumentData, type Unsubscribe } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
-import { invoiceNumber, storedCharges, type SkippedRange, type Charge, type CompanyProfile, type EntityAddress, type PriceTier, type PricedSaleLine, type SaleFreight, type SaleLineInput, type SalePaymentInput, type SaleDispatch, type SaleShipTo, type SaleTotals, type WalkInBuyer } from "@technofluid/core";
+import { formatAt, legacyFormat, numberAt, storedCharges, type NumberFormat, type SeriesFormats, type SkippedRange, type Charge, type CompanyProfile, type EntityAddress, type PriceTier, type PricedSaleLine, type SaleFreight, type SaleLineInput, type SalePaymentInput, type SaleDispatch, type SaleShipTo, type SaleTotals, type WalkInBuyer } from "@technofluid/core";
 import { db, functions } from "@/lib/firebase";
 import { friendlyError } from "./callErrors";
 import type { SyncStatus } from "./moneyService";
@@ -184,28 +184,52 @@ export interface InvoiceSeries {
   prefix: string;
   lastSeq: number;
   nextSeq: number;
-  /** The next invoice's number, or null when the prefix makes it too long. */
+  /** The number formats of the year (each number keeps the format of its time). */
+  formats: SeriesFormats;
+  /** The format the next invoice gets. */
+  format: NumberFormat;
+  /** The next invoice's number, or null when the format makes it too long. */
   nextNo: string | null;
+  /** The invoice number for a running number of this year. */
+  numberOf: (seq: number) => string;
 }
+
+const isFormat = (f: unknown): f is NumberFormat => {
+  const x = f as NumberFormat | null;
+  return !!x && typeof x.before === "string" && typeof x.between === "string" && typeof x.after === "string" && Number.isInteger(x.digits) && ["FULL", "SHORT", "COMPACT"].includes(x.year);
+};
 
 /**
  * The series counter (invoiceSeries/{fy}) — the true next number, even after an Admin
- * moved it ahead. No doc yet = nothing billed this year: the next is 1 with today's prefix.
+ * moved it ahead — and its formats. No doc yet = nothing billed this year: the next is 1,
+ * in the company's chosen format (else the old "PREFIX/FY/0001" look).
  */
-export function watchInvoiceSeries(fy: string, fallbackPrefix: string, onChange: (s: InvoiceSeries | null) => void): Unsubscribe {
+export function watchInvoiceSeries(fy: string, fallbackPrefix: string, companyFormat: NumberFormat | null | undefined, onChange: (s: InvoiceSeries | null) => void): Unsubscribe {
   return onSnapshot(
     doc(db, "invoiceSeries", fy),
     (snap) => {
       const d = snap.data();
       const prefix = typeof d?.prefix === "string" && d.prefix ? d.prefix : fallbackPrefix;
       const lastSeq = Number.isInteger(d?.lastSeq) ? Number(d!.lastSeq) : 0;
+      const stored = Array.isArray(d?.formats) ? (d!.formats as { fromSeq?: unknown; format?: unknown }[]).filter((x) => Number.isInteger(x?.fromSeq) && isFormat(x?.format)) : [];
+      // A series from before formats existed keeps its old look; only a year with no series yet takes the company's format.
+      const formats: SeriesFormats = stored.length
+        ? (stored as SeriesFormats)
+        : [{ fromSeq: 1, format: !snap.exists() && isFormat(companyFormat) ? companyFormat : legacyFormat(prefix) }];
+      const numberOf = (seq: number) => {
+        try {
+          return numberAt(formats, fy, seq);
+        } catch {
+          return String(seq);
+        }
+      };
       let nextNo: string | null = null;
       try {
-        nextNo = invoiceNumber(prefix, fy, lastSeq + 1);
+        nextNo = numberAt(formats, fy, lastSeq + 1);
       } catch {
         nextNo = null;
       }
-      onChange({ fy, prefix, lastSeq, nextSeq: lastSeq + 1, nextNo });
+      onChange({ fy, prefix, lastSeq, nextSeq: lastSeq + 1, formats, format: formatAt(formats, lastSeq + 1), nextNo, numberOf });
     },
     () => onChange(null),
   );
@@ -215,7 +239,10 @@ export function watchInvoiceSeries(fy: string, fallbackPrefix: string, onChange:
 export interface NumberEvent {
   id: string;
   /** SKIP = numbers jumped; RECORDED = an outside bill entered under its number; REUSED = a "not used" number given to an invoice after all. */
-  kind: "SKIP" | "RECORDED" | "REUSED";
+  kind: "SKIP" | "RECORDED" | "REUSED" | "FORMAT";
+  /** For FORMAT: the number before and after the change (e.g. "TF/2026-27/0001" → "TL-26-27-00001"). */
+  oldExample?: string;
+  example?: string;
   via: "SETTINGS" | "INVOICE";
   /** What the skipped numbers were (OUTSIDE = issued outside this app; UNUSED = not used). */
   skipKind: "OUTSIDE" | "UNUSED" | null;
@@ -241,7 +268,9 @@ export function watchNumberEvents(fy: string, onChange: (e: NumberEvent[]) => vo
           const recorded = d.kind === "RECORDED" || d.kind === "REUSED";
           return {
             id: x.id,
-            kind: d.kind === "RECORDED" ? "RECORDED" : d.kind === "REUSED" ? "REUSED" : "SKIP",
+            kind: d.kind === "RECORDED" ? "RECORDED" : d.kind === "REUSED" ? "REUSED" : d.kind === "FORMAT" ? "FORMAT" : "SKIP",
+            oldExample: typeof d.oldExample === "string" ? d.oldExample : undefined,
+            example: typeof d.example === "string" ? d.example : undefined,
             via: d.via === "SETTINGS" ? "SETTINGS" : "INVOICE",
             skipKind: d.skipKind === "OUTSIDE" || d.skipKind === "UNUSED" ? d.skipKind : null,
             fromSeq: Number(recorded ? d.seq : d.fromSeq),
@@ -273,6 +302,11 @@ export function watchYearNumbers(fy: string, onChange: (rows: { seq: number; inv
       ),
     onError,
   );
+}
+
+/** Admin: the number format of a financial year, before its first invoice. */
+export function setInvoiceFormat(fy: string, format: NumberFormat, reason: string) {
+  return call<unknown, { nextNo: string }>("setNextInvoiceNumber", { action: "format", fy, format, reason });
 }
 
 /** Settings: move the next number forward (Admin); the numbers in between are skipped and logged. */

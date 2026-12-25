@@ -553,6 +553,8 @@ export interface CompanyProfile {
   phone: string | null;
   email: string | null;
   invoicePrefix: string;
+  /** The invoice number's look chosen in Sales > Invoice numbers (25 Dec 2026); none = "PREFIX/FY/0001". */
+  invoiceFormat?: import("./invoiceNumbers").NumberFormat | null;
   /** Printed in "Bank Details" on the invoice (optional). */
   bank?: CompanyBank | null;
   /** Terms & conditions printed on the invoice, one per line (optional). */

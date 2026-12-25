@@ -6,18 +6,23 @@ import {
   checkNumberChoice,
   financialYear,
   indiaDate,
-  invoiceNumber,
   MAX_NUMBER_REASON_LENGTH,
   NUMBER_CHOICE_ERROR_TEXT,
   numberRegister,
   skippedText,
+  formatError,
+  formatNumber,
+  FORMAT_ERROR_TEXT,
+  sameFormat,
+  type NumberFormat,
   type SkipKind,
+  type YearStyle,
 } from "@technofluid/core";
 import { Banner, Button, Dialog, EmptyState, Field, Input, Page, PageHeader, Section, Select, Table, Td, Th, Tr } from "@/components/ui";
 import { SummaryCard, SummaryCards } from "@/components/SummaryCard";
 import { useStaff } from "@/features/auth/session";
 import { useCompany } from "@/hooks/useSales";
-import { setNextInvoiceNumber, watchInvoiceSeries, watchNumberEvents, watchYearNumbers, type InvoiceSeries, type NumberEvent } from "@/services/saleService";
+import { setInvoiceFormat, setNextInvoiceNumber, watchInvoiceSeries, watchNumberEvents, watchYearNumbers, type InvoiceSeries, type NumberEvent } from "@/services/saleService";
 import { SKIP_KIND_CARDS, SkipKindPicker } from "./InvoiceNumberChoice";
 
 const pad = (n: number) => String(n).padStart(4, "0");
@@ -58,7 +63,7 @@ export function InvoiceNumbersScreen() {
   useEffect(() => {
     setSeries(null);
     if (!prefix) return;
-    return watchInvoiceSeries(fy, prefix, setSeries);
+    return watchInvoiceSeries(fy, prefix, company.status === "ready" ? (company.data?.invoiceFormat ?? null) : null, setSeries);
   }, [fy, prefix]);
   useEffect(() => {
     setEvents(null);
@@ -76,7 +81,7 @@ export function InvoiceNumbersScreen() {
   );
   const no = (seq: number) => {
     try {
-      return series ? invoiceNumber(series.prefix, fy, seq) : String(seq);
+      return series ? series.numberOf(seq) : String(seq);
     } catch {
       return String(seq);
     }
@@ -114,9 +119,9 @@ export function InvoiceNumbersScreen() {
         {error ? <Banner tone="danger">{error}</Banner> : null}
 
         <SummaryCards>
-          <SummaryCard icon={<Hash />} label="Next invoice" value={series?.nextNo ?? "-"} sub={series && series.lastSeq ? `Last used or skipped: ${pad(series.lastSeq)}` : "Nothing billed this year yet"} tone="brand" loading={loading} />
+          <SummaryCard icon={<Hash />} label="Next invoice" wrap value={series?.nextNo ?? "-"} sub={series && series.lastSeq ? `Last used or skipped: ${pad(series.lastSeq)}` : "Nothing billed this year yet"} tone="brand" loading={loading} />
           <SummaryCard icon={<FileText />} label="Issued" value={reg ? fmt(reg.net) : "-"} sub={reg?.outside ? `incl. ${fmt(reg.outside)} issued outside this app` : "Invoices standing"} tone="success" loading={loading} />
-          <SummaryCard icon={<XCircle />} label="Cancelled" value={reg ? fmt(reg.cancelled) : "-"} sub={reg ? `${plural(reg.cancelledInvoices, "cancelled invoice")}, ${plural(reg.skipped, "number")} not used` : undefined} loading={loading} />
+          <SummaryCard icon={<XCircle />} label="Cancelled" value={reg ? fmt(reg.cancelled) : "-"} sub={reg ? `${plural(reg.cancelledInvoices, "invoice")} · ${plural(reg.skipped, "unused number")}` : undefined} loading={loading} />
         </SummaryCards>
 
         {series && rows && rows.some((r) => r.seq > series.lastSeq) ? (
@@ -182,6 +187,8 @@ export function InvoiceNumbersScreen() {
           )}
         </Section>
 
+        {series ? <NumberFormatSection series={series} canEdit={canMove} hasInvoices={Boolean(rows && rows.length)} nextFy={fyAround(fy, 1)} onShowFy={setFy} /> : null}
+
         {canMove && series ? <MoveNextNumber series={series} /> : null}
 
         <Section title="Number log" description="Every time an Admin jumped ahead (who, when, why, and what the numbers were), every outside bill entered afterwards, and every skipped number used after all. Nobody can edit or delete this log.">
@@ -210,12 +217,14 @@ export function InvoiceNumbersScreen() {
                       {e.at ? e.at.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "-"}
                     </Td>
                     <Td num className="whitespace-nowrap">
-                      {e.kind === "SKIP" ? skippedText(e) : e.fromNo}
+                      {e.kind === "FORMAT" ? `${e.oldExample ?? ""} → ${e.example ?? ""}` : e.kind === "SKIP" ? skippedText({ fromNo: no(e.fromSeq), toNo: no(e.toSeq), count: e.count }) : e.fromNo}
                     </Td>
-                    <Td>{e.kind === "RECORDED" ? "Outside bill entered" : e.kind === "REUSED" ? "Skipped number used after all" : e.skipKind ? SKIP_KIND_CARDS[e.skipKind].title : "-"}</Td>
+                    <Td>{e.kind === "FORMAT" ? "Number format changed" : e.kind === "RECORDED" ? "Outside bill entered" : e.kind === "REUSED" ? "Skipped number used after all" : e.skipKind ? SKIP_KIND_CARDS[e.skipKind].title : "-"}</Td>
                     <Td className="selectable min-w-56">{e.kind === "RECORDED" ? "Its stock and money are now in the books" : e.reason}</Td>
                     <Td>
-                      {e.kind !== "SKIP" && e.saleId ? (
+                      {e.kind === "FORMAT" ? (
+                        "Number format"
+                      ) : e.kind !== "SKIP" && e.saleId ? (
                         <Link className="font-medium text-accent hover:underline" to={`/sales/${e.saleId}`}>
                           Open {e.invoiceNo}
                         </Link>
@@ -255,8 +264,8 @@ function MoveNextNumber({ series }: { series: InvoiceSeries }) {
   const [done, setDone] = useState<string | null>(null);
 
   const want = /^\d+$/.test(seq.trim()) ? Number(seq.trim()) : NaN;
-  const preview = seq.trim() ? checkNumberChoice({ lastSeq: series.lastSeq, wantSeq: want, reason: "reason given", prefix: series.prefix, fy: series.fy, mustMove: true, skipKind: "UNUSED" }) : null;
-  const full = seq.trim() ? checkNumberChoice({ lastSeq: series.lastSeq, wantSeq: want, reason, prefix: series.prefix, fy: series.fy, mustMove: true, skipKind: kind }) : null;
+  const preview = seq.trim() ? checkNumberChoice({ lastSeq: series.lastSeq, wantSeq: want, reason: "reason given", prefix: series.prefix, fy: series.fy, formats: series.formats, mustMove: true, skipKind: "UNUSED" }) : null;
+  const full = seq.trim() ? checkNumberChoice({ lastSeq: series.lastSeq, wantSeq: want, reason, prefix: series.prefix, fy: series.fy, formats: series.formats, mustMove: true, skipKind: kind }) : null;
   const skipped = preview && !preview.code ? preview.skipped : null;
   const problem = !seq.trim() ? "Type the next number." : full?.code ? NUMBER_CHOICE_ERROR_TEXT[full.code] : null;
 
@@ -285,11 +294,8 @@ function MoveNextNumber({ series }: { series: InvoiceSeries }) {
             {done}
           </Banner>
         ) : null}
-        <Field label="Next invoice number" htmlFor="nn-seq" help={`Now ${series.nextNo}.`}>
+        <Field label="Next running number" htmlFor="nn-seq" help={Number.isInteger(want) && want > series.lastSeq ? `Next invoice: ${series.numberOf(want)} (now ${series.nextNo})` : `Now ${series.nextNo}.`}>
           <div className="flex items-center gap-1">
-            <span className="num text-body text-ink-muted">
-              {series.prefix}/{series.fy}/
-            </span>
             <Input
               id="nn-seq"
               value={seq}
@@ -338,7 +344,7 @@ function MoveNextNumber({ series }: { series: InvoiceSeries }) {
       </div>
       {confirm && skipped ? (
         <Dialog
-          title={`Make the next invoice ${invoiceNumber(series.prefix, series.fy, want)}?`}
+          title={`Make the next invoice ${series.numberOf(want)}?`}
           onClose={() => {
             setConfirm(false);
             setError(null);
@@ -360,6 +366,158 @@ function MoveNextNumber({ series }: { series: InvoiceSeries }) {
               <span className="font-medium">{skippedText(skipped)}</span> will be skipped, as <span className="font-medium">{kind ? SKIP_KIND_CARDS[kind].title.toLowerCase() : ""}</span>.
             </p>
             <p className="text-ink-muted">{kind ? SKIP_KIND_CARDS[kind].note : ""} Can&apos;t be moved back later.</p>
+            {error ? <Banner tone="danger">{error}</Banner> : null}
+          </div>
+        </Dialog>
+      ) : null}
+    </Section>
+  );
+}
+
+const YEAR_OPTIONS: { value: YearStyle; label: (fy: string) => string }[] = [
+  { value: "FULL", label: (fy) => fy },
+  { value: "SHORT", label: (fy) => fy.slice(2) },
+  { value: "COMPACT", label: (fy) => `${fy.slice(2, 4)}${fy.slice(5, 7)}` },
+];
+
+/**
+ * The year's number format. An Admin chooses it before the year's first invoice (when
+ * starting to use the app, or at the start of a new year); it applies to the whole year.
+ */
+function NumberFormatSection({ series, canEdit, hasInvoices, nextFy, onShowFy }: { series: InvoiceSeries; canEdit: boolean; hasInvoices: boolean; nextFy: string; onShowFy: (fy: string) => void }) {
+  const [f, setF] = useState<NumberFormat>(series.format);
+  const [reason, setReason] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const formatKey = JSON.stringify(series.format);
+  useEffect(() => setF(JSON.parse(formatKey) as NumberFormat), [formatKey]);
+
+  const current = series.numberOf(series.nextSeq);
+  if (!canEdit || hasInvoices) {
+    return (
+      <Section title="Number format">
+        <p className="text-body text-ink">
+          Invoices look like <span className="num font-medium">{current}</span>.
+        </p>
+        {canEdit && hasInvoices ? (
+          <p className="mt-1 text-label text-ink-muted">
+            This year already has invoices, so its format stays. You can choose the format for{" "}
+            <button type="button" className="rounded font-medium text-accent hover:underline" onClick={() => onShowFy(nextFy)}>
+              {nextFy}
+            </button>{" "}
+            before its first invoice.
+          </p>
+        ) : null}
+      </Section>
+    );
+  }
+
+  const set = (patch: Partial<NumberFormat>) => {
+    setF((x) => ({ ...x, ...patch }));
+    setDone(null);
+  };
+  const up = (v: string) => v.toUpperCase().replace(/\s/g, "");
+  const code = formatError(f, series.fy);
+  const same = sameFormat(f, series.format);
+  let preview = "";
+  try {
+    preview = formatNumber(f, series.fy, series.nextSeq);
+  } catch {
+    preview = "";
+  }
+  const problem = code ? FORMAT_ERROR_TEXT[code] : same ? null : reason.trim().length < 5 ? "Give a reason (at least 5 letters)." : null;
+
+  const go = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await setInvoiceFormat(series.fy, f, reason.trim());
+      setDone(`Done. The next invoice is ${r.nextNo}.`);
+      setReason("");
+      setConfirm(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Section title="Number format (Admin)" description={`Choose it before the first invoice of ${series.fy}. It then stays for the whole year.`}>
+      <div className="max-w-2xl space-y-3">
+        {done ? <Banner tone="success">{done}</Banner> : null}
+        <div className="flex flex-wrap items-end gap-2">
+          <Field label="Before" htmlFor="nf-before">
+            <Input id="nf-before" value={f.before} onChange={(e) => set({ before: up(e.target.value) })} className="w-24" maxLength={8} placeholder="TF/" />
+          </Field>
+          <Field label="Year" htmlFor="nf-year">
+            <Select id="nf-year" value={f.year} onChange={(e) => set({ year: e.target.value as YearStyle })} className="w-28">
+              {YEAR_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label(series.fy)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Between" htmlFor="nf-between">
+            <Input id="nf-between" value={f.between} onChange={(e) => set({ between: up(e.target.value) })} className="w-20" maxLength={6} placeholder="/" />
+          </Field>
+          <Field label="Digits" htmlFor="nf-digits">
+            <Select id="nf-digits" value={String(f.digits)} onChange={(e) => set({ digits: Number(e.target.value) })} className="w-20">
+              {[3, 4, 5, 6].map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="After" htmlFor="nf-after">
+            <Input id="nf-after" value={f.after} onChange={(e) => set({ after: up(e.target.value) })} className="w-20" maxLength={6} />
+          </Field>
+        </div>
+        <p className="text-body text-ink">
+          Next invoice: <span className="num font-semibold">{preview || "-"}</span>
+          {same ? <span className="text-ink-muted"> (the current format)</span> : null}
+        </p>
+        {code ? <p className="text-caption text-danger">{FORMAT_ERROR_TEXT[code]}</p> : null}
+        {!same && !code ? (
+          <>
+            <Field label="Reason" htmlFor="nf-reason" help="Kept in the log.">
+              <Input id="nf-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} placeholder="e.g. Same format as our old software" />
+            </Field>
+            <Button variant="primary" onClick={() => setConfirm(true)} disabled={Boolean(problem)}>
+              Use this format
+            </Button>
+          </>
+        ) : null}
+        {error && !confirm ? <Banner tone="danger">{error}</Banner> : null}
+      </div>
+      {confirm ? (
+        <Dialog
+          title="Change the number format?"
+          onClose={() => {
+            setConfirm(false);
+            setError(null);
+          }}
+          busy={busy}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setConfirm(false)} disabled={busy}>
+                Go back
+              </Button>
+              <Button variant="primary" onClick={() => void go()} loading={busy}>
+                Yes, use it
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-2 text-body text-ink">
+            <p>
+              <span className="num">{current}</span> becomes <span className="num font-medium">{preview}</span>.
+            </p>
+            <p className="text-ink-muted">For the whole of {series.fy}. Locked once the first invoice is made.</p>
             {error ? <Banner tone="danger">{error}</Banner> : null}
           </div>
         </Dialog>

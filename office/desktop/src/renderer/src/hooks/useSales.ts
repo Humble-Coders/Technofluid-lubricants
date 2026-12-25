@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { financialYear, indiaDate, documentDue, paidState, type CompanyProfile, type PaidState } from "@technofluid/core";
+import { financialYear, indiaDate, documentDue, type NumberFormat, paidState, type CompanyProfile, type PaidState } from "@technofluid/core";
 import { watchMoneyEntryStatuses, watchSalePayments, type MoneyEntryRow, type SyncStatus } from "@/services/moneyService";
 import { usingEmulators } from "@/lib/firebase";
 import { watchCompany, watchInvoiceSeries, watchNumberEvents, watchYearNumbers, type InvoiceSeries, watchRealBooks, watchSale, watchSales, type NumberEvent, type SaleRow } from "@/services/saleService";
@@ -29,14 +29,15 @@ export function useRealBooks(): boolean {
 
 /** Preview of the next invoice number for the financial year of `invoiceDate` (null while unknown). */
 /** The number series of the invoice date's financial year (null while loading / unknown). */
-export function useInvoiceSeries(invoiceDate: string, prefix: string | null): InvoiceSeries | null {
+export function useInvoiceSeries(invoiceDate: string, prefix: string | null, companyFormat?: NumberFormat | null): InvoiceSeries | null {
   const fy = financialYear(invoiceDate);
   const [series, setSeries] = useState<InvoiceSeries | null>(null);
+  const formatKey = companyFormat ? JSON.stringify(companyFormat) : "";
   useEffect(() => {
     setSeries(null);
     if (!prefix) return;
-    return watchInvoiceSeries(fy, prefix, setSeries);
-  }, [fy, prefix]);
+    return watchInvoiceSeries(fy, prefix, formatKey ? (JSON.parse(formatKey) as NumberFormat) : null, setSeries);
+  }, [fy, prefix, formatKey]);
   return series;
 }
 

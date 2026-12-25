@@ -796,4 +796,30 @@ describe("choosing invoice numbers (forward only, every skip logged)", () => {
     await skipDoc.ref.update({ at: new Date("2020-01-15T10:00:00Z") });
     await rejectsWith(sell(admin, haryana, lines, { ...ok, reuseSeq: n + 1 }), "failed-precondition", /earlier month/);
   });
+  test("number format: only before the year's first invoice; whole year; kept when company details are saved; logged", async () => {
+    const fmt = (who, data) => who.call("setNextInvoiceNumber", { action: "format", ...data });
+    const nextFy = model.financialYear(`${Number(fy.slice(0, 4)) + 1}-04-01`);
+    const TL = { before: "TL-", year: "SHORT", between: "-", digits: 5, after: "" };
+    await rejectsWith(fmt(accounts, { fy: nextFy, format: TL, reason: "Same as old software" }), "permission-denied");
+    await rejectsWith(fmt(admin, { fy, format: TL, reason: "Same as old software" }), "failed-precondition", /before the first invoice/);
+    await rejectsWith(fmt(admin, { fy: nextFy, format: { ...TL, digits: 2 }, reason: "Same as old software" }), "invalid-argument", /3 to 6 digits/);
+    await rejectsWith(fmt(admin, { fy: nextFy, format: TL, reason: "x" }), "invalid-argument", /Say why/);
+    const r = await fmt(admin, { fy: nextFy, format: TL, reason: "Same as old software" });
+    assert.equal(r.nextNo, `TL-${nextFy.slice(2)}-00001`);
+    const ns = (await adminDb.doc(`invoiceSeries/${nextFy}`).get()).data();
+    assert.deepEqual(ns.formats, [{ fromSeq: 1, format: TL }]);
+    const ev = (await adminDb.collection(`invoiceSeries/${nextFy}/events`).get()).docs.map((d) => d.data());
+    assert.equal(ev[0].kind, "FORMAT");
+    assert.equal(ev[0].example, r.nextNo);
+    await rejectsWith(fmt(admin, { fy: nextFy, format: TL, reason: "Same as old software" }), "invalid-argument", /already the format/);
+    // The company remembers it, and saving the company details keeps it.
+    assert.deepEqual((await get("officeSettings", "company")).invoiceFormat, TL);
+    await admin.call("saveCompanyProfile", COMPANY);
+    assert.deepEqual((await get("officeSettings", "company")).invoiceFormat, TL);
+    // This year's invoices keep this year's format, even for a series from before formats were stored.
+    await libDb.doc(`invoiceSeries/${fy}`).update({ formats: fnRequire("firebase-admin/firestore").FieldValue.delete() });
+    const sale = await sell(accounts, haryana, lines);
+    assert.match(sale.invoiceNo, /^TF\//);
+    await libDb.doc("officeSettings/company").update({ invoiceFormat: fnRequire("firebase-admin/firestore").FieldValue.delete() });
+  });
 });

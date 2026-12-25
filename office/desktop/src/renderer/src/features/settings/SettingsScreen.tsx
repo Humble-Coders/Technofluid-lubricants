@@ -87,7 +87,7 @@ export function SettingsScreen() {
             >
               <Input id="co-gstin" value={form.gstin} onChange={(e) => set({ gstin: e.target.value })} invalid={Boolean(check && !check.valid)} className="font-mono [&_input]:uppercase" maxLength={20} />
             </Field>
-            <Field label="Invoice number prefix" htmlFor="co-prefix" help={example ? `Numbers look like ${example}` : "1–3 capital letters or digits"}>
+            <Field label="Invoice number prefix" htmlFor="co-prefix" help={company.status === "ready" && company.data?.invoiceFormat ? "The full number format is set in Sales > Invoice numbers." : example ? `Numbers look like ${example}. The full format can be changed in Sales > Invoice numbers.` : "1–3 capital letters or digits"}>
               <Input id="co-prefix" value={form.invoicePrefix} onChange={(e) => set({ invoicePrefix: e.target.value.toUpperCase() })} maxLength={3} className="font-mono [&_input]:uppercase" />
             </Field>
             <Field label="Address line 1" htmlFor="co-line1">

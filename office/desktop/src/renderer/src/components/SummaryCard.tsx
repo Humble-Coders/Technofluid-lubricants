@@ -26,6 +26,7 @@ export function SummaryCard({
   tone = "neutral",
   loading,
   onClick,
+  wrap = false,
 }: {
   icon: ReactNode;
   label: string;
@@ -34,6 +35,8 @@ export function SummaryCard({
   tone?: SummaryTone;
   loading?: boolean;
   onClick?: () => void;
+  /** A long value (e.g. an invoice number): smaller text that wraps instead of being cut off. */
+  wrap?: boolean;
 }) {
   const t = TONE[tone];
   const body = (
@@ -45,7 +48,7 @@ export function SummaryCard({
         <span className="min-w-0 flex-1 text-label font-medium text-ink-muted">{label}</span>
         {onClick ? <ChevronRight className="size-4 shrink-0 text-ink-faint transition-colors group-hover:text-accent" aria-hidden /> : null}
       </span>
-      <span className={clsx("num mt-3 block truncate text-[26px] leading-8 font-semibold tracking-[-0.015em]", t.value)}>{loading ? <Spinner /> : value}</span>
+      <span className={clsx("num mt-3 block font-semibold tracking-[-0.015em]", wrap ? "text-[20px] leading-7 break-all" : "truncate text-[26px] leading-8", t.value)}>{loading ? <Spinner /> : value}</span>
       {sub ? <span className="mt-1 block truncate text-caption text-ink-subtle">{sub}</span> : null}
     </>
   );

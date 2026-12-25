@@ -1,6 +1,6 @@
 import { AlertTriangle, X } from "lucide-react";
 import clsx from "clsx";
-import { BIG_SKIP, checkNumberChoice, invoiceNumber, MAX_NUMBER_REASON_LENGTH, NUMBER_CHOICE_ERROR_TEXT, REUSE_ERROR_TEXT, reuseError, skippedText, type SkipKind, type SkippedRange } from "@technofluid/core";
+import { BIG_SKIP, checkNumberChoice, MAX_NUMBER_REASON_LENGTH, NUMBER_CHOICE_ERROR_TEXT, REUSE_ERROR_TEXT, reuseError, skippedText, type SkipKind, type SkippedRange } from "@technofluid/core";
 import { Checkbox } from "@/components/ui";
 import type { UnusedSkip } from "@/hooks/useSales";
 import { Field, IconButton, Input } from "@/components/ui";
@@ -80,15 +80,15 @@ export function readChoice(
   const skip = reuse && want <= series.lastSeq ? reuse.unused.get(want) : undefined;
   if (skip && reuse) {
     const code = reuseError({ skip: { kind: "UNUSED", day: skip.day }, onInvoice: false, today: reuse.today, invoiceDate: reuse.invoiceDate, reason: c.reason, confirmed: c.confirmed });
-    const no = invoiceNumber(series.prefix, series.fy, want);
+    const no = series.numberOf(want);
     if (code === "NO_REASON" || code === "REASON_TOO_LONG" || code === "NOT_CONFIRMED") return { seq: want, no, skipped: null, problem: REUSE_ERROR_TEXT[code], reuse: skip };
     if (code) return { seq: null, no: series.nextNo, skipped: null, problem: REUSE_ERROR_TEXT[code], reuse: skip };
     return { seq: want, no, skipped: null, problem: null, reuse: skip };
   }
-  const r = checkNumberChoice({ lastSeq: series.lastSeq, wantSeq: want, reason: c.reason, prefix: series.prefix, fy: series.fy, skipKind: c.kind });
+  const r = checkNumberChoice({ lastSeq: series.lastSeq, wantSeq: want, reason: c.reason, prefix: series.prefix, fy: series.fy, formats: series.formats, skipKind: c.kind });
   let no: string | null = null;
   try {
-    no = invoiceNumber(series.prefix, series.fy, want);
+    no = series.numberOf(want);
   } catch {
     no = null;
   }
@@ -118,7 +118,7 @@ export function InvoiceNumberChoice({
   const reusing = reuse && want <= series.lastSeq ? (reuse.unused.get(want) ?? null) : null;
   const reuseBlock = reusing && reuse ? reuseError({ skip: { kind: "UNUSED", day: reusing.day }, onInvoice: false, today: reuse.today, invoiceDate: reuse.invoiceDate, reason: "reason given", confirmed: true }) : null;
   // Checked as if the reason and kind were given, to show the skip while they're typed.
-  const check = value.seq.trim() ? checkNumberChoice({ lastSeq: series.lastSeq, wantSeq: want, reason: "reason given", prefix: series.prefix, fy: series.fy, skipKind: "UNUSED" }) : null;
+  const check = value.seq.trim() ? checkNumberChoice({ lastSeq: series.lastSeq, wantSeq: want, reason: "reason given", prefix: series.prefix, fy: series.fy, formats: series.formats, skipKind: "UNUSED" }) : null;
   const skipped = check && !check.code ? check.skipped : null;
   const typedProblem = reusing ? (reuseBlock ? REUSE_ERROR_TEXT[reuseBlock] : null) : check?.code ? NUMBER_CHOICE_ERROR_TEXT[check.code] : null;
   // Only numbers skipped as "not used" THIS month can still be used.
@@ -139,11 +139,8 @@ export function InvoiceNumberChoice({
         </IconButton>
       </div>
       <div className="mt-3 flex flex-wrap items-end gap-3">
-        <Field label="Invoice number" htmlFor="ns-number">
+        <Field label="Running number" htmlFor="ns-number" help={Number.isInteger(want) && want > 0 ? `Invoice no. ${series.numberOf(want)}` : undefined}>
           <div className="flex items-center gap-1">
-            <span className="num text-body text-ink-muted">
-              {series.prefix}/{series.fy}/
-            </span>
             <Input
               id="ns-number"
               value={value.seq}
@@ -222,7 +219,7 @@ export function InvoiceNumberChoice({
  * hand-written) under its own number, one skipped as "issued outside this app".
  */
 export function OutsideBillPanel({ series, seq, options, onChange }: { series: InvoiceSeries; seq: number; options: number[]; onChange: (seq: number | null) => void }) {
-  const no = (n: number) => invoiceNumber(series.prefix, series.fy, n);
+  const no = (n: number) => series.numberOf(n);
   const all = options.includes(seq) ? options : [seq, ...options];
   return (
     <div className="mt-3 max-w-2xl rounded-card border border-accent-100 bg-accent-50 p-4">

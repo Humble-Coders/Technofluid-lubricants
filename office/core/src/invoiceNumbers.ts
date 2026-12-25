@@ -61,6 +61,8 @@ export interface NumberChoice {
   reason: string;
   prefix: string;
   fy: string;
+  /** The series' formats (when set); without them the old "PREFIX/FY/0001" look. */
+  formats?: SeriesFormats | null;
   /** Settings' "next number" must move it; on an invoice the next number is simply fine. */
   mustMove?: boolean;
   /** Needed when numbers are skipped. */
@@ -76,7 +78,7 @@ export function checkNumberChoice(c: NumberChoice): { code: NumberChoiceErrorCod
   if (!Number.isInteger(c.wantSeq) || c.wantSeq < 1) return fail("NOT_A_NUMBER");
   if (c.wantSeq <= c.lastSeq) return fail("ALREADY_USED");
   try {
-    invoiceNumber(c.prefix, c.fy, c.wantSeq);
+    numberOfChoice(c, c.wantSeq);
   } catch {
     return fail("TOO_LONG");
   }
@@ -89,7 +91,7 @@ export function checkNumberChoice(c: NumberChoice): { code: NumberChoiceErrorCod
   if (c.skipKind !== "OUTSIDE" && c.skipKind !== "UNUSED") return fail("NO_SKIP_KIND");
   return {
     code: null,
-    skipped: { fromSeq: next, toSeq: c.wantSeq - 1, fromNo: invoiceNumber(c.prefix, c.fy, next), toNo: invoiceNumber(c.prefix, c.fy, c.wantSeq - 1), count },
+    skipped: { fromSeq: next, toSeq: c.wantSeq - 1, fromNo: numberOfChoice(c, next), toNo: numberOfChoice(c, c.wantSeq - 1), count },
   };
 }
 
@@ -203,3 +205,85 @@ export function reuseError(c: ReuseCheck): ReuseErrorCode | null {
   if (!c.confirmed) return "NOT_CONFIRMED";
   return null;
 }
+
+// ─── The number's format (25 Dec 2026) ──────────────────────────────────────────
+
+/** How the year is written: 2026-27, 26-27 or 2627. */
+export type YearStyle = "FULL" | "SHORT" | "COMPACT";
+
+/** An invoice number's look: [before][year][between][running number, padded][after]. */
+export interface NumberFormat {
+  before: string;
+  year: YearStyle;
+  between: string;
+  digits: number;
+  after: string;
+}
+
+/** Which format a series uses from which running number on (oldest first). */
+export type SeriesFormats = { fromSeq: number; format: NumberFormat }[];
+
+export const MIN_FORMAT_DIGITS = 3;
+export const MAX_FORMAT_DIGITS = 6;
+
+/** The format numbers had before formats could be chosen: "TF/2026-27/0001". */
+export const legacyFormat = (prefix: string): NumberFormat => ({ before: `${prefix}/`, year: "FULL", between: "/", digits: 4, after: "" });
+
+const yearText = (style: YearStyle, fy: string) => (style === "SHORT" ? fy.slice(2) : style === "COMPACT" ? `${fy.slice(2, 4)}${fy.slice(5, 7)}` : fy);
+
+/** The number for a running number in a format. Throws when it breaks the GST rules (16 characters; A-Z 0-9 / -). */
+export function formatNumber(f: NumberFormat, fy: string, seq: number): string {
+  if (!Number.isInteger(seq) || seq < 1) throw new RangeError(`Bad invoice sequence ${seq}`);
+  const n = `${f.before}${yearText(f.year, fy)}${f.between}${String(seq).padStart(f.digits, "0")}${f.after}`;
+  if (n.length > 16) throw new RangeError(`Invoice number ${n} is longer than 16 characters`);
+  if (!/^[A-Z1-9][A-Z0-9/-]*$/.test(n)) throw new RangeError(`Invoice number ${n} has characters GST doesn't allow`);
+  return n;
+}
+
+export type FormatErrorCode = "BAD_CHARS" | "BAD_DIGITS" | "BAD_YEAR" | "BAD_START" | "TOO_LONG" | "SAME_FORMAT";
+
+export const FORMAT_ERROR_TEXT: Record<FormatErrorCode, string> = {
+  BAD_CHARS: "Use only capital letters, numbers, / and -.",
+  BAD_DIGITS: `The running number needs ${MIN_FORMAT_DIGITS} to ${MAX_FORMAT_DIGITS} digits.`,
+  BAD_YEAR: "Choose how the year is written.",
+  BAD_START: "The number can't start with 0, / or -.",
+  TOO_LONG: "Too long: GST allows at most 16 characters.",
+  SAME_FORMAT: "That is already the format.",
+};
+
+/** The first problem with a format, or null. It must fit 16 characters up to its biggest running number. */
+export function formatError(f: NumberFormat, fy: string): FormatErrorCode | null {
+  if (f.year !== "FULL" && f.year !== "SHORT" && f.year !== "COMPACT") return "BAD_YEAR";
+  if (!Number.isInteger(f.digits) || f.digits < MIN_FORMAT_DIGITS || f.digits > MAX_FORMAT_DIGITS) return "BAD_DIGITS";
+  for (const part of [f.before, f.between, f.after]) if (typeof part !== "string" || !/^[A-Z0-9/-]*$/.test(part)) return "BAD_CHARS";
+  const longest = `${f.before}${yearText(f.year, fy)}${f.between}${"9".repeat(f.digits)}${f.after}`;
+  if (longest.length > 16) return "TOO_LONG";
+  if (!/^[A-Z1-9]/.test(longest)) return "BAD_START";
+  return null;
+}
+
+export const sameFormat = (a: NumberFormat, b: NumberFormat) => a.before === b.before && a.year === b.year && a.between === b.between && a.digits === b.digits && a.after === b.after;
+
+/** The format in force for a running number. */
+export function formatAt(formats: SeriesFormats, seq: number): NumberFormat {
+  let f = formats[0]!.format;
+  for (const x of formats) if (x.fromSeq <= seq) f = x.format;
+  return f;
+}
+
+/** The invoice number for a running number in a series (each number keeps the format of its time). */
+export const numberAt = (formats: SeriesFormats, fy: string, seq: number): string => formatNumber(formatAt(formats, seq), fy, seq);
+
+/** The series' parts by format, for GSTR-1 Table 13 (one row per format): [fromSeq, toSeq, format]. */
+export function formatSegments(formats: SeriesFormats, lastSeq: number): { fromSeq: number; toSeq: number; format: NumberFormat }[] {
+  const out: { fromSeq: number; toSeq: number; format: NumberFormat }[] = [];
+  formats.forEach((x, i) => {
+    const end = i + 1 < formats.length ? formats[i + 1]!.fromSeq - 1 : lastSeq;
+    if (end >= x.fromSeq) out.push({ fromSeq: x.fromSeq, toSeq: end, format: x.format });
+  });
+  return out;
+}
+
+/** A number for a choice: in the series' format when it has one, else the old look. */
+export const numberOfChoice = (c: Pick<NumberChoice, "prefix" | "fy" | "formats">, seq: number): string =>
+  c.formats && c.formats.length ? numberAt(c.formats, c.fy, seq) : invoiceNumber(c.prefix, c.fy, seq);
