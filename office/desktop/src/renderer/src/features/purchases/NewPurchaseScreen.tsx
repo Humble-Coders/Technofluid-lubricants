@@ -40,6 +40,7 @@ import { AI_BILL_READING_ENABLED, watchBillMatches } from "@/services/aiBillServ
 import { AiBillBar } from "./AiBillBar";
 import { otherUnitPrice } from "@/features/stock/OtherUnitText";
 import { UnitQtyInput } from "@/features/stock/UnitQtyInput";
+import { chargeRow, ChargesEditor, chargesFromRows, rowsFromCharges, type ChargeRow } from "@/components/ChargesEditor";
 
 type Line = { key: number; item: StockItem | null; qty: string; taxable: string; gst: string; printed?: string; note?: string | null };
 type Pay = { registerId: string; amount: string };
@@ -118,7 +119,10 @@ export function NewPurchaseScreen() {
   const [billDate, setBillDate] = useState(today);
   const [lines, setLines] = useState<Line[]>([{ key: 0, ...EMPTY_LINE }]);
   const [nextKey, setNextKey] = useState(1);
-  const [freight, setFreight] = useState("");
+  // Charges before GST (freight, loading…; taxed at the goods' rate) and after GST (no GST).
+  const [chargeRows, setChargeRows] = useState<ChargeRow[]>(() => rowsFromCharges([]));
+  const [afterRows, setAfterRows] = useState<ChargeRow[]>([]);
+  const [afterClicked, setAfterClicked] = useState(false);
   const [roundOff, setRoundOff] = useState<string | null>(null);
   const [supplierTotal, setSupplierTotal] = useState("");
   const [alreadyCounted, setAlreadyCounted] = useState(false);
@@ -149,7 +153,8 @@ export function NewPurchaseScreen() {
     const ls = orig.lines.map((l, i) => ({ key: i, item: byId.get(l.itemId) ?? null, qty: String(l.qtyMilli / 1000), taxable: String(l.taxablePaise / 100), gst: String(l.gstRateBp / 100) }));
     setLines(ls.length ? ls : [{ key: 0, ...EMPTY_LINE }]);
     setNextKey(ls.length + 1);
-    setFreight(orig.freight ? String(orig.freight.taxablePaise / 100) : "");
+    setChargeRows(rowsFromCharges(orig.charges));
+    setAfterRows(orig.afterGstCharges.length ? rowsFromCharges(orig.afterGstCharges, "") : []);
     setRoundOff(String((orig.totals.roundOffPaise ?? 0) / 100));
     setSupplierTotal(String(orig.billTotalPaise / 100));
     setAlreadyCounted(orig.stockAlreadyCounted);
@@ -171,7 +176,10 @@ export function NewPurchaseScreen() {
   const defaultRate = noGst ? "0" : "18";
   const rateOf = (l: Line) => (noGst ? 0 : percentToBp(l.gst.trim() || defaultRate));
   const filled = lines.filter((l) => l.item);
-  const freightPaise = paiseOf(freight);
+  const before = chargesFromRows(chargeRows);
+  const after = chargesFromRows(afterRows);
+  const freightPaise = before.totalPaise;
+  const afterGstPaise = after.totalPaise;
   // Cash and Bank are always there; an empty or 0 amount means nothing paid that way.
   const cashRegs = regs.filter((r) => r.kind === "CASH");
   const bankRegs = regs.filter((r) => r.kind === "BANK");
@@ -192,13 +200,13 @@ export function NewPurchaseScreen() {
   for (const l of filled) itemMap[l.item!.id] = { id: l.item!.id, name: l.item!.name, kind: l.item!.kind, baseUnit: l.item!.unitSet ? l.item!.baseUnit : null };
 
   // Price once without a round-off to suggest one, then with the one in use.
-  const exact = filled.length && Number.isInteger(freightPaise) && freightPaise >= 0
-    ? pricePurchase({ items: itemMap, lines: lineInputs, freightPaise, supplierStateCode: pricingState, sellerStateCode: SELLER_STATE_CODE, roundOffPaise: 0 })
+  const exact = filled.length && Number.isInteger(freightPaise) && Number.isInteger(afterGstPaise)
+    ? pricePurchase({ items: itemMap, lines: lineInputs, freightPaise, supplierStateCode: pricingState, sellerStateCode: SELLER_STATE_CODE, roundOffPaise: 0, afterGstPaise })
     : null;
-  const suggested = exact?.ok ? suggestRoundOff(exact.totals.exactTotalPaise) : 0;
+  const suggested = exact?.ok ? suggestRoundOff(exact.totals.billTotalPaise) : 0;
   const roundOffPaise = roundOff === null ? suggested : paiseOf(roundOff.replace(/^\+/, ""));
   const priced = exact?.ok && Number.isInteger(roundOffPaise)
-    ? pricePurchase({ items: itemMap, lines: lineInputs, freightPaise, supplierStateCode: pricingState, sellerStateCode: SELLER_STATE_CODE, roundOffPaise })
+    ? pricePurchase({ items: itemMap, lines: lineInputs, freightPaise, supplierStateCode: pricingState, sellerStateCode: SELLER_STATE_CODE, roundOffPaise, afterGstPaise })
     : exact;
   const t = priced?.ok ? priced.totals : null;
   // Until every line has its item (e.g. right after reading a bill), a preview of the totals
@@ -218,8 +226,9 @@ export function NewPurchaseScreen() {
     }
     if (!taxable) return null;
     const fr = Number.isInteger(freightPaise) && freightPaise > 0 ? freightPaise : 0;
+    const ag = Number.isInteger(afterGstPaise) && afterGstPaise > 0 ? afterGstPaise : 0;
     const allGst = noGst ? 0 : gst + Math.round((fr * top) / 10000);
-    const exactTotal = taxable + fr + allGst;
+    const exactTotal = taxable + fr + allGst + ag;
     const ro = roundOff === null ? suggestRoundOff(exactTotal) : paiseOf(roundOff.replace(/^\+/, ""));
     return { taxable, freight: fr, gst: allGst, intra: gstState === SELLER_STATE_CODE, total: exactTotal + (Number.isInteger(ro) ? ro : 0) };
   })();
@@ -237,6 +246,8 @@ export function NewPurchaseScreen() {
     if (changeBlocked) return changeBlocked;
     if (changing && !prefilled) return "Loading the bill…";
     if (!supplier) return PURCHASE_ERROR_TEXT.NO_SUPPLIER;
+    if (before.error) return `Charges before GST: ${before.error}`;
+    if (after.error) return `Charges after GST: ${after.error}`;
     const head = purchaseError(
       { supplierEntityId: supplier.id, billNo, billDate, lineCount: filled.length, lineRatesBp: lineInputs.map((l) => l.gstRateBp), supplierGstin: supplier.gstin, freightPaise, roundOffPaise, payments, note: note.trim() || null },
       today,
@@ -251,7 +262,7 @@ export function NewPurchaseScreen() {
     if (!supplierTotal.trim()) return "Type the total printed on the supplier's bill.";
     if (!Number.isInteger(supplierTotalPaise)) return "The supplier's bill total isn't an amount.";
     const tot = purchaseTotalsError(priced.totals, supplierTotalPaise, moved ? [{ registerId: "moved", amountPaise: moved }, ...payments] : payments);
-    if (tot === "TOTAL_MISMATCH") return `Our total is ${formatINR(priced.totals.billTotalPaise)} but the supplier's bill says ${formatINR(supplierTotalPaise)}. Check the lines, freight and round-off.`;
+    if (tot === "TOTAL_MISMATCH") return `Our total is ${formatINR(priced.totals.billTotalPaise)} but the supplier's bill says ${formatINR(supplierTotalPaise)}. Check the lines, charges and round-off.`;
     if (tot) return PURCHASE_ERROR_TEXT[tot];
     if (changing && !reason.trim()) return "Say why the bill is being changed.";
     return null;
@@ -270,7 +281,8 @@ export function NewPurchaseScreen() {
         billNo: billNo.trim(),
         billDate,
         lines: lineInputs.map((l, i) => (filled[i]?.printed ? { ...l, billText: filled[i].printed } : l)),
-        freightPaise,
+        charges: before.charges,
+        afterGstCharges: after.charges,
         roundOffPaise,
         supplierBillTotalPaise: supplierTotalPaise,
         payments,
@@ -301,7 +313,7 @@ export function NewPurchaseScreen() {
     const filled = d.lines.map((l, i) => ({ key: nextKey + i, item: items.find((it) => it.id === l.itemId) ?? null, qty: l.qty, taxable: l.taxable, gst: l.gst, printed: l.description, note: l.note }));
     setLines(filled.length ? filled : [{ key: nextKey, ...EMPTY_LINE }]);
     setNextKey((k) => k + Math.max(1, filled.length));
-    setFreight(d.freight);
+    setChargeRows(d.freight.trim() ? [chargeRow("Freight", d.freight)] : rowsFromCharges([]));
     if (d.roundOff !== null) setRoundOff(d.roundOff);
     setSupplierTotal(d.supplierTotal);
     setRequestId(newRequestId());
@@ -411,10 +423,19 @@ export function NewPurchaseScreen() {
                     <Input id="np-date" type="date" value={billDate} max={today} onChange={(e) => e.target.value && setBillDate(e.target.value)} />
                   </Field>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <Field label="Freight (before GST)" htmlFor="np-freight">
-                    <MoneyInput id="np-freight" value={freight} onChange={(e) => setFreight(e.target.value)} placeholder="0" />
-                  </Field>
+                <ChargesEditor id="np-charges" title="Charges before GST" help="GST added at the goods' rate" rows={chargeRows} onChange={setChargeRows} error={before.error} />
+                {afterRows.length ? (
+                  <ChargesEditor id="np-after" title="Charges after GST" help="no GST on these" rows={afterRows} onChange={setAfterRows} error={after.error} emptyLabel="" allowEmpty autoFocus={afterClicked} />
+                ) : (
+                  <button type="button" className="rounded text-caption font-medium text-accent hover:underline" onClick={() => {
+                      setAfterClicked(true);
+                      setAfterRows([chargeRow("")]);
+                    }}
+                  >
+                    + Add a charge after GST (e.g. a toll passed on, no GST)
+                  </button>
+                )}
+                <div className="grid grid-cols-1 gap-3">
                   <Field label="Note" htmlFor="np-note">
                     <Input id="np-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="Vehicle no., challan" />
                   </Field>
@@ -432,7 +453,9 @@ export function NewPurchaseScreen() {
                 <div className="space-y-1.5 text-label">
                   {preview ? <p className="text-caption text-warning">Preview from the figures on the lines. Pick every line's item to finish.</p> : null}
                   <Row label="Value before GST" value={t ? formatINR(t.taxablePaise - (priced?.ok && priced.freight ? priced.freight.taxablePaise : 0)) : preview ? formatINR(preview.taxable) : "-"} />
-                  {preview && preview.freight ? <Row label="Freight" value={formatINR(preview.freight)} /> : null}
+                  {(preview && preview.freight) || (priced?.ok && priced.freight)
+                    ? before.charges.map((c, i) => <Row key={i} label={c.label} value={formatINR(c.amountPaise)} />)
+                    : null}
                   {preview ? (
                     gstPreview ? (
                       <Row label="GST" value={formatINR(preview.gst)} />
@@ -447,7 +470,6 @@ export function NewPurchaseScreen() {
                       <Row label="Input IGST" value={formatINR(preview.gst)} />
                     )
                   ) : null}
-                  {priced?.ok && priced.freight ? <Row label="Freight" value={formatINR(priced.freight.taxablePaise)} /> : null}
                   {t && gstPreview ? (
                     <Row label="GST" value={formatINR(t.cgstPaise + t.sgstPaise + t.igstPaise)} />
                   ) : t && t.supplyType === "INTRA" ? (
@@ -461,6 +483,7 @@ export function NewPurchaseScreen() {
                     <Row label="GST" value="none (unregistered)" />
                   ) : null}
                   {gstPreview && (t || preview) ? <p className="text-caption text-warning">Choose the supplier to confirm GST.</p> : null}
+                  {t || preview ? after.charges.map((c, i) => <Row key={i} label={`${c.label} (no GST)`} value={formatINR(c.amountPaise)} />) : null}
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-ink-muted">Round off</span>
                     <div className="flex items-center gap-2">

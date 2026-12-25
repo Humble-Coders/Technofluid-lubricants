@@ -1,5 +1,6 @@
 import clsx from "clsx";
 import { PaidSummary } from "@/components/PaidSummary";
+import { ChargesLabel } from "@/components/ChargesEditor";
 import { Ban, IndianRupee, PencilLine } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
@@ -276,7 +277,9 @@ export function SaleDetail() {
                 {s.freight ? (
                   <Tr>
                     <Td />
-                    <Td colSpan={5}>Freight</Td>
+                    <Td colSpan={5}>
+                      <ChargesLabel charges={s.charges} />
+                    </Td>
                     <Td num>{formatINR(s.freight.taxablePaise)}</Td>
                     <Td num>{formatRate(s.freight.gstRateBp)}</Td>
                     <Td num>{formatINR(s.freight.totalPaise)}</Td>

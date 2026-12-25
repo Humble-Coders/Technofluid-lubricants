@@ -17,7 +17,7 @@
       "expect": {
         "lines": [{ "itemId": "rm_base", "qtyMilli": 500000, "taxablePaise": 4500000, "gstRateBp": 1800, "cgstPaise": 405000, "sgstPaise": 405000, "igstPaise": 0, "totalPaise": 5310000, "unitCostPaise": 9000 }],
         "freight": null,
-        "totals": { "supplyType": "INTRA", "taxablePaise": 4500000, "cgstPaise": 405000, "sgstPaise": 405000, "igstPaise": 0, "taxPaise": 810000, "exactTotalPaise": 5310000, "roundOffPaise": 0, "billTotalPaise": 5310000, "subtotalPaise": 4500000 }
+        "totals": { "supplyType": "INTRA", "taxablePaise": 4500000, "cgstPaise": 405000, "sgstPaise": 405000, "igstPaise": 0, "taxPaise": 810000, "exactTotalPaise": 5310000, "roundOffPaise": 0, "afterGstPaise": 0, "billTotalPaise": 5310000, "subtotalPaise": 4500000 }
       }
     },
     {
@@ -26,7 +26,7 @@
       "expect": {
         "lines": [{ "itemId": "cons_can", "qtyMilli": 200000, "taxablePaise": 1234567, "gstRateBp": 1800, "cgstPaise": 0, "sgstPaise": 0, "igstPaise": 222222, "totalPaise": 1456789, "unitCostPaise": 6173 }],
         "freight": null,
-        "totals": { "supplyType": "INTER", "taxablePaise": 1234567, "cgstPaise": 0, "sgstPaise": 0, "igstPaise": 222222, "taxPaise": 222222, "exactTotalPaise": 1456789, "roundOffPaise": 11, "billTotalPaise": 1456800, "subtotalPaise": 1234578 }
+        "totals": { "supplyType": "INTER", "taxablePaise": 1234567, "cgstPaise": 0, "sgstPaise": 0, "igstPaise": 222222, "taxPaise": 222222, "exactTotalPaise": 1456789, "roundOffPaise": 11, "afterGstPaise": 0, "billTotalPaise": 1456800, "subtotalPaise": 1234578 }
       }
     },
     {
@@ -35,7 +35,7 @@
       "expect": {
         "lines": [{ "itemId": "pool_hyd", "qtyMilli": 100000, "taxablePaise": 800000, "gstRateBp": 0, "cgstPaise": 0, "sgstPaise": 0, "igstPaise": 0, "totalPaise": 800000, "unitCostPaise": 8000 }],
         "freight": null,
-        "totals": { "supplyType": "NONE", "taxablePaise": 800000, "cgstPaise": 0, "sgstPaise": 0, "igstPaise": 0, "taxPaise": 0, "exactTotalPaise": 800000, "roundOffPaise": 0, "billTotalPaise": 800000, "subtotalPaise": 800000 }
+        "totals": { "supplyType": "NONE", "taxablePaise": 800000, "cgstPaise": 0, "sgstPaise": 0, "igstPaise": 0, "taxPaise": 0, "exactTotalPaise": 800000, "roundOffPaise": 0, "afterGstPaise": 0, "billTotalPaise": 800000, "subtotalPaise": 800000 }
       }
     },
     {
@@ -55,7 +55,7 @@
           { "itemId": "rm_base", "qtyMilli": 50000, "taxablePaise": 300000, "gstRateBp": 1800, "cgstPaise": 27000, "sgstPaise": 27000, "igstPaise": 0, "totalPaise": 354000, "unitCostPaise": 6000 }
         ],
         "freight": { "taxablePaise": 10000, "gstRateBp": 1800, "cgstPaise": 900, "sgstPaise": 900, "igstPaise": 0, "totalPaise": 11800 },
-        "totals": { "supplyType": "INTRA", "taxablePaise": 810000, "cgstPaise": 57900, "sgstPaise": 57900, "igstPaise": 0, "taxPaise": 115800, "exactTotalPaise": 925800, "roundOffPaise": 0, "billTotalPaise": 925800, "subtotalPaise": 810000 },
+        "totals": { "supplyType": "INTRA", "taxablePaise": 810000, "cgstPaise": 57900, "sgstPaise": 57900, "igstPaise": 0, "taxPaise": 115800, "exactTotalPaise": 925800, "roundOffPaise": 0, "afterGstPaise": 0, "billTotalPaise": 925800, "subtotalPaise": 810000 },
         "byRate": [
           { "gstRateBp": 1200, "taxablePaise": 500000, "cgstPaise": 30000, "sgstPaise": 30000, "igstPaise": 0 },
           { "gstRateBp": 1800, "taxablePaise": 310000, "cgstPaise": 27900, "sgstPaise": 27900, "igstPaise": 0 }
@@ -68,7 +68,16 @@
       "expect": {
         "lines": [{ "itemId": "rm_base", "qtyMilli": 1500, "taxablePaise": 12345, "gstRateBp": 1800, "cgstPaise": 1111, "sgstPaise": 1111, "igstPaise": 0, "totalPaise": 14567, "unitCostPaise": 8230 }],
         "freight": null,
-        "totals": { "supplyType": "INTRA", "taxablePaise": 12345, "cgstPaise": 1111, "sgstPaise": 1111, "igstPaise": 0, "taxPaise": 2222, "exactTotalPaise": 14567, "roundOffPaise": -67, "billTotalPaise": 14500, "subtotalPaise": 12278 }
+        "totals": { "supplyType": "INTRA", "taxablePaise": 12345, "cgstPaise": 1111, "sgstPaise": 1111, "igstPaise": 0, "taxPaise": 2222, "exactTotalPaise": 14567, "roundOffPaise": -67, "afterGstPaise": 0, "billTotalPaise": 14500, "subtotalPaise": 12278 }
+      }
+    },
+    {
+      "case": "Delhi supplier like Paras: loading before GST (taxed), a toll after GST (no GST)",
+      "input": { "supplierState": "07", "freightPaise": 30000, "afterGstPaise": 5000, "roundOffPaise": 0, "lines": [{ "itemId": "rm_base", "qtyMilli": 3150000, "taxablePaise": 46305000, "gstRateBp": 1800 }] },
+      "expect": {
+        "lines": [{ "itemId": "rm_base", "qtyMilli": 3150000, "taxablePaise": 46305000, "gstRateBp": 1800, "cgstPaise": 0, "sgstPaise": 0, "igstPaise": 8334900, "totalPaise": 54639900, "unitCostPaise": 14700 }],
+        "freight": { "taxablePaise": 30000, "gstRateBp": 1800, "cgstPaise": 0, "sgstPaise": 0, "igstPaise": 5400, "totalPaise": 35400 },
+        "totals": { "supplyType": "INTER", "taxablePaise": 46335000, "cgstPaise": 0, "sgstPaise": 0, "igstPaise": 8340300, "taxPaise": 8340300, "exactTotalPaise": 54675300, "roundOffPaise": 0, "afterGstPaise": 5000, "billTotalPaise": 54680300, "subtotalPaise": 46340000 }
       }
     },
     {

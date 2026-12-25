@@ -107,6 +107,8 @@ export interface PurchaseTotals {
   taxPaise: number;
   exactTotalPaise: number;
   roundOffPaise: number;
+  /** Charges after GST (no GST on them; 25 Dec 2026). */
+  afterGstPaise: number;
   billTotalPaise: number;
   subtotalPaise: number;
   byRate: RateRow[];
@@ -144,6 +146,7 @@ export interface PricePurchaseInput {
   supplierStateCode: string | null;
   sellerStateCode: string;
   roundOffPaise: number;
+  afterGstPaise?: number;
 }
 
 export type PricedPurchase =
@@ -214,6 +217,7 @@ export function pricePurchase(input: PricePurchaseInput): PricedPurchase {
   });
   const f = input.freightPaise > 0 ? taxed[input.lines.length] : null;
   const roundOff = input.roundOffPaise;
+  const afterGst = input.afterGstPaise ?? 0;
   return {
     ok: true,
     lines,
@@ -227,8 +231,9 @@ export function pricePurchase(input: PricePurchaseInput): PricedPurchase {
       taxPaise,
       exactTotalPaise,
       roundOffPaise: roundOff,
-      billTotalPaise: exactTotalPaise + roundOff,
-      subtotalPaise: taxablePaise + roundOff,
+      afterGstPaise: afterGst,
+      billTotalPaise: exactTotalPaise + afterGst + roundOff,
+      subtotalPaise: taxablePaise + afterGst + roundOff,
       byRate: [...rates.values()].sort((a, b) => a.gstRateBp - b.gstRateBp),
     },
   };

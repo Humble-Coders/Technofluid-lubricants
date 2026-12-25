@@ -53,6 +53,7 @@ export async function invoicePdf(sale: SaleRow, o: InvoicePdfOptions): Promise<I
       seller: sale.seller,
       lines: sale.lines,
       freight: sale.freight,
+      charges: sale.charges,
       totals: sale.totals,
       note: sale.note,
       dispatch: sale.dispatch,

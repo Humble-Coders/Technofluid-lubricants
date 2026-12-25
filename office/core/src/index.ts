@@ -9,6 +9,7 @@ export * from "./money-entry";
 export * from "./sale";
 export * from "./invoice-bill";
 export * from "./purchase";
+export * from "./charges";
 export * from "./reports";
 export * from "./dataGaps";
 export * from "./grossWeight";

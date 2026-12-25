@@ -1,7 +1,7 @@
 import { FirebaseError } from "firebase/app";
 import { collection, doc, limit, onSnapshot, orderBy, query, where, type DocumentData, type Unsubscribe } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
-import { invoiceNumber, type CompanyProfile, type EntityAddress, type PriceTier, type PricedSaleLine, type SaleFreight, type SaleLineInput, type SalePaymentInput, type SaleDispatch, type SaleShipTo, type SaleTotals, type WalkInBuyer } from "@technofluid/core";
+import { invoiceNumber, storedCharges, type Charge, type CompanyProfile, type EntityAddress, type PriceTier, type PricedSaleLine, type SaleFreight, type SaleLineInput, type SalePaymentInput, type SaleDispatch, type SaleShipTo, type SaleTotals, type WalkInBuyer } from "@technofluid/core";
 import { db, functions } from "@/lib/firebase";
 import { friendlyError } from "./callErrors";
 import type { SyncStatus } from "./moneyService";
@@ -28,6 +28,8 @@ export interface SaleRow {
   seller: Omit<CompanyProfile, "invoicePrefix">;
   lines: PricedSaleLine[];
   freight: SaleFreight | null;
+  /** Before-GST charges by name (older sales: one "Freight"). */
+  charges: Charge[];
   totals: SaleTotals;
   missingHsn: string[];
   /** carried: received on the invoice this one replaced, moved here. */
@@ -61,7 +63,7 @@ export interface SaleEInvoice {
   at: Date | null;
   error: string | null;
   cancel: { reason: string; by: string; at: Date | null } | null;
-  ewb: { status: "GENERATED" | "FAILED" | "CANCELLED"; ewbNo: string | null; validTill: string | null; vehicleNo: string | null; at: Date | null; error: string | null } | null;
+  ewb: { status: "GENERATED" | "FAILED" | "CANCELLED"; ewbNo: string | null; validTill: string | null; vehicleNo: string | null; lrNo: string | null; at: Date | null; error: string | null } | null;
 }
 
 function toEInvoice(x: DocumentData | undefined): SaleEInvoice | null {
@@ -78,7 +80,7 @@ function toEInvoice(x: DocumentData | undefined): SaleEInvoice | null {
     at: date(x.at),
     error: s(x.error),
     cancel: x.cancel ? { reason: String(x.cancel.reason ?? ""), by: String(x.cancel.by?.name ?? ""), at: date(x.cancel.at) } : null,
-    ewb: w && w.status ? { status: ["GENERATED", "CANCELLED"].includes(w.status) ? w.status : "FAILED", ewbNo: s(w.ewbNo), validTill: s(w.validTill), vehicleNo: s(w.vehicleNo), at: date(w.at), error: s(w.error) } : null,
+    ewb: w && w.status ? { status: ["GENERATED", "CANCELLED"].includes(w.status) ? w.status : "FAILED", ewbNo: s(w.ewbNo), validTill: s(w.validTill), vehicleNo: s(w.vehicleNo), lrNo: s(w.lrNo), at: date(w.at), error: s(w.error) } : null,
   };
 }
 
@@ -98,6 +100,7 @@ export function toSale(id: string, d: DocumentData): SaleRow {
     seller: d.seller,
     lines: Array.isArray(d.lines) ? d.lines : [],
     freight: d.freight ?? null,
+    charges: storedCharges(d.charges, d.freight?.taxablePaise),
     totals: d.totals,
     missingHsn: Array.isArray(d.missingHsn) ? d.missingHsn : [],
     payments: Array.isArray(d.payments) ? d.payments : [],
@@ -211,7 +214,8 @@ export interface CreateSaleInput {
   customerEntityId: string;
   invoiceDate: string;
   lines: SaleLineInput[];
-  freightPaise: number;
+  /** Named charges before GST (freight, loading…); empty = none. */
+  charges: Charge[];
   payments: SalePaymentInput[];
   note: string | null;
   /** Walk-in only: who bought (printed on the invoice). */

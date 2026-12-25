@@ -45,6 +45,7 @@ import {
 } from "./saleModel";
 import {MAIN_COMPANY_ID, MAIN_LINE} from "../companies/companyModel";
 import {routeToCompany} from "../companies/companyStore";
+import {chargesTotal, parseCharges, type Charge} from "./charges";
 
 /**
  * Bill a customer ("Make sale invoices"). In ONE transaction:
@@ -148,6 +149,8 @@ export interface PreparedSale {
   shipTo: ReturnType<typeof cleanShipTo>;
   buyer: ReturnType<typeof cleanWalkInBuyer>;
   note: string | null;
+  /** Before-GST charges by name; their total is the freight. */
+  charges: Charge[];
 }
 
 /**
@@ -187,7 +190,9 @@ export async function prepareSale(db: admin.firestore.Firestore, caller: OfficeC
   if (dispatchCode) bad(DISPATCH_ERROR_TEXT[dispatchCode], dispatchCode);
   const buyer = cleanWalkInBuyer(data.walkInBuyer && typeof data.walkInBuyer === "object" ? data.walkInBuyer as Record<string, string> : null);
   const payments = parsePayments(data.payments);
-  const freightPaise = data.freightPaise === undefined ? 0 : int(data.freightPaise);
+  // Named charges before GST (freight, loading…; an older app sends one freight amount) — 25 Dec 2026.
+  const charges = parseCharges(data.charges, data.freightPaise);
+  const freightPaise = chargesTotal(charges);
   const note = typeof data.note === "string" && data.note.trim() ? data.note.trim() : null;
   const invoiceDate = typeof data.invoiceDate === "string" ? data.invoiceDate : day;
 
@@ -234,7 +239,7 @@ export async function prepareSale(db: admin.firestore.Firestore, caller: OfficeC
     pools.set(id, {qtyMilli: (prev?.qtyMilli ?? 0) + l.qtyMilli, name: prev?.name ?? own, baseUnit: l.baseUnit, productKey: l.productKey});
   }
 
-  return {company, customerId, customer, isWalkIn, priceTier, placeOfSupply, priced, paymentRows, pools, invoiceDate, fy: financialYear(invoiceDate), booksId: books.id, dispatch, shipTo, buyer, note};
+  return {company, customerId, customer, isWalkIn, priceTier, placeOfSupply, priced, paymentRows, pools, invoiceDate, fy: financialYear(invoiceDate), booksId: books.id, dispatch, shipTo, buyer, note, charges};
 }
 
 /** What a sale's transaction reads (all before any write). */
@@ -333,6 +338,7 @@ export function writeSale(
     },
     lines: p.priced.lines,
     freight: p.priced.freight,
+    charges: p.charges,
     totals: p.priced.totals,
     missingHsn: p.priced.missingHsn,
     payments: p.paymentRows,

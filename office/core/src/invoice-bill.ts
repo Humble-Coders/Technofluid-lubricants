@@ -11,6 +11,7 @@
  * Pure — no Firebase, no UI. Tested in invoice-bill.test.ts.
  */
 import { GST_STATES, type SupplyType } from "./gst";
+import { chargesTotal, type Charge } from "./charges";
 import { amountInWords, type PricedSaleLine, type SaleDispatch, type SaleFreight, type SaleShipTo, type SaleTotals, type WalkInBuyer } from "./sale";
 import type { EntityAddress } from "./entity";
 
@@ -98,6 +99,8 @@ export interface InvoiceSale {
   seller: { legalName: string; gstin: string; stateCode: string; address: { line1: string; line2: string; city: string; pincode: string }; phone: string | null; email: string | null };
   lines: PricedSaleLine[];
   freight: SaleFreight | null;
+  /** The named charges that make up `freight` (25 Dec 2026); missing = one "Freight charges" row. */
+  charges?: Charge[] | null;
   totals: SaleTotals;
   note: string | null;
   /** Transport, vehicle, station, e-way bill — as entered at billing (older sales: none). */
@@ -198,7 +201,10 @@ export function saleToHbeBill(sale: InvoiceSale, x: InvoiceExtras): HbeBill {
     };
   });
   if (sale.freight) {
-    rows.push({ style: "item", cells: { slNo: `${rows.length + 1}.`, description: "Freight charges", hsn: "", qty: "", unit: "", rate: "", amount: inr(sale.freight.taxablePaise) } });
+    const named = sale.charges && sale.charges.length && chargesTotal(sale.charges) === sale.freight.taxablePaise ? sale.charges : null;
+    for (const c of named ?? [{ label: "Freight", amountPaise: sale.freight.taxablePaise }]) {
+      rows.push({ style: "item", cells: { slNo: `${rows.length + 1}.`, description: `${c.label} charges`, hsn: "", qty: "", unit: "", rate: "", amount: inr(c.amountPaise) } });
+    }
   }
 
   // Total quantity with its unit ("11.00 Drum"), or "Units" when the packs differ.

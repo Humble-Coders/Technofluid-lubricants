@@ -43,6 +43,7 @@ import type { EntityRow } from "@/services/entityService";
 import type { Product } from "@/services/productService";
 import { createSale, editSale, type SaleRow } from "@/services/saleService";
 import { newRequestId } from "@/services/stockService";
+import { ChargesEditor, chargesFromRows, rowsFromCharges, type ChargeRow } from "@/components/ChargesEditor";
 import { SearchPicker } from "./SearchPicker";
 import { MissingTaxDetails, hasFullHsn } from "./MissingTaxDetails";
 
@@ -167,7 +168,8 @@ export function NewSaleScreen() {
   const [invoiceDate, setInvoiceDate] = useState(today);
   const [lines, setLines] = useState<Line[]>([{ key: 0, ...EMPTY_LINE }]);
   const [nextKey, setNextKey] = useState(1);
-  const [freight, setFreight] = useState("");
+  // Charges before GST (freight, loading…), taxed at the goods' rate.
+  const [chargeRows, setChargeRows] = useState<ChargeRow[]>(() => rowsFromCharges([]));
   const [pays, setPays] = useState<Pay[]>([]);
   const [note, setNote] = useState("");
   const [buyerName, setBuyerName] = useState("");
@@ -206,7 +208,7 @@ export function NewSaleScreen() {
     }));
     setLines(ls.length ? ls : [{ key: 0, ...EMPTY_LINE }]);
     setNextKey(ls.length + 1);
-    setFreight(orig.freight ? String(orig.freight.taxablePaise / 100) : "");
+    setChargeRows(rowsFromCharges(orig.charges));
     setNote(orig.note ?? "");
     setBuyerName(orig.customer.buyer?.name ?? "");
     setBuyerPhone(orig.customer.buyer?.phone ?? "");
@@ -225,7 +227,8 @@ export function NewSaleScreen() {
   const tier = customer?.priceTier ?? null;
   const placeOfSupply = customer ? (customer.isWalkIn ? (seller?.stateCode ?? null) : customer.address.stateCode) : null;
   const filled = lines.filter((l) => l.product);
-  const freightPaise = paiseOf(freight);
+  const charged = chargesFromRows(chargeRows);
+  const freightPaise = charged.totalPaise;
   const payments = pays.map((p) => ({ registerId: p.registerId, amountPaise: paiseOf(p.amount) }));
   const nextInvoiceNo = useNextInvoiceNo(invoiceDate, seller?.invoicePrefix ?? null);
   const dispatch = cleanDispatch({ transport, vehicleNo, station, ewayBillNo });
@@ -295,6 +298,7 @@ export function NewSaleScreen() {
     if (changing && !prefilled) return "Loading the invoice…";
     if (company.status === "ready" && !seller) return "The company details aren't set up yet. An Admin must fill them in under Settings.";
     if (!customer) return "Choose a customer.";
+    if (charged.error) return `Charges: ${charged.error}`;
     const head = saleError({ customerEntityId: customer.id, priceTier: tier, placeOfSupplyStateCode: placeOfSupply, invoiceDate, lineCount: filled.length, freightPaise, payments, note: note.trim() || null }, today);
     if (head) return SALE_ERROR_TEXT[head];
     if (lines.some((l) => !l.product && (l.packs !== "1" || l.discount))) return "A line has no product. Pick one or remove the line.";
@@ -333,7 +337,7 @@ export function NewSaleScreen() {
         customerEntityId: customer.id,
         invoiceDate,
         lines: lineInputs(),
-        freightPaise,
+        charges: charged.charges,
         payments,
         note: note.trim() || null,
         walkInBuyer: buyer,
@@ -370,7 +374,7 @@ export function NewSaleScreen() {
               <div className="space-y-1 text-label">
                 <Row label="Value before discount" value={t ? formatINR(t.grossPaise) : "-"} />
                 {t && t.discountPaise > 0 ? <Row label="Discount" value={`−${formatINR(t.discountPaise)}`} /> : null}
-                {priced?.ok && priced.freight ? <Row label="Freight" value={formatINR(priced.freight.taxablePaise)} /> : null}
+                {priced?.ok && priced.freight ? charged.charges.map((c, i) => <Row key={i} label={c.label} value={formatINR(c.amountPaise)} />) : null}
                 <Row label="Taxable value" value={t ? formatINR(t.taxablePaise) : "-"} strong />
                 {t && t.supplyType === "INTRA_STATE" ? (
                   <>
@@ -519,9 +523,7 @@ export function NewSaleScreen() {
           <Field label="Invoice date" htmlFor="ns-date">
             <Input id="ns-date" type="date" value={invoiceDate} max={today} onChange={(e) => e.target.value && setInvoiceDate(e.target.value)} />
           </Field>
-          <Field label="Freight charged (before GST)" htmlFor="ns-freight" help="Taxed at the goods' GST rate.">
-            <MoneyInput id="ns-freight" value={freight} onChange={(e) => setFreight(e.target.value)} placeholder="0" />
-          </Field>
+          <ChargesEditor id="ns-charges" title="Charges before GST" help="GST added at the goods' rate" rows={chargeRows} onChange={setChargeRows} error={charged.error} />
           <Field label="Note on the invoice" htmlFor="ns-note">
             <Input id="ns-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="Optional, e.g. vehicle no., order ref." />
           </Field>
@@ -864,7 +866,7 @@ function changesFrom(o: SaleRow, n: ChangedSale): string[] {
     }
   }
   for (const [sku, x] of now) if (!was.has(sku)) out.push(`Added: ${x.name} (${sku}), ${x.packs} pack${x.packs === 1 ? "" : "s"}`);
-  if (n.freightPaise !== (o.freight?.taxablePaise ?? 0)) out.push(`Freight: ${formatINR(o.freight?.taxablePaise ?? 0)} → ${formatINR(n.freightPaise)}`);
+  if (n.freightPaise !== (o.freight?.taxablePaise ?? 0)) out.push(`Charges: ${formatINR(o.freight?.taxablePaise ?? 0)} → ${formatINR(n.freightPaise)}`);
   if ((n.note ?? "") !== (o.note ?? "")) out.push("Note changed");
   if ((n.buyerName ?? "") !== (o.customer.buyer?.name ?? "")) out.push("Buyer details changed");
   if (JSON.stringify(n.dispatch ?? null) !== JSON.stringify(o.dispatch ?? null) && (n.dispatch || o.dispatch)) out.push("Dispatch details changed");

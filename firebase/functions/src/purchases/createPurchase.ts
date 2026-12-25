@@ -28,6 +28,7 @@ import {
   type PurchasePaymentInput,
 } from "./purchaseModel";
 import {MAIN_COMPANY_ID, MAIN_LINE} from "../companies/companyModel";
+import {chargesTotal, parseCharges} from "../sales/charges";
 import {routeToCompany} from "../companies/companyStore";
 
 /**
@@ -113,7 +114,12 @@ export async function preparePurchase(db: admin.firestore.Firestore, caller: Off
 
   const lines = parseLines(data.lines);
   const payments = parsePayments(data.payments);
-  const freightPaise = data.freightPaise === undefined || data.freightPaise === null ? 0 : int(data.freightPaise);
+  // Named charges before GST (freight, loading…; an older app sends one freight amount)
+  // and after GST (no GST on them) — 25 Dec 2026.
+  const charges = parseCharges(data.charges, data.freightPaise);
+  const afterGstCharges = parseCharges(data.afterGstCharges);
+  const freightPaise = chargesTotal(charges);
+  const afterGstPaise = chargesTotal(afterGstCharges);
   const roundOffPaise = data.roundOffPaise === undefined || data.roundOffPaise === null ? 0 : int(data.roundOffPaise);
   const note = typeof data.note === "string" && data.note.trim() ? data.note.trim().replace(/\s+/g, " ") : null;
   const billNo = typeof data.billNo === "string" ? data.billNo.trim().replace(/\s+/g, " ") : "";
@@ -135,7 +141,7 @@ export async function preparePurchase(db: admin.firestore.Firestore, caller: Off
   if (headerCode) bad(PURCHASE_ERROR_TEXT[headerCode], headerCode);
 
   const items = await loadItems(db, lines.map((l) => l.itemId));
-  const priced = pricePurchase({items, lines, freightPaise, supplierStateCode: gstState, sellerStateCode: SELLER_STATE_CODE, roundOffPaise});
+  const priced = pricePurchase({items, lines, freightPaise, supplierStateCode: gstState, sellerStateCode: SELLER_STATE_CODE, roundOffPaise, afterGstPaise});
   if (!priced.ok) {
     const first = priced.errors[0];
     const name = items[lines[first.line]?.itemId]?.name ?? lines[first.line]?.itemId ?? "?";
@@ -145,7 +151,7 @@ export async function preparePurchase(db: admin.firestore.Firestore, caller: Off
   const all = [...carried.map((c) => ({registerId: c.registerId, amountPaise: c.amountPaise})), ...payments];
   const totalsCode = purchaseTotalsError(priced.totals, supplierTotal, all);
   if (totalsCode === "TOTAL_MISMATCH") {
-    bad(`Our total is ${formatRupees(priced.totals.billTotalPaise)} but the supplier's bill says ${Number.isInteger(supplierTotal) ? formatRupees(supplierTotal) : "nothing"}. Check the lines, freight and round-off.`, totalsCode);
+    bad(`Our total is ${formatRupees(priced.totals.billTotalPaise)} but the supplier's bill says ${Number.isInteger(supplierTotal) ? formatRupees(supplierTotal) : "nothing"}. Check the lines, charges and round-off.`, totalsCode);
   }
   if (totalsCode) bad(carried.length && totalsCode === "PAYMENT_TOO_MUCH" ? "The money already paid is more than the new total. Lower the new payments." : PURCHASE_ERROR_TEXT[totalsCode], totalsCode);
 
@@ -176,7 +182,7 @@ export async function preparePurchase(db: admin.firestore.Firestore, caller: Off
     const line = priced.lines[i];
     if (k.length >= 3 && line) learned.set(`${supplierId}_${k}`, {text, key: k, itemId: line.itemId, itemName: line.itemName});
   });
-  return {supplierId, supplierName: String(s?.name ?? ""), supplierGstin, gstState, supplierStateCode: gstState ?? (s?.address?.stateCode ?? null), priced, paymentRows, billNo, billDate, key, fy, itemIds, items, learned, note, roundOffPaise, stockAlreadyCounted, companyId: company.id};
+  return {supplierId, supplierName: String(s?.name ?? ""), supplierGstin, gstState, supplierStateCode: gstState ?? (s?.address?.stateCode ?? null), priced, paymentRows, billNo, billDate, key, fy, itemIds, items, learned, note, roundOffPaise, stockAlreadyCounted, companyId: company.id, charges, afterGstCharges};
 }
 
 export type PreparedPurchase = Awaited<ReturnType<typeof preparePurchase>>;
@@ -243,6 +249,8 @@ export function writePurchase(
     supplyType: p.priced.totals.supplyType,
     lines: p.priced.lines.map((l) => ({...l, lineCostPaise: l.taxablePaise})),
     freight: p.priced.freight,
+    charges: p.charges,
+    afterGstCharges: p.afterGstCharges,
     roundOffPaise: p.roundOffPaise,
     totals: p.priced.totals,
     billTotalPaise: p.priced.totals.billTotalPaise,

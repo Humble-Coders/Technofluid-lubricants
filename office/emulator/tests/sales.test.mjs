@@ -465,13 +465,19 @@ describe("e-invoice + e-way bill (test provider in the emulators, 22 Dec 2026)",
     const r = await sell(accounts, haryana, withHsn);
     assert.deepEqual((await ein(accounts, r.saleId, "check", { withEwb: true, ewb: { vehicleNo: "hr 45 ab 1234" } })).problems, []);
     await rejectsWith(ein(accounts, r.saleId, "irn", { withEwb: true, ewb: { vehicleNo: "XYZ" } }), "failed-precondition", /Vehicle number/);
-    const g = await ein(accounts, r.saleId, "irn", { withEwb: true, ewb: { vehicleNo: "HR45AB1234", distanceKm: 0 } });
+    // The LR (lorry receipt) number goes with its date, never before the invoice.
+    assert.ok((await ein(accounts, r.saleId, "check", { withEwb: true, ewb: { vehicleNo: "HR45AB1234", lrNo: "077" } })).problems.some((p) => /LR date/.test(p)));
+    assert.ok((await ein(accounts, r.saleId, "check", { withEwb: true, ewb: { vehicleNo: "HR45AB1234", lrNo: "077", lrDate: "2020-01-01" } })).problems.some((p) => /before the invoice date/.test(p)));
+    assert.ok((await ein(accounts, r.saleId, "check", { withEwb: true, ewb: { vehicleNo: "HR45AB1234", lrNo: "LR#1", lrDate: today } })).problems.some((p) => /LR number/.test(p)));
+    const g = await ein(accounts, r.saleId, "irn", { withEwb: true, ewb: { vehicleNo: "HR45AB1234", distanceKm: 0, lrNo: "077", lrDate: today } });
     assert.equal(g.irn.length, 64);
     assert.ok(g.ewbNo);
     const e = (await get("sales", r.saleId)).einvoice;
     assert.equal(e.status, "GENERATED");
     assert.equal(e.ewb.status, "GENERATED");
     assert.equal(e.ewb.vehicleNo, "HR45AB1234");
+    assert.equal(e.ewb.lrNo, "077");
+    assert.equal(e.ewb.lrDate, today);
     assert.ok(e.signedQr);
     await rejectsWith(ein(accounts, r.saleId, "irn"), "already-exists");
     // The invoice itself can't be cancelled or changed while its e-invoice is live.
@@ -663,5 +669,18 @@ describe("bank details and terms are frozen on the sale", () => {
     const later = await get("sales", (await sell(accounts, haryana, lines)).saleId);
     assert.equal(later.seller.bank, null);
     assert.deepEqual(later.seller.invoiceTerms, []);
+  });
+});
+
+describe("named charges", () => {
+  test("named charges before GST: stored by name, taxed together as the freight; a nameless one is refused", async () => {
+    const lines = [{ sku: PRODUCTS[0].sku, packs: 2, discountBp: 0 }, { sku: PRODUCTS[1].sku, packs: 1, discountBp: 500 }];
+    await rejectsWith(sell(accounts, haryana, lines, { freightPaise: undefined, charges: [{ label: "", amountPaise: 100 }] }), "invalid-argument", /needs a name/);
+    const r = await sell(accounts, haryana, lines, { freightPaise: undefined, charges: [{ label: "Freight", amountPaise: 30_000 }, { label: "Loading", amountPaise: 20_000 }] });
+    assert.equal(r.grandTotalPaise, 1_669_200); // the same as ₹500 of plain freight
+    const s = await get("sales", r.saleId);
+    assert.deepEqual(s.charges, [{ label: "Freight", amountPaise: 30_000 }, { label: "Loading", amountPaise: 20_000 }]);
+    assert.equal(s.freight.taxablePaise, 50_000);
+    await accounts.call("cancelSale", { requestId: rid(), saleId: r.saleId, reason: "test" });
   });
 });
