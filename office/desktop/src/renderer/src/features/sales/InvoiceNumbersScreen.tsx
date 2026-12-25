@@ -21,7 +21,18 @@ import { setNextInvoiceNumber, watchInvoiceSeries, watchNumberEvents, watchYearN
 import { SKIP_KIND_CARDS, SkipKindPicker } from "./InvoiceNumberChoice";
 
 const pad = (n: number) => String(n).padStart(4, "0");
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const fmt = (n: number) => n.toLocaleString("en-IN");
+const plural = (n: number, word: string) => `${fmt(n)} ${word}${n === 1 ? "" : "s"}`;
+/** Sorted numbers as runs: [6,7,8,12] → [[6,8],[12,12]]. */
+const ranges = (ns: number[]) => {
+  const out: [number, number][] = [];
+  for (const n of ns) {
+    const last = out[out.length - 1];
+    if (last && n === last[1] + 1) last[1] = n;
+    else out.push([n, n]);
+  }
+  return out;
+};
 const fyAround = (fy: string, by: number) => {
   const start = Number(fy.slice(0, 4)) + by;
   return financialYear(`${start}-04-01`);
@@ -104,8 +115,8 @@ export function InvoiceNumbersScreen() {
 
         <SummaryCards>
           <SummaryCard icon={<Hash />} label="Next invoice" value={series?.nextNo ?? "-"} sub={series && series.lastSeq ? `Last used or skipped: ${pad(series.lastSeq)}` : "Nothing billed this year yet"} tone="brand" loading={loading} />
-          <SummaryCard icon={<FileText />} label="Issued" value={reg ? String(reg.net) : "-"} sub={reg?.outside ? `incl. ${reg.outside} issued outside this app` : "Invoices standing"} tone="success" loading={loading} />
-          <SummaryCard icon={<XCircle />} label="Cancelled" value={reg ? String(reg.cancelled) : "-"} sub={reg ? `${plural(reg.cancelledInvoices, "cancelled invoice")}, ${plural(reg.skipped, "number")} not used` : undefined} loading={loading} />
+          <SummaryCard icon={<FileText />} label="Issued" value={reg ? fmt(reg.net) : "-"} sub={reg?.outside ? `incl. ${fmt(reg.outside)} issued outside this app` : "Invoices standing"} tone="success" loading={loading} />
+          <SummaryCard icon={<XCircle />} label="Cancelled" value={reg ? fmt(reg.cancelled) : "-"} sub={reg ? `${plural(reg.cancelledInvoices, "cancelled invoice")}, ${plural(reg.skipped, "number")} not used` : undefined} loading={loading} />
         </SummaryCards>
 
         {series && rows && rows.some((r) => r.seq > series.lastSeq) ? (
@@ -128,9 +139,8 @@ export function InvoiceNumbersScreen() {
         ) : null}
 
         {toRecord.length ? (
-          <Banner tone="info" title={`${toRecord.length === 1 ? "1 bill" : `${toRecord.length} bills`} issued outside the app not entered here yet`}>
-            {toRecord.slice(0, 12).map(no).join(", ")}
-            {toRecord.length > 12 ? "…" : ""}. {toRecord.length === 1 ? "It already counts" : "They already count"} as issued in GSTR-1. Enter {toRecord.length === 1 ? "it" : "each one"} so its stock and money are in the books
+          <Banner tone="info" title={`Issued outside this app, not in this app: ${toRecord.length === 1 ? "1 number" : `${fmt(toRecord.length)} numbers`}`}>
+            {ranges(toRecord).map(([a, b]) => (a === b ? no(a) : `${no(a)} to ${pad(b)}`)).join(", ")}. {toRecord.length === 1 ? "It counts" : "They count"} as issued in GSTR-1. If they&apos;re already in your old software&apos;s books, nothing to do. If a bill&apos;s stock and money aren&apos;t in any books yet (e.g. a hand-written bill), enter it here
             {isAdmin ? (
               <>
                 {": "}
@@ -161,9 +171,9 @@ export function InvoiceNumbersScreen() {
                   <Td>Invoices for outward supply</Td>
                   <Td num>{no(reg.fromSeq ?? 1)}</Td>
                   <Td num>{no(reg.toSeq)}</Td>
-                  <Td num>{reg.total}</Td>
-                  <Td num>{reg.cancelled}</Td>
-                  <Td num>{reg.net}</Td>
+                  <Td num>{fmt(reg.total)}</Td>
+                  <Td num>{fmt(reg.cancelled)}</Td>
+                  <Td num>{fmt(reg.net)}</Td>
                 </Tr>
               </tbody>
             </Table>
@@ -329,12 +339,15 @@ function MoveNextNumber({ series }: { series: InvoiceSeries }) {
             </div>
           </>
         ) : null}
-        {error ? <Banner tone="danger">{error}</Banner> : null}
+        {error && !confirm ? <Banner tone="danger">{error}</Banner> : null}
       </div>
       {confirm && skipped ? (
         <Dialog
           title={`Make the next invoice ${invoiceNumber(series.prefix, series.fy, want)}?`}
-          onClose={() => setConfirm(false)}
+          onClose={() => {
+            setConfirm(false);
+            setError(null);
+          }}
           busy={busy}
           footer={
             <>
@@ -342,7 +355,7 @@ function MoveNextNumber({ series }: { series: InvoiceSeries }) {
                 Go back
               </Button>
               <Button variant="primary" onClick={() => void go()} loading={busy}>
-                Yes, skip {skipped.count === 1 ? "1 number" : `${skipped.count} numbers`}
+                Yes, skip {skipped.count === 1 ? "1 number" : `${skipped.count.toLocaleString("en-IN")} numbers`}
               </Button>
             </>
           }
@@ -353,6 +366,7 @@ function MoveNextNumber({ series }: { series: InvoiceSeries }) {
             </p>
             <p className="text-ink-muted">{kind ? SKIP_KIND_CARDS[kind].note : ""}</p>
             <p className="text-ink-muted">The next number can't be moved back afterwards. Reason kept in the log: “{reason.trim()}”.</p>
+            {error ? <Banner tone="danger">{error}</Banner> : null}
           </div>
         </Dialog>
       ) : null}
