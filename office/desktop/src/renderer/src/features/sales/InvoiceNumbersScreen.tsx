@@ -59,7 +59,7 @@ export function InvoiceNumbersScreen() {
 
   const loading = !series || !events || !rows;
   const reg = useMemo(
-    () => (series && events && rows ? numberRegister(rows, events.map((e) => ({ fromSeq: e.fromSeq, toSeq: e.toSeq, kind: e.skipKind })), series.lastSeq) : null),
+    () => (series && events && rows ? numberRegister(rows, events.filter((e) => e.kind === "SKIP").map((e) => ({ fromSeq: e.fromSeq, toSeq: e.toSeq, kind: e.skipKind })), series.lastSeq) : null),
     [series, events, rows],
   );
   const no = (seq: number) => {
@@ -70,6 +70,14 @@ export function InvoiceNumbersScreen() {
     }
   };
   const canMove = isAdmin && (fy === thisFy || fy === fyAround(thisFy, 1));
+  // Numbers skipped as "issued outside this app" whose bill isn't entered here yet.
+  const toRecord = useMemo(() => {
+    if (!events || !rows) return [];
+    const used = new Set(rows.map((r) => r.seq));
+    const out: number[] = [];
+    for (const e of events) if (e.kind === "SKIP" && e.skipKind === "OUTSIDE") for (let n = e.fromSeq; n <= e.toSeq; n++) if (!used.has(n)) out.push(n);
+    return out.sort((a, b) => a - b);
+  }, [events, rows]);
 
   return (
     <Page>
@@ -118,6 +126,22 @@ export function InvoiceNumbersScreen() {
           )
         ) : null}
 
+        {toRecord.length ? (
+          <Banner tone="info" title={`${toRecord.length === 1 ? "1 bill" : `${toRecord.length} bills`} issued outside the app not entered here yet`}>
+            {toRecord.slice(0, 12).map(no).join(", ")}
+            {toRecord.length > 12 ? "…" : ""}. {toRecord.length === 1 ? "It already counts" : "They already count"} as issued in GSTR-1. Enter {toRecord.length === 1 ? "it" : "each one"} so its stock and money are in the books
+            {isAdmin ? (
+              <>
+                {": "}
+                <Link className="font-medium underline" to={`/sales/new?outside=${toRecord[0]!}`}>
+                  enter {no(toRecord[0]!)}
+                </Link>
+                .
+              </>
+            ) : " (an Admin can do this)."}
+          </Banner>
+        ) : null}
+
         <Section title="For GSTR-1 (Documents issued, Table 13)" description="What to report for this series. Numbers issued outside this app count as issued: make sure those bills are in GSTR-1 too.">
           {reg && reg.toSeq ? (
             <Table>
@@ -149,11 +173,11 @@ export function InvoiceNumbersScreen() {
 
         {canMove && series ? <MoveNextNumber series={series} /> : null}
 
-        <Section title="Skipped numbers" description="Every time an Admin jumped ahead: who, when, why, and what the numbers were. Nobody can edit or delete this log.">
+        <Section title="Number log" description="Every time an Admin jumped ahead (who, when, why, and what the numbers were) and every outside bill entered afterwards. Nobody can edit or delete this log.">
           {!events ? (
             <p className="text-label text-ink-muted">Loading…</p>
           ) : events.length === 0 ? (
-            <EmptyState icon={<CheckCircle2 />} title="No numbers skipped">
+            <EmptyState icon={<CheckCircle2 />} title="Nothing in the log">
               Every invoice took the next number.
             </EmptyState>
           ) : (
@@ -161,7 +185,7 @@ export function InvoiceNumbersScreen() {
               <thead>
                 <tr>
                   <Th>When</Th>
-                  <Th>Numbers skipped</Th>
+                  <Th>Numbers</Th>
                   <Th>What they were</Th>
                   <Th>Reason</Th>
                   <Th>How</Th>
@@ -175,12 +199,16 @@ export function InvoiceNumbersScreen() {
                       {e.at ? e.at.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "-"}
                     </Td>
                     <Td num className="whitespace-nowrap">
-                      {skippedText(e)}
+                      {e.kind === "RECORDED" ? e.fromNo : skippedText(e)}
                     </Td>
-                    <Td>{e.skipKind ? SKIP_KIND_CARDS[e.skipKind].title : "-"}</Td>
-                    <Td className="selectable min-w-56">{e.reason}</Td>
+                    <Td>{e.kind === "RECORDED" ? "Outside bill entered" : e.skipKind ? SKIP_KIND_CARDS[e.skipKind].title : "-"}</Td>
+                    <Td className="selectable min-w-56">{e.kind === "RECORDED" ? "Its stock and money are now in the books" : e.reason}</Td>
                     <Td>
-                      {e.via === "SETTINGS" ? (
+                      {e.kind === "RECORDED" && e.saleId ? (
+                        <Link className="font-medium text-accent hover:underline" to={`/sales/${e.saleId}`}>
+                          Open {e.invoiceNo}
+                        </Link>
+                      ) : e.via === "SETTINGS" ? (
                         "Next number moved"
                       ) : e.saleId ? (
                         <>

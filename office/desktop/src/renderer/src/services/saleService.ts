@@ -44,6 +44,8 @@ export interface SaleRow {
   replaces: { saleId: string; invoiceNo: string; reason: string } | null;
   /** Set when an Admin chose the number and skipped some (null = simply the next number). */
   numbering: { chosenBy: string; reason: string; skipKind: "OUTSIDE" | "UNUSED" | null; skipped: SkippedRange } | null;
+  /** Set when this is a record of a bill issued outside the app (old software, hand-written). */
+  outsideBill: { recordedBy: string } | null;
   syncStatus: SyncStatus;
   /** The invoice itself is in the books (also true when a later payment couldn't be saved). */
   invoiceInBooks: boolean;
@@ -113,6 +115,7 @@ export function toSale(id: string, d: DocumentData): SaleRow {
       ? { reason: String(d.cancel.reason ?? ""), by: String(d.cancel.by?.name ?? "Someone"), day: String(d.cancel.day ?? ""), replacedBy: d.cancel.replacedBy?.saleId ? { saleId: String(d.cancel.replacedBy.saleId), invoiceNo: String(d.cancel.replacedBy.invoiceNo ?? "") } : null }
       : null,
     einvoice: toEInvoice(d.einvoice),
+    outsideBill: d.outsideBill ? { recordedBy: String(d.outsideBill.recordedBy?.name ?? "") } : null,
     numbering: d.numbering?.skipped
       ? {
           chosenBy: String(d.numbering.chosenBy?.name ?? ""),
@@ -208,6 +211,8 @@ export function watchInvoiceSeries(fy: string, fallbackPrefix: string, onChange:
 /** A line of the skip log (append-only; written by the server). */
 export interface NumberEvent {
   id: string;
+  /** SKIP = numbers jumped; RECORDED = a bill issued outside the app entered under its skipped number. */
+  kind: "SKIP" | "RECORDED";
   via: "SETTINGS" | "INVOICE";
   /** What the skipped numbers were (OUTSIDE = issued outside this app; UNUSED = not used). */
   skipKind: "OUTSIDE" | "UNUSED" | null;
@@ -230,15 +235,17 @@ export function watchNumberEvents(fy: string, onChange: (e: NumberEvent[]) => vo
       onChange(
         snap.docs.map((x) => {
           const d = x.data();
+          const recorded = d.kind === "RECORDED";
           return {
             id: x.id,
+            kind: recorded ? "RECORDED" : "SKIP",
             via: d.via === "SETTINGS" ? "SETTINGS" : "INVOICE",
             skipKind: d.skipKind === "OUTSIDE" || d.skipKind === "UNUSED" ? d.skipKind : null,
-            fromSeq: Number(d.fromSeq),
-            toSeq: Number(d.toSeq),
-            fromNo: String(d.fromNo ?? ""),
-            toNo: String(d.toNo ?? ""),
-            count: Number(d.count ?? 0),
+            fromSeq: Number(recorded ? d.seq : d.fromSeq),
+            toSeq: Number(recorded ? d.seq : d.toSeq),
+            fromNo: String((recorded ? d.invoiceNo : d.fromNo) ?? ""),
+            toNo: String((recorded ? d.invoiceNo : d.toNo) ?? ""),
+            count: recorded ? 1 : Number(d.count ?? 0),
             reason: String(d.reason ?? ""),
             saleId: d.saleId ?? null,
             invoiceNo: d.invoiceNo ?? null,
@@ -314,6 +321,8 @@ export interface CreateSaleInput {
   shipTo?: SaleShipTo | null;
   /** Admin only: the running number chosen (null = the next one) and why numbers are skipped. */
   invoiceSeq?: number | null;
+  /** Admin only: record a bill already issued outside the app under this number (skipped as OUTSIDE). */
+  outsideSeq?: number | null;
   numberReason?: string;
   skipKind?: "OUTSIDE" | "UNUSED" | null;
 }

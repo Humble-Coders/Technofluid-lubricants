@@ -142,3 +142,42 @@ export function InvoiceNumberChoice({ series, value, onChange }: { series: Invoi
     </div>
   );
 }
+
+/**
+ * Admin: this sale records a bill already issued outside the app (old software or
+ * hand-written) under its own number, one skipped as "issued outside this app".
+ */
+export function OutsideBillPanel({ series, seq, options, onChange }: { series: InvoiceSeries; seq: number; options: number[]; onChange: (seq: number | null) => void }) {
+  const no = (n: number) => invoiceNumber(series.prefix, series.fy, n);
+  const all = options.includes(seq) ? options : [seq, ...options];
+  return (
+    <div className="mt-3 max-w-2xl rounded-card border border-accent-100 bg-accent-50 p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-body font-medium text-ink">Entering a bill issued outside the app</p>
+          <p className="text-caption text-ink-muted">
+            Copy the bill exactly: its date, customer, products and amounts. Its stock and money go into the books on that date. The number already counts as issued in GSTR-1.
+          </p>
+        </div>
+        <IconButton size="sm" label="Make a normal invoice instead" onClick={() => onChange(null)}>
+          <X />
+        </IconButton>
+      </div>
+      <Field label="Which bill?" htmlFor="ns-outside" className="mt-3 max-w-xs" error={!options.includes(seq) ? "This number isn't waiting to be entered (already entered, or not skipped as issued outside this app)." : undefined}>
+        <select
+          id="ns-outside"
+          value={seq}
+          onChange={(e) => onChange(Number(e.target.value))}
+          className="num h-9 w-full rounded-control border border-line bg-surface px-2 text-body text-ink"
+        >
+          {all.map((n) => (
+            <option key={n} value={n}>
+              {no(n)}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <p className="mt-2 text-caption text-ink-muted">Set the invoice date below to the date printed on that bill.</p>
+    </div>
+  );
+}

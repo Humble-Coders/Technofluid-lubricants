@@ -156,6 +156,8 @@ export interface PreparedSale {
   chosenSeq: number | null;
   numberReason: string;
   skipKind: "OUTSIDE" | "UNUSED" | null;
+  /** Recording a bill already issued outside the app: its number (one skipped as OUTSIDE). */
+  outsideSeq: number | null;
 }
 
 /**
@@ -204,6 +206,11 @@ export async function prepareSale(db: admin.firestore.Firestore, caller: OfficeC
   if (chosenSeq !== null && (!Number.isInteger(chosenSeq) || chosenSeq < 1)) refuseNumber("NOT_A_NUMBER");
   const numberReason = typeof data.numberReason === "string" ? data.numberReason : "";
   const skipKind = data.skipKind === "OUTSIDE" || data.skipKind === "UNUSED" ? data.skipKind : null;
+  // A bill issued outside the app (old software, hand-written) recorded under its own number.
+  const outsideSeq = data.outsideSeq === undefined || data.outsideSeq === null ? null : Number(data.outsideSeq);
+  if (outsideSeq !== null && !caller.isAdmin) throw new HttpsError("permission-denied", "Only an Admin can record a bill issued outside the app.");
+  if (outsideSeq !== null && (!Number.isInteger(outsideSeq) || outsideSeq < 1)) refuseNumber("NOT_A_NUMBER");
+  if (outsideSeq !== null && chosenSeq !== null) bad("Either choose a new number or record a bill issued outside the app, not both.");
   const note = typeof data.note === "string" && data.note.trim() ? data.note.trim() : null;
   const invoiceDate = typeof data.invoiceDate === "string" ? data.invoiceDate : day;
 
@@ -250,19 +257,23 @@ export async function prepareSale(db: admin.firestore.Firestore, caller: OfficeC
     pools.set(id, {qtyMilli: (prev?.qtyMilli ?? 0) + l.qtyMilli, name: prev?.name ?? own, baseUnit: l.baseUnit, productKey: l.productKey});
   }
 
-  return {company, customerId, customer, isWalkIn, priceTier, placeOfSupply, priced, paymentRows, pools, invoiceDate, fy: financialYear(invoiceDate), booksId: books.id, dispatch, shipTo, buyer, note, charges, chosenSeq, numberReason, skipKind};
+  return {company, customerId, customer, isWalkIn, priceTier, placeOfSupply, priced, paymentRows, pools, invoiceDate, fy: financialYear(invoiceDate), booksId: books.id, dispatch, shipTo, buyer, note, charges, chosenSeq, numberReason, skipKind, outsideSeq};
 }
 
 /** What a sale's transaction reads (all before any write). */
 export async function readForSale(tx: admin.firestore.Transaction, db: admin.firestore.Firestore, p: PreparedSale, moreItemIds: string[] = []) {
   const series = (await tx.get(db.collection(INVOICE_SERIES).doc(p.fy))).data();
   // Belt and braces: the number this sale will take must not be on any invoice already.
-  const candidate = p.chosenSeq ?? Number(series?.lastSeq ?? 0) + 1;
+  const candidate = p.outsideSeq ?? p.chosenSeq ?? Number(series?.lastSeq ?? 0) + 1;
   const taken = !(await tx.get(db.collection(SALES).where("fy", "==", p.fy).where("seq", "==", candidate).limit(1))).empty;
+  // A bill issued outside the app: its number must have been skipped as "issued outside this app".
+  const outsideSkip = p.outsideSeq === null ? null :
+    (await tx.get(db.collection(INVOICE_SERIES).doc(p.fy).collection(NUMBER_EVENTS).where("skipKind", "==", "OUTSIDE"))).docs
+      .find((d) => Number(d.data().fromSeq) <= p.outsideSeq! && p.outsideSeq! <= Number(d.data().toSeq)) ?? null;
   const ids = [...new Set([...p.pools.keys(), ...moreItemIds])];
   const snaps = await Promise.all(ids.map((id) => tx.get(db.collection(ITEMS).doc(id))));
   const walkInMissing = p.isWalkIn && !(await tx.get(db.collection(ENTITIES).doc(WALK_IN_ENTITY_ID))).exists;
-  return {series, tally: new StockTally(snaps), walkInMissing, taken: taken ? candidate : null};
+  return {series, tally: new StockTally(snaps), walkInMissing, taken: taken ? candidate : null, outsideSkipId: outsideSkip?.id ?? null};
 }
 
 /**
@@ -294,7 +305,15 @@ export function writeSale(
     seq = p.chosenSeq;
     skipped = c.skipped;
   }
+  if (p.outsideSeq !== null) {
+    if (!reads.outsideSkipId) {
+      throw new HttpsError("failed-precondition", "Only a number skipped as \"issued outside this app\" can be recorded this way. See Sales > Invoice numbers.", {code: "NOT_OUTSIDE"});
+    }
+    seq = p.outsideSeq;
+    skipped = null;
+  }
   if (reads.taken === seq) {
+    if (p.outsideSeq !== null) throw new HttpsError("already-exists", "That bill is already recorded (its number is on an invoice here).", {code: "ALREADY_RECORDED"});
     throw new HttpsError("failed-precondition", `Invoice number ${seq} is already on another invoice, so nothing was saved. Tell the developers: the number counter needs a look.`);
   }
   let invoiceNo: string;
@@ -306,7 +325,13 @@ export function writeSale(
   const now = FieldValue.serverTimestamp();
   const by = {uid: caller.uid, name: caller.name};
   const lastDate = typeof series?.lastDate === "string" && series.lastDate > p.invoiceDate ? series.lastDate : p.invoiceDate;
-  tx.set(db.collection(INVOICE_SERIES).doc(fy), {fy, prefix, lastSeq: seq, lastDate, updatedAt: now}, {merge: true});
+  // A recorded outside bill sits below the counter: the counter never moves back.
+  tx.set(db.collection(INVOICE_SERIES).doc(fy), {fy, prefix, lastSeq: Math.max(seq, lastSeq), lastDate, updatedAt: now}, {merge: true});
+  if (p.outsideSeq !== null) {
+    tx.create(db.collection(INVOICE_SERIES).doc(fy).collection(NUMBER_EVENTS).doc(), {
+      kind: "RECORDED", fy, prefix, seq, invoiceNo, saleId: saleRef.id, skipEventId: reads.outsideSkipId, invoiceDate: p.invoiceDate, by, at: now,
+    });
+  }
   if (skipped) {
     tx.create(db.collection(INVOICE_SERIES).doc(fy).collection(NUMBER_EVENTS).doc(), skipEvent(skipped, {fy, prefix, reason: p.numberReason, kind: p.skipKind!, via: "INVOICE", by, saleId: saleRef.id, invoiceNo, lastSeqBefore: lastSeq}));
   }
@@ -347,6 +372,8 @@ export function writeSale(
     invoiceNo, fy, seq, invoiceDate: p.invoiceDate,
     // How the number was chosen, when an Admin jumped ahead (null = simply the next one).
     numbering: skipped ? {chosenBy: by, reason: p.numberReason.trim().replace(/\s+/g, " "), skipKind: p.skipKind, skipped} : null,
+    // Entered here afterwards: the bill itself was issued outside the app under this number.
+    outsideBill: p.outsideSeq !== null ? {recordedBy: by, skipEventId: reads.outsideSkipId} : null,
     companyId: p.booksId,
     line: MAIN_LINE,
     customer: {

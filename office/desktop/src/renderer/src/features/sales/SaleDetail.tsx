@@ -123,6 +123,14 @@ export function SaleDetail() {
             The price of {s.lines.filter((l) => l.manualPrice).map((l) => `${l.productName} · ${l.packLabel}`).join(", ")} was typed by an Admin for this sale (no price on the price list).
           </Banner>
         ) : null}
+        {s.outsideBill ? (
+          <Banner tone="info" title="Bill issued outside the app">
+            This is a record of a bill made outside the app (old software or hand-written) under its own number, entered by {s.outsideBill.recordedBy || "an Admin"} so its stock and money are in the books.{" "}
+            <Link className="font-medium underline" to="/sales/numbers">
+              See all invoice numbers
+            </Link>
+          </Banner>
+        ) : null}
         {s.numbering ? (
           <Banner tone="info" title="Number chosen by an Admin">
             {s.numbering.chosenBy || "An Admin"} chose this number. Skipped: {skippedText(s.numbering.skipped)}

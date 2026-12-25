@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { financialYear, documentDue, paidState, type CompanyProfile, type PaidState } from "@technofluid/core";
 import { watchMoneyEntryStatuses, watchSalePayments, type MoneyEntryRow, type SyncStatus } from "@/services/moneyService";
 import { usingEmulators } from "@/lib/firebase";
-import { watchCompany, watchInvoiceSeries, type InvoiceSeries, watchRealBooks, watchSale, watchSales, type SaleRow } from "@/services/saleService";
+import { watchCompany, watchInvoiceSeries, watchNumberEvents, watchYearNumbers, type InvoiceSeries, watchRealBooks, watchSale, watchSales, type NumberEvent, type SaleRow } from "@/services/saleService";
 import type { LoadState } from "./useProducts";
 import { useLoadingSignal } from "@/lib/screenLoading";
 
@@ -38,6 +38,32 @@ export function useInvoiceSeries(invoiceDate: string, prefix: string | null): In
     return watchInvoiceSeries(fy, prefix, setSeries);
   }, [fy, prefix]);
   return series;
+}
+
+/**
+ * Numbers skipped as "issued outside this app" whose bill isn't entered here yet (for the
+ * invoice date's financial year). Only loaded when `on` (an Admin), as only they can record one.
+ */
+export function useOutsideToRecord(invoiceDate: string, on: boolean): number[] {
+  const fy = financialYear(invoiceDate);
+  const [events, setEvents] = useState<NumberEvent[] | null>(null);
+  const [used, setUsed] = useState<Set<number> | null>(null);
+  useEffect(() => {
+    setEvents(null);
+    if (!on) return;
+    return watchNumberEvents(fy, setEvents, () => setEvents([]));
+  }, [fy, on]);
+  useEffect(() => {
+    setUsed(null);
+    if (!on) return;
+    return watchYearNumbers(fy, (rows) => setUsed(new Set(rows.map((r) => r.seq))), () => setUsed(new Set()));
+  }, [fy, on]);
+  return useMemo(() => {
+    if (!events || !used) return [];
+    const out: number[] = [];
+    for (const e of events) if (e.kind === "SKIP" && e.skipKind === "OUTSIDE") for (let n = e.fromSeq; n <= e.toSeq; n++) if (!used.has(n)) out.push(n);
+    return out.sort((a, b) => a - b);
+  }, [events, used]);
 }
 
 export function useNextInvoiceNo(invoiceDate: string, prefix: string | null): string | null {

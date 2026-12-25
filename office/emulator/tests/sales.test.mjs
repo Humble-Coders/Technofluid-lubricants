@@ -696,6 +696,7 @@ describe("choosing invoice numbers (forward only, every skip logged)", () => {
   const series = async () => (await adminDb.doc(`invoiceSeries/${fy}`).get()).data();
   const events = async () => (await adminDb.collection(`invoiceSeries/${fy}/events`).orderBy("at").get()).docs.map((d) => d.data());
   const no = (seq) => model.invoiceNumber("TF", fy, seq);
+  const marks = {};
 
   test("the shared rules table against the server's copy", () => {
     for (const c of NUM_CASES.choice) assert.deepEqual(numbers.checkNumberChoice(c.input), c.expect, c.case);
@@ -708,6 +709,7 @@ describe("choosing invoice numbers (forward only, every skip logged)", () => {
     await rejectsWith(sell(admin, haryana, lines, { invoiceSeq: last, numberReason: "Old software" }), "failed-precondition", /only go forward/);
     await rejectsWith(sell(admin, haryana, lines, { invoiceSeq: last + 3, numberReason: "Hand-written bills while offline" }), "invalid-argument", /used outside this app/);
     const r = await sell(admin, haryana, lines, { invoiceSeq: last + 3, numberReason: "Hand-written bills while offline", skipKind: "OUTSIDE" });
+    marks.outside = [last + 1, last + 2];
     assert.equal(r.invoiceNo, no(last + 3));
     assert.deepEqual(r.skipped, { fromSeq: last + 1, toSeq: last + 2, fromNo: no(last + 1), toNo: no(last + 2), count: 2 });
     const s = await get("sales", r.saleId);
@@ -739,6 +741,7 @@ describe("choosing invoice numbers (forward only, every skip logged)", () => {
     await rejectsWith(set(admin, { fy: "2020-21", nextSeq: 5, reason: "Continue from old software" }), "invalid-argument", /Only this financial year/);
     await rejectsWith(set(admin, { nextSeq: last + 10, reason: "Continue from old software" }), "invalid-argument", /used outside this app/);
     const r = await set(admin, { nextSeq: last + 10, reason: "Numbers kept free by mistake", skipKind: "UNUSED" });
+    marks.unused = last + 1;
     assert.equal(r.nextNo, no(last + 10));
     assert.equal(r.skipped.count, 9);
     assert.equal((await series()).lastSeq, last + 9);
@@ -749,5 +752,23 @@ describe("choosing invoice numbers (forward only, every skip logged)", () => {
     assert.equal(e.saleId, null);
     const s = await sell(accounts, haryana, lines);
     assert.equal(s.invoiceNo, no(last + 10));
+  });
+  test("a bill issued outside the app is entered under its skipped number, once; the counter doesn't move back", async () => {
+    const [first] = marks.outside;
+    const counter = (await series()).lastSeq;
+    await rejectsWith(sell(accounts, haryana, lines, { outsideSeq: first }), "permission-denied", /Only an Admin/);
+    await rejectsWith(sell(admin, haryana, lines, { outsideSeq: marks.unused }), "failed-precondition", /issued outside this app/);
+    const r = await sell(admin, haryana, lines, { outsideSeq: first });
+    assert.equal(r.invoiceNo, no(first));
+    const s = await get("sales", r.saleId);
+    assert.equal(s.seq, first);
+    assert.equal(s.outsideBill.recordedBy.uid !== undefined, true);
+    assert.equal((await series()).lastSeq, counter);
+    const e = (await events()).at(-1);
+    assert.equal(e.kind, "RECORDED");
+    assert.equal(e.saleId, r.saleId);
+    await rejectsWith(sell(admin, haryana, lines, { outsideSeq: first }), "already-exists", /already recorded/);
+    // The next normal invoice still takes the counter's next number.
+    assert.equal((await sell(accounts, haryana, lines)).invoiceNo, no(counter + 1));
   });
 });
