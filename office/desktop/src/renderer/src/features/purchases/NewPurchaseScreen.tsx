@@ -283,6 +283,7 @@ export function NewPurchaseScreen() {
         lines: lineInputs.map((l, i) => (filled[i]?.printed ? { ...l, billText: filled[i].printed } : l)),
         charges: before.charges,
         afterGstCharges: after.charges,
+        freightPaise,
         roundOffPaise,
         supplierBillTotalPaise: supplierTotalPaise,
         payments,

@@ -338,6 +338,7 @@ export function NewSaleScreen() {
         invoiceDate,
         lines: lineInputs(),
         charges: charged.charges,
+        freightPaise,
         payments,
         note: note.trim() || null,
         walkInBuyer: buyer,

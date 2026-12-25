@@ -216,6 +216,8 @@ export interface CreateSaleInput {
   lines: SaleLineInput[];
   /** Named charges before GST (freight, loading…); empty = none. */
   charges: Charge[];
+  /** Their total, for a server from before named charges (it reads only this). */
+  freightPaise: number;
   payments: SalePaymentInput[];
   note: string | null;
   /** Walk-in only: who bought (printed on the invoice). */

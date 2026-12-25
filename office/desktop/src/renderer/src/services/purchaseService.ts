@@ -139,6 +139,8 @@ export interface CreatePurchaseInput {
   /** Named charges before GST (freight, loading…) and after GST (no GST); empty = none. */
   charges: Charge[];
   afterGstCharges: Charge[];
+  /** The before-GST charges' total, for a server from before named charges (it reads only this). */
+  freightPaise: number;
   roundOffPaise: number;
   /** The total printed on the supplier's bill — the save is refused unless ours matches. */
   supplierBillTotalPaise: number;
