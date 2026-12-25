@@ -9,7 +9,7 @@
     { "case": "never back to a used number", "input": { "lastSeq": 7, "wantSeq": 7, "reason": "Typing it again", "prefix": "TF", "fy": "2026-27" }, "expect": { "code": "ALREADY_USED", "skipped": null } },
     { "case": "never back to a skipped number", "input": { "lastSeq": 11, "wantSeq": 9, "reason": "Fill the gap", "prefix": "TF", "fy": "2026-27" }, "expect": { "code": "ALREADY_USED", "skipped": null } },
     { "case": "not a whole number", "input": { "lastSeq": 7, "wantSeq": 8.5, "reason": "", "prefix": "TF", "fy": "2026-27" }, "expect": { "code": "NOT_A_NUMBER", "skipped": null } },
-    { "case": "too far: likely a typing slip", "input": { "lastSeq": 7, "wantSeq": 1000, "reason": "Continue from the old software", "prefix": "TF", "fy": "2026-27" }, "expect": { "code": "TOO_FAR", "skipped": null } },
+    { "case": "a big jump is allowed (continuing from old software)", "input": { "lastSeq": 9, "wantSeq": 2020, "reason": "Old software's last invoice was 2019", "prefix": "TF", "fy": "2026-27", "skipKind": "OUTSIDE" }, "expect": { "code": null, "skipped": { "fromSeq": 10, "toSeq": 2019, "fromNo": "TF/2026-27/0010", "toNo": "TF/2026-27/2019", "count": 2010 } } },
     { "case": "longer than 16 characters", "input": { "lastSeq": 99990, "wantSeq": 100001, "reason": "Continue from the old software", "prefix": "TF", "fy": "2026-27" }, "expect": { "code": "TOO_LONG", "skipped": null } }
   ],
   "register": [

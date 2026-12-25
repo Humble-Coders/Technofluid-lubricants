@@ -1,6 +1,6 @@
 import { AlertTriangle, X } from "lucide-react";
 import clsx from "clsx";
-import { checkNumberChoice, invoiceNumber, MAX_NUMBER_REASON_LENGTH, NUMBER_CHOICE_ERROR_TEXT, REUSE_ERROR_TEXT, reuseError, skippedText, type SkipKind, type SkippedRange } from "@technofluid/core";
+import { BIG_SKIP, checkNumberChoice, invoiceNumber, MAX_NUMBER_REASON_LENGTH, NUMBER_CHOICE_ERROR_TEXT, REUSE_ERROR_TEXT, reuseError, skippedText, type SkipKind, type SkippedRange } from "@technofluid/core";
 import { Checkbox } from "@/components/ui";
 import type { UnusedSkip } from "@/hooks/useSales";
 import { Field, IconButton, Input } from "@/components/ui";
@@ -190,6 +190,7 @@ export function InvoiceNumberChoice({
             <div>
               <p className="font-medium">{skippedText(skipped)} will be skipped for ever.</p>
               <p className="text-ink-muted">No invoice in this app can take them later. The skip is kept in the log with your name and reason.</p>
+              {skipped.count >= BIG_SKIP ? <p className="mt-1 font-medium text-warning">That&apos;s a big jump. Fine if you&apos;re continuing from old software; otherwise check the number for a typing mistake.</p> : null}
             </div>
           </div>
           <div className="space-y-1.5">

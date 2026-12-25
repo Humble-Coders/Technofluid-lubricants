@@ -18,17 +18,17 @@ import {COMPANY_DOC, INVOICE_SERIES, OFFICE_SETTINGS, financialYear, invoiceNumb
  */
 
 export const NUMBER_EVENTS = "events";
-export const MAX_SKIP = 500;
+/** A jump this big or bigger gets an extra "check the number" caution in the app (never refused). */
+export const BIG_SKIP = 100;
 export const MIN_NUMBER_REASON_LENGTH = 5;
 export const MAX_NUMBER_REASON_LENGTH = 200;
 
-export type NumberChoiceErrorCode = "NOT_A_NUMBER" | "ALREADY_USED" | "SAME_AS_NEXT" | "TOO_FAR" | "TOO_LONG" | "NO_REASON" | "REASON_TOO_LONG" | "NO_SKIP_KIND";
+export type NumberChoiceErrorCode = "NOT_A_NUMBER" | "ALREADY_USED" | "SAME_AS_NEXT" | "TOO_LONG" | "NO_REASON" | "REASON_TOO_LONG" | "NO_SKIP_KIND";
 
 export const NUMBER_CHOICE_ERROR_TEXT: Record<NumberChoiceErrorCode, string> = {
   NOT_A_NUMBER: "Type the invoice number as a whole number, e.g. 12.",
   ALREADY_USED: "That number is already used or was skipped. Invoice numbers can only go forward, never back.",
   SAME_AS_NEXT: "That is already the next number. Nothing to change.",
-  TOO_FAR: `That skips more than ${MAX_SKIP} numbers. Check for a typing mistake.`,
   TOO_LONG: "That number makes the invoice number longer than 16 characters, the GST limit.",
   NO_REASON: `Say why the numbers are skipped (at least ${MIN_NUMBER_REASON_LENGTH} letters). It is kept in the log.`,
   REASON_TOO_LONG: `Keep the reason under ${MAX_NUMBER_REASON_LENGTH} characters.`,
@@ -62,7 +62,6 @@ export function checkNumberChoice(c: NumberChoice): {code: NumberChoiceErrorCode
   const next = c.lastSeq + 1;
   if (c.wantSeq === next) return c.mustMove ? fail("SAME_AS_NEXT") : {code: null, skipped: null};
   const count = c.wantSeq - next;
-  if (count > MAX_SKIP) return fail("TOO_FAR");
   const reason = c.reason.trim();
   if (reason.length < MIN_NUMBER_REASON_LENGTH) return fail("NO_REASON");
   if (reason.length > MAX_NUMBER_REASON_LENGTH) return fail("REASON_TOO_LONG");

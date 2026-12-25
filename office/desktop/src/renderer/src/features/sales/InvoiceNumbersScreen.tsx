@@ -2,6 +2,7 @@ import { AlertTriangle, CheckCircle2, FileText, Hash, Undo2, XCircle } from "luc
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import {
+  BIG_SKIP,
   checkNumberChoice,
   financialYear,
   indiaDate,
@@ -274,7 +275,7 @@ function MoveNextNumber({ series }: { series: InvoiceSeries }) {
             {done}
           </Banner>
         ) : null}
-        <Field label="Next invoice number" htmlFor="nn-seq" help={`Now ${series.nextNo}.`}>
+        <Field label="New next invoice number" htmlFor="nn-seq" help={`Right now the next invoice is ${series.nextNo}. Type a bigger number.`}>
           <div className="flex items-center gap-1">
             <span className="num text-body text-ink-muted">
               {series.prefix}/{series.fy}/
@@ -297,9 +298,15 @@ function MoveNextNumber({ series }: { series: InvoiceSeries }) {
           <>
             <div className="flex gap-2 rounded-control border border-warning/40 bg-warning/10 p-3 text-caption text-ink">
               <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
-              <p>
-                <span className="font-medium">{skippedText(skipped)} will be skipped for ever.</span> No invoice in this app can take them later.
-              </p>
+              <div className="space-y-1">
+                <p>
+                  The next invoice will be <span className="num font-medium">{invoiceNumber(series.prefix, series.fy, want)}</span>.
+                </p>
+                <p>
+                  <span className="font-medium">{skippedText(skipped)}</span> will be skipped for ever. No invoice in this app can take them later.
+                </p>
+                {skipped.count >= BIG_SKIP ? <p className="font-medium text-warning">That&apos;s a big jump. Fine if you&apos;re continuing from old software; otherwise check the number for a typing mistake.</p> : null}
+              </div>
             </div>
             <div className="space-y-1.5">
               <p className="text-label font-medium text-ink">What were these numbers?</p>
