@@ -8,7 +8,7 @@
  * 44px table rows.
  */
 import clsx from "clsx";
-import { AlertTriangle, ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, CircleAlert, Info, Loader2, MoreHorizontal, Search, X } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, CircleAlert, Eye, EyeOff, Info, Loader2, MoreHorizontal, Search, X } from "lucide-react";
 import {
   createContext,
   forwardRef,
@@ -104,6 +104,35 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input({ i
     <div className={clsx("relative flex items-center", className)}>
       {leading ? <span className="pointer-events-none absolute left-2.5 flex items-center text-body text-ink-subtle [&_svg]:size-4">{leading}</span> : null}
       <input ref={ref} aria-invalid={invalid || undefined} className={clsx(controlBase, controlEdge(invalid), "h-8 px-2.5", leading ? "pl-8" : null)} {...rest} />
+    </div>
+  );
+});
+
+/**
+ * A password field with an eye button to show or hide what was typed. It starts hidden.
+ */
+export const PasswordInput = forwardRef<HTMLInputElement, Omit<InputProps, "type">>(function PasswordInput({ invalid, leading, className, ...rest }, ref) {
+  const [shown, setShown] = useState(false);
+  return (
+    <div className={clsx("relative flex items-center", className)}>
+      {leading ? <span className="pointer-events-none absolute left-2.5 flex items-center text-body text-ink-subtle [&_svg]:size-4">{leading}</span> : null}
+      <input
+        ref={ref}
+        type={shown ? "text" : "password"}
+        aria-invalid={invalid || undefined}
+        className={clsx(controlBase, controlEdge(invalid), "h-8 pr-9 pl-2.5", leading ? "pl-8" : null)}
+        {...rest}
+      />
+      <button
+        type="button"
+        onClick={() => setShown((v) => !v)}
+        aria-label={shown ? "Hide password" : "Show password"}
+        aria-pressed={shown}
+        title={shown ? "Hide password" : "Show password"}
+        className="absolute right-1 flex size-7 items-center justify-center rounded text-ink-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-accent [&_svg]:size-4"
+      >
+        {shown ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+      </button>
     </div>
   );
 });
