@@ -14,7 +14,8 @@ export async function friendlyError(error: unknown): Promise<string> {
       case "functions/failed-precondition":
       case "functions/permission-denied":
       case "functions/unauthenticated":
-        return error.message;
+        // The emulator adds the HTTP status (" [400]") to the message; people don't need it.
+        return error.message.replace(/\s*\[\d{3}\]$/, "");
     }
   }
   // In development the "server" is the local emulator — the usual cause of a failed

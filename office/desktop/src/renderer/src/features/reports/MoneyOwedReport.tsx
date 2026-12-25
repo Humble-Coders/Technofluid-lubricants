@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import { ArrowDownLeft, ArrowUpRight, Wallet } from "lucide-react";
 import { SummaryCard } from "@/components/SummaryCard";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { AGE_BUCKET_LABEL, AGE_BUCKETS, formatINR, paiseCsv, toCsv, type AgeBucket, type PartyOwed } from "@technofluid/core";
 import { Badge, EmptyState, FilterPill, SearchInput, Segmented } from "@/components/ui";
@@ -31,6 +31,12 @@ export function MoneyOwedReportView() {
   const [search, setSearch] = useState("");
   const [drill, setDrill] = useState<{ kind: OpenListKind; bucket: AgeBucket | null } | null>(null);
   const r = state.status === "ready" ? state.data : null;
+  // The two cards at the top open their side of the list below and scroll down to it.
+  const listRef = useRef<HTMLDivElement>(null);
+  const showSide = (s: Side) => {
+    setSide(s);
+    requestAnimationFrame(() => listRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
 
   const parties = useMemo(() => {
     if (!r) return [];
@@ -67,12 +73,12 @@ export function MoneyOwedReportView() {
       {r ? (
         <>
           <div className="mb-8 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <SummaryCard icon={<ArrowDownLeft />} tone="success" label="Customers owe you" value={formatINR(r.owedToUsPaise)} sub={`${r.owedToUs.length} ${r.owedToUs.length === 1 ? "name" : "names"}`} onClick={() => setSide("owedToUs")} />
-            <SummaryCard icon={<ArrowUpRight />} tone="warning" label="You owe suppliers" value={formatINR(r.weOwePaise)} sub={`${r.weOwe.length} ${r.weOwe.length === 1 ? "name" : "names"}`} onClick={() => setSide("weOwe")} />
+            <SummaryCard icon={<ArrowDownLeft />} tone="success" label="Customers owe you" value={formatINR(r.owedToUsPaise)} sub={`${r.owedToUs.length} ${r.owedToUs.length === 1 ? "name" : "names"}`} onClick={() => showSide("owedToUs")} />
+            <SummaryCard icon={<ArrowUpRight />} tone="warning" label="You owe suppliers" value={formatINR(r.weOwePaise)} sub={`${r.weOwe.length} ${r.weOwe.length === 1 ? "name" : "names"}`} onClick={() => showSide("weOwe")} />
           </div>
 
           <h3 className="mb-1 text-title font-semibold text-ink">How long it's been unpaid</h3>
-          <p className="mb-3 text-label text-ink-muted">Unpaid invoices and bills by how old they are. Click an amount to see them; over 90 days is in red.</p>
+          <p className="mb-3 text-label text-ink-muted">Unpaid invoices, bills and the open ledger by how old they are. Click a name or an amount to see each one; over 90 days is in red.</p>
 
           <div className="overflow-x-auto rounded-sheet border border-line bg-surface">
             <table className="w-full text-body">
@@ -92,15 +98,17 @@ export function MoneyOwedReportView() {
               <tbody>
                 {(
                   [
-                    ["invoices", "Unpaid customer invoices", r.invoiceAgeing],
-                    ["bills", "Unpaid supplier bills", r.billAgeing],
+                    ["invoices", "Unpaid customer invoices", r.invoiceAgeing, null],
+                    ["bills", "Unpaid supplier bills", r.billAgeing, null],
+                    ["ledger", "Open ledger", r.ledgerAgeing, "Not against an invoice or bill: advances, opening balances, set-offs. A minus is their advance."],
                   ] as const
-                ).map(([kind, label, ageing]) => (
+                ).map(([kind, label, ageing, help]) => (
                   <tr key={kind} className={clsx("border-b border-line-row last:border-b-0", drill?.kind === kind && "bg-accent-50/50")}>
                     <th scope="row" className="px-4 py-3 text-left font-medium text-ink">
-                      <button type="button" onClick={() => setDrill({ kind, bucket: null })} className="hover:text-accent hover:underline">
+                      <button type="button" onClick={() => setDrill({ kind, bucket: null })} className="hover:text-accent hover:underline" title={help ?? undefined}>
                         {label}
                       </button>
+                      {help ? <span className="block text-caption font-normal text-ink-subtle">{help}</span> : null}
                     </th>
                     {AGE_BUCKETS.map((b) => (
                       <td key={b} className="num px-4 py-3 text-right whitespace-nowrap">
@@ -109,7 +117,7 @@ export function MoneyOwedReportView() {
                             type="button"
                             onClick={() => setDrill({ kind, bucket: b })}
                             title={`See the ones ${AGE_BUCKET_LABEL[b].toLowerCase()} old`}
-                            className={clsx("underline-offset-2 hover:underline", b === "90+" ? "font-semibold text-danger" : b === "61-90" ? "font-medium text-warning" : "text-ink")}
+                            className={clsx("underline-offset-2 hover:underline", ageing[b] < 0 ? "text-ink-muted" : b === "90+" ? "font-semibold text-danger" : b === "61-90" ? "font-medium text-warning" : "text-ink")}
                           >
                             {formatINR(ageing[b])}
                           </button>
@@ -125,7 +133,7 @@ export function MoneyOwedReportView() {
             </table>
           </div>
 
-          <div className="mt-10 mb-2 flex flex-wrap items-center gap-2">
+          <div ref={listRef} className="mt-10 mb-2 flex scroll-mt-4 flex-wrap items-center gap-2">
             <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch("")} placeholder="Party, invoice or bill no." className="w-64" aria-label="Search" />
             <Segmented
               value={side}

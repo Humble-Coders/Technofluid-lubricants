@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Plus, ReceiptIndianRupee } from "lucide-react";
+import { Plus, ReceiptIndianRupee, Hash } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { formatINR } from "@technofluid/core";
@@ -51,9 +51,14 @@ export function SalesScreen() {
       <PageHeader
         title="Sales & invoices"
         actions={
-          <Button variant="primary" icon={<Plus />} onClick={() => navigate("/sales/new")} disabled={noCompany}>
-            New sale
-          </Button>
+          <>
+            <Button icon={<Hash />} onClick={() => navigate("/sales/numbers")}>
+              Invoice numbers
+            </Button>
+            <Button variant="primary" icon={<Plus />} onClick={() => navigate("/sales/new")} disabled={noCompany}>
+              New sale
+            </Button>
+          </>
         }
         toolbar={
           <>

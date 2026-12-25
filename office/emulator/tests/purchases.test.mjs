@@ -143,7 +143,7 @@ after(async () => {
 describe("the shared rules table (purchase.cases.json) against the server's copy", () => {
   test("pricing, header and totals checks, references, bill-number keys, round-off, FY", () => {
     for (const c of CASES.price) {
-      const r = model.pricePurchase({ items: CASES.items, lines: c.input.lines, freightPaise: c.input.freightPaise, supplierStateCode: c.input.supplierState, sellerStateCode: CASES.seller, roundOffPaise: c.input.roundOffPaise });
+      const r = model.pricePurchase({ items: CASES.items, lines: c.input.lines, freightPaise: c.input.freightPaise, supplierStateCode: c.input.supplierState, sellerStateCode: CASES.seller, roundOffPaise: c.input.roundOffPaise, afterGstPaise: c.input.afterGstPaise ?? 0 });
       const got = !r.ok
         ? { errors: r.errors }
         : (() => {
@@ -238,10 +238,38 @@ describe("recording a bill", () => {
     const p = await status("purchases", r.purchaseId, "SYNCED");
     assert.equal(p.supplyType, "INTER");
     assert.equal(p.freight.igstPaise, 1_800);
+    // An older app's one freight amount is stored as one "Freight" charge.
+    assert.deepEqual(p.charges, [{ label: "Freight", amountPaise: 10_000 }]);
+    assert.deepEqual(p.afterGstCharges, []);
     assert.equal(p.totals.subtotalPaise, 1_244_558);
     const t = await txn(`purchase_${r.purchaseId}:bill`);
     assert.equal(net(t.legs), 0);
     assert.deepEqual(t.legs.map((l) => [l.type, l.amountPaise]), [["DEBIT", 1_244_558], ["DEBIT", 224_022], ["CREDIT", 1_468_580]]);
+  });
+
+  test("named charges: loading before GST is taxed, a toll after GST isn't; both go into the stock account", async () => {
+    // Like Paras's bill: 3,150 L at ₹147 = ₹4,63,050 + loading ₹300, IGST 18 % = ₹83,403, plus a ₹50 toll after GST.
+    const bill = {
+      billNo: "PPSI/944",
+      lines: [{ itemId: itemId("oil"), qtyMilli: 3_150_000, taxablePaise: 46_305_000, gstRateBp: 1800 }],
+      freightPaise: undefined,
+      charges: [{ label: "Loading", amountPaise: 30_000 }],
+      afterGstCharges: [{ label: "Toll", amountPaise: 5_000 }],
+    };
+    await rejectsWith(buy(accounts, oilBill(delhi, { ...bill, afterGstCharges: [{ label: " ", amountPaise: 5_000 }], supplierBillTotalPaise: 54_680_300 })), "invalid-argument", /needs a name/);
+    await rejectsWith(buy(accounts, oilBill(delhi, { ...bill, supplierBillTotalPaise: 54_675_300 })), "invalid-argument", /₹5,46,803 but/);
+    const r = await buy(accounts, oilBill(delhi, { ...bill, supplierBillTotalPaise: 54_680_300 }));
+    assert.equal(r.billTotalPaise, 54_680_300);
+    const p = await status("purchases", r.purchaseId, "SYNCED");
+    assert.deepEqual(p.charges, [{ label: "Loading", amountPaise: 30_000 }]);
+    assert.deepEqual(p.afterGstCharges, [{ label: "Toll", amountPaise: 5_000 }]);
+    assert.equal(p.freight.taxablePaise, 30_000);
+    assert.equal(p.totals.igstPaise, 8_340_300);
+    assert.equal(p.totals.afterGstPaise, 5_000);
+    assert.equal(p.totals.subtotalPaise, 46_340_000);
+    const t = await txn(`purchase_${r.purchaseId}:bill`);
+    assert.equal(net(t.legs), 0);
+    assert.deepEqual(t.legs.map((l) => [l.type, l.amountPaise]), [["DEBIT", 46_340_000], ["DEBIT", 8_340_300], ["CREDIT", 54_680_300]]);
   });
 
   test("goods already counted in stock: the books only, no stock line", async () => {

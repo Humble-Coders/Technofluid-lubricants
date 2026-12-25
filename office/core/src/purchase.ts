@@ -97,10 +97,12 @@ export interface PurchaseTotals {
   /** taxable + GST, before the round-off. */
   exactTotalPaise: number;
   roundOffPaise: number;
-  /** exact total + round-off — must equal the supplier's printed total. */
+  /** Charges after GST (no GST on them; 25 Dec 2026). */
+  afterGstPaise: number;
+  /** exact total + after-GST charges + round-off — must equal the supplier's printed total. */
   billTotalPaise: number;
   /**
-   * What goes into the inventory account: taxable (goods + freight) + round-off. The
+   * What goes into the inventory account: taxable (goods + freight) + after-GST charges + round-off. The
    * books then read DR inventory subtotal + DR input GST = CR supplier bill total.
    */
   subtotalPaise: number;
@@ -144,6 +146,8 @@ export interface PricePurchaseInput {
   supplierStateCode: string | null;
   sellerStateCode: string;
   roundOffPaise: number;
+  /** Charges after GST, in all (no GST on them); 0 / missing = none. */
+  afterGstPaise?: number;
 }
 
 export type PricedPurchase =
@@ -204,6 +208,7 @@ export function pricePurchase(input: PricePurchaseInput): PricedPurchase {
   });
   const f = input.freightPaise > 0 ? t.lines[input.lines.length]! : null;
   const roundOff = input.roundOffPaise;
+  const afterGst = input.afterGstPaise ?? 0;
   return {
     ok: true,
     lines,
@@ -219,8 +224,9 @@ export function pricePurchase(input: PricePurchaseInput): PricedPurchase {
       taxPaise: t.taxPaise,
       exactTotalPaise: t.exactTotalPaise,
       roundOffPaise: roundOff,
-      billTotalPaise: t.exactTotalPaise + roundOff,
-      subtotalPaise: t.taxablePaise + roundOff,
+      afterGstPaise: afterGst,
+      billTotalPaise: t.exactTotalPaise + afterGst + roundOff,
+      subtotalPaise: t.taxablePaise + afterGst + roundOff,
       byRate: t.byRate,
     },
   };

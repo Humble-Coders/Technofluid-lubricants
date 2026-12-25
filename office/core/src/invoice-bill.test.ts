@@ -133,6 +133,15 @@ describe("other cases", () => {
     expect(b.flags).toMatchObject({ isInterState: true, hasNotes: true, hasBank: false });
   });
 
+  it("named charges print as one row each (Freight charges, Loading charges)", () => {
+    const p = priceSale({ products, lines: [{ sku: "HYD", packs: 2, discountBp: 0 }], tier: "Dealer", sellerStateCode: "06", placeOfSupplyStateCode: "06", freightPaise: 50_000 });
+    if (!p.ok) throw new Error("no");
+    const charges = [{ label: "Freight", amountPaise: 30_000 }, { label: "Loading", amountPaise: 20_000 }];
+    const b = saleToHbeBill({ ...sale, lines: p.lines, freight: p.freight, charges, totals: p.totals }, { copyLabel: "Original Copy", printedAt });
+    expect(b.rows[1]!.cells).toMatchObject({ slNo: "2.", description: "Freight charges", amount: "300.00" });
+    expect(b.rows[2]!.cells).toMatchObject({ slNo: "3.", description: "Loading charges", amount: "200.00" });
+  });
+
   it("a walk-in prints the buyer typed at billing; a negative round-off prints as Less", () => {
     const b = saleToHbeBill(
       { ...sale, customer: { name: "Walk-in / cash customer", gstin: null, address: null, isWalkIn: true, buyer: { name: "Ravi Kumar", phone: "98765 43210", address: "Sector 12, Panipat" } }, totals: { ...sale.totals, roundOffPaise: -6 } },

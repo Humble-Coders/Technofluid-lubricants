@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import wordmark from "@/assets/logo-wordmark.png";
-import { Banner, Button, Card, Field, Input } from "@/components/ui";
+import { Banner, Button, Card, Field, Input, PasswordInput } from "@/components/ui";
 import { usingEmulators } from "@/lib/firebase";
 import { useSession } from "./session";
 
@@ -46,7 +46,7 @@ export function SignInScreen() {
               <Input id="email" type="email" autoComplete="username" autoFocus leading={<Mail />} invalid={!!errors.email} {...register("email")} />
             </Field>
             <Field label="Password" htmlFor="password" error={errors.password?.message}>
-              <Input id="password" type="password" autoComplete="current-password" leading={<LockKeyhole />} invalid={!!errors.password} {...register("password")} />
+              <PasswordInput id="password" autoComplete="current-password" leading={<LockKeyhole />} invalid={!!errors.password} {...register("password")} />
             </Field>
 
             {error ? <Banner tone="danger">{error}</Banner> : null}

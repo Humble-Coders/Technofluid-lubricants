@@ -81,7 +81,7 @@ function cleanEwb(raw: unknown): EwbInput {
   const x = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const s = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
   const d = x.distanceKm === undefined || x.distanceKm === null || x.distanceKm === "" ? 0 : Number(x.distanceKm);
-  return {transporterId: s(x.transporterId)?.toUpperCase() ?? null, transporterName: s(x.transporterName), vehicleNo: s(x.vehicleNo)?.replace(/[\s-]/g, "").toUpperCase() ?? null, distanceKm: d};
+  return {transporterId: s(x.transporterId)?.toUpperCase() ?? null, transporterName: s(x.transporterName), vehicleNo: s(x.vehicleNo)?.replace(/[\s-]/g, "").toUpperCase() ?? null, distanceKm: d, lrNo: s(x.lrNo)?.replace(/\s/g, "").toUpperCase() ?? null, lrDate: s(x.lrDate)};
 }
 
 export const saveEInvoiceSettings = onCall({region: "us-central1"}, async (request) => {
@@ -231,7 +231,7 @@ export const generateEInvoice = onCall({region: "us-central1", timeoutSeconds: 1
       await ref.set({einvoice: {...e, status: "FAILED", error: other, errorKind: "duplicate", failedAt: now, sendingAt: null}}, {merge: true});
       throw new HttpsError("failed-precondition", other);
     }
-    const ewb = r.ewbNo ? {status: "GENERATED", ewbNo: r.ewbNo, ewbDate: r.ewbDate, validTill: r.ewbValidTill, vehicleNo: ewbIn?.vehicleNo ?? null, transporterId: ewbIn?.transporterId ?? null, at: now, by} : null;
+    const ewb = r.ewbNo ? {status: "GENERATED", ewbNo: r.ewbNo, ewbDate: r.ewbDate, validTill: r.ewbValidTill, vehicleNo: ewbIn?.vehicleNo ?? null, transporterId: ewbIn?.transporterId ?? null, lrNo: ewbIn?.lrNo ?? null, lrDate: ewbIn?.lrNo ? ewbIn.lrDate ?? null : null, at: now, by} : null;
     await ref.set({
       einvoice: {
         status: "GENERATED", irn: r.irn, ackNo: r.ackNo, ackDate: r.ackDate, signedQr: r.signedQr,
@@ -263,7 +263,7 @@ export const generateEInvoice = onCall({region: "us-central1", timeoutSeconds: 1
     logger.error("E-way bill answer without a number", {saleId, answer: JSON.stringify(answer.data).slice(0, 2000)});
     throw new HttpsError("unknown", "The answer had no e-way bill number. Look it up on the e-way bill portal.");
   }
-  await ref.set({einvoice: {ewb: {status: "GENERATED", ewbNo: w.ewbNo, ewbDate: w.ewbDate, validTill: w.ewbValidTill, vehicleNo: ewbIn!.vehicleNo, transporterId: ewbIn!.transporterId, at: now, by, error: null}}}, {merge: true});
+  await ref.set({einvoice: {ewb: {status: "GENERATED", ewbNo: w.ewbNo, ewbDate: w.ewbDate, validTill: w.ewbValidTill, vehicleNo: ewbIn!.vehicleNo, transporterId: ewbIn!.transporterId, lrNo: ewbIn!.lrNo ?? null, lrDate: ewbIn!.lrNo ? ewbIn!.lrDate ?? null : null, at: now, by, error: null}}}, {merge: true});
   return {ewbNo: w.ewbNo, validTill: w.ewbValidTill, test: answer.test};
 });
 

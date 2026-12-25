@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Plus, Trash2, UserRound } from "lucide-react";
+import { Plus, Trash2, UserRound, Hash, FileInput } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import {
@@ -36,13 +36,15 @@ import { useEntities, useEntityBalances } from "@/hooks/useEntities";
 import { useRegisters } from "@/hooks/useMoney";
 import { useProducts } from "@/hooks/useProducts";
 import { useStaff } from "@/features/auth/session";
-import { useCompany, useNextInvoiceNo, useSale, useSalesPaid } from "@/hooks/useSales";
+import { useCompany, useInvoiceSeries, useSkippedNumbers, useSale, useSalesPaid } from "@/hooks/useSales";
+import { InvoiceNumberChoice, NO_CHOICE, OutsideBillPanel, readChoice, type NumberChoiceState } from "./InvoiceNumberChoice";
 import { cancelAccess } from "@/lib/access";
 import { useStockItems } from "@/hooks/useStock";
 import type { EntityRow } from "@/services/entityService";
 import type { Product } from "@/services/productService";
 import { createSale, editSale, type SaleRow } from "@/services/saleService";
 import { newRequestId } from "@/services/stockService";
+import { ChargesEditor, chargesFromRows, rowsFromCharges, type ChargeRow } from "@/components/ChargesEditor";
 import { SearchPicker } from "./SearchPicker";
 import { MissingTaxDetails, hasFullHsn } from "./MissingTaxDetails";
 
@@ -167,9 +169,17 @@ export function NewSaleScreen() {
   const [invoiceDate, setInvoiceDate] = useState(today);
   const [lines, setLines] = useState<Line[]>([{ key: 0, ...EMPTY_LINE }]);
   const [nextKey, setNextKey] = useState(1);
-  const [freight, setFreight] = useState("");
+  // Charges before GST (freight, loading…), taxed at the goods' rate.
+  const [chargeRows, setChargeRows] = useState<ChargeRow[]>(() => rowsFromCharges([]));
   const [pays, setPays] = useState<Pay[]>([]);
   const [note, setNote] = useState("");
+  // Admin: choose this invoice's number (forward only; skipped numbers are logged).
+  const [numberChoice, setNumberChoice] = useState<NumberChoiceState>(NO_CHOICE);
+  // Admin: record a bill already issued outside the app under its (skipped) number.
+  const [outsideSeq, setOutsideSeq] = useState<number | null>(() => {
+    const o = Number(new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("outside"));
+    return Number.isInteger(o) && o > 0 ? o : null;
+  });
   const [buyerName, setBuyerName] = useState("");
   const [buyerPhone, setBuyerPhone] = useState("");
   const [buyerAddress, setBuyerAddress] = useState("");
@@ -206,7 +216,7 @@ export function NewSaleScreen() {
     }));
     setLines(ls.length ? ls : [{ key: 0, ...EMPTY_LINE }]);
     setNextKey(ls.length + 1);
-    setFreight(orig.freight ? String(orig.freight.taxablePaise / 100) : "");
+    setChargeRows(rowsFromCharges(orig.charges));
     setNote(orig.note ?? "");
     setBuyerName(orig.customer.buyer?.name ?? "");
     setBuyerPhone(orig.customer.buyer?.phone ?? "");
@@ -225,9 +235,28 @@ export function NewSaleScreen() {
   const tier = customer?.priceTier ?? null;
   const placeOfSupply = customer ? (customer.isWalkIn ? (seller?.stateCode ?? null) : customer.address.stateCode) : null;
   const filled = lines.filter((l) => l.product);
-  const freightPaise = paiseOf(freight);
+  const charged = chargesFromRows(chargeRows);
+  const freightPaise = charged.totalPaise;
   const payments = pays.map((p) => ({ registerId: p.registerId, amountPaise: paiseOf(p.amount) }));
-  const nextInvoiceNo = useNextInvoiceNo(invoiceDate, seller?.invoicePrefix ?? null);
+  const series = useInvoiceSeries(invoiceDate, seller?.invoicePrefix ?? null, seller?.invoiceFormat ?? null);
+  const skippedNumbers = useSkippedNumbers(invoiceDate, isAdmin && !changeId);
+  const reuseContext = { unused: skippedNumbers.unused, today, invoiceDate };
+  const chosen = readChoice(numberChoice, series, reuseContext);
+  const toRecord = skippedNumbers.outside;
+  const outsideNo = outsideSeq !== null && series ? series.numberOf(outsideSeq) : null;
+  const nextInvoiceNo = outsideNo ?? chosen.no;
+  // Another financial year = another series: start the choice again.
+  const seriesFy = series?.fy ?? null;
+  const [firstFy, setFirstFy] = useState<string | null>(null);
+  useEffect(() => {
+    if (!seriesFy) return;
+    if (firstFy === null) return setFirstFy(seriesFy);
+    if (firstFy !== seriesFy) {
+      setNumberChoice(NO_CHOICE);
+      setOutsideSeq(null);
+      setFirstFy(seriesFy);
+    }
+  }, [seriesFy, firstFy]);
   const dispatch = cleanDispatch({ transport, vehicleNo, station, ewayBillNo });
   const shipTo = shipElsewhere && !customer?.isWalkIn ? cleanShipTo({ ...ship, stateCode: ship.stateCode || placeOfSupply || "" }) : null;
   const buyer = customer?.isWalkIn ? cleanWalkInBuyer({ name: buyerName, phone: buyerPhone, address: buyerAddress }) : null;
@@ -295,6 +324,9 @@ export function NewSaleScreen() {
     if (changing && !prefilled) return "Loading the invoice…";
     if (company.status === "ready" && !seller) return "The company details aren't set up yet. An Admin must fill them in under Settings.";
     if (!customer) return "Choose a customer.";
+    if (charged.error) return `Charges: ${charged.error}`;
+    if (outsideSeq === null && chosen.problem) return `Invoice number: ${chosen.problem}`;
+    if (outsideSeq !== null && !toRecord.includes(outsideSeq)) return "Choose which outside bill this is (a number skipped as issued outside this app, not entered yet).";
     const head = saleError({ customerEntityId: customer.id, priceTier: tier, placeOfSupplyStateCode: placeOfSupply, invoiceDate, lineCount: filled.length, freightPaise, payments, note: note.trim() || null }, today);
     if (head) return SALE_ERROR_TEXT[head];
     if (lines.some((l) => !l.product && (l.packs !== "1" || l.discount))) return "A line has no product. Pick one or remove the line.";
@@ -333,7 +365,13 @@ export function NewSaleScreen() {
         customerEntityId: customer.id,
         invoiceDate,
         lines: lineInputs(),
+        charges: charged.charges,
         freightPaise,
+        ...(outsideSeq !== null
+          ? { outsideSeq }
+          : chosen.reuse && chosen.seq !== null
+            ? { reuseSeq: chosen.seq, numberReason: numberChoice.reason.trim(), reuseConfirmed: numberChoice.confirmed }
+            : chosen.seq !== null ? { invoiceSeq: chosen.seq, numberReason: numberChoice.reason.trim(), skipKind: numberChoice.kind } : {}),
         payments,
         note: note.trim() || null,
         walkInBuyer: buyer,
@@ -370,7 +408,7 @@ export function NewSaleScreen() {
               <div className="space-y-1 text-label">
                 <Row label="Value before discount" value={t ? formatINR(t.grossPaise) : "-"} />
                 {t && t.discountPaise > 0 ? <Row label="Discount" value={`−${formatINR(t.discountPaise)}`} /> : null}
-                {priced?.ok && priced.freight ? <Row label="Freight" value={formatINR(priced.freight.taxablePaise)} /> : null}
+                {priced?.ok && priced.freight ? charged.charges.map((c, i) => <Row key={i} label={c.label} value={formatINR(c.amountPaise)} />) : null}
                 <Row label="Taxable value" value={t ? formatINR(t.taxablePaise) : "-"} strong />
                 {t && t.supplyType === "INTRA_STATE" ? (
                   <>
@@ -413,7 +451,7 @@ export function NewSaleScreen() {
                   Cancel
                 </Button>
                 <Button variant="primary" className="flex-1" onClick={() => void save()} loading={busy} disabled={Boolean(problem)}>
-                  {busy ? "Saving…" : changing ? "Save as new invoice" : "Save invoice"}
+                  {busy ? "Saving…" : outsideNo ? `Save record of ${outsideNo}` : chosen.seq !== null && chosen.no ? `Save as ${chosen.no}` : changing ? "Save as new invoice" : "Save invoice"}
                 </Button>
               </div>
             </>
@@ -519,9 +557,7 @@ export function NewSaleScreen() {
           <Field label="Invoice date" htmlFor="ns-date">
             <Input id="ns-date" type="date" value={invoiceDate} max={today} onChange={(e) => e.target.value && setInvoiceDate(e.target.value)} />
           </Field>
-          <Field label="Freight charged (before GST)" htmlFor="ns-freight" help="Taxed at the goods' GST rate.">
-            <MoneyInput id="ns-freight" value={freight} onChange={(e) => setFreight(e.target.value)} placeholder="0" />
-          </Field>
+          <ChargesEditor id="ns-charges" title="Charges before GST" help="GST added at the goods' rate" rows={chargeRows} onChange={setChargeRows} error={charged.error} />
           <Field label="Note on the invoice" htmlFor="ns-note">
             <Input id="ns-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="Optional, e.g. vehicle no., order ref." />
           </Field>
@@ -570,12 +606,26 @@ export function NewSaleScreen() {
           badge={loading ? <Spinner /> : null}
           subtitle={
             nextInvoiceNo ? (
-              <span title="The number is given when the invoice is saved. If someone else saves one first, this one takes the next number.">
-                {changing ? "New invoice no." : "Invoice no."} <span className="num font-medium text-ink">{nextInvoiceNo}</span> (given on save)
+              <span title={outsideNo ? "The number of the bill issued outside the app that you're entering." : chosen.seq !== null ? "The number you chose. If it gets used before you save, saving is refused and nothing is lost." : "The number is given when the invoice is saved. If someone else saves one first, this one takes the next number."}>
+                {changing ? "New invoice no." : "Invoice no."} <span className="num font-medium text-ink">{nextInvoiceNo}</span> {outsideNo ? "(bill issued outside the app)" : chosen.reuse && chosen.seq !== null ? "(a skipped number, used after all)" : chosen.seq !== null ? (chosen.problem ? "(chosen by you, finish below)" : "(chosen by you)") : "(given on save)"}
               </span>
             ) : undefined
           }
         />
+        {outsideSeq === null ? <InvoiceNumberChoice series={series} value={numberChoice} onChange={setNumberChoice} reuse={reuseContext} /> : null}
+        {isAdmin && series && !numberChoice.open && outsideSeq === null ? (
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" icon={<Hash />} onClick={() => setNumberChoice({ ...NO_CHOICE, open: true })}>
+              Change number
+            </Button>
+            {toRecord.length ? (
+              <Button size="sm" variant="secondary" icon={<FileInput />} onClick={() => setOutsideSeq(toRecord[0]!)}>
+                Enter an old bill
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {outsideSeq !== null && series ? <OutsideBillPanel series={series} seq={outsideSeq} options={toRecord} onChange={setOutsideSeq} /> : null}
 
         {!customer ? (
           <button
@@ -864,7 +914,7 @@ function changesFrom(o: SaleRow, n: ChangedSale): string[] {
     }
   }
   for (const [sku, x] of now) if (!was.has(sku)) out.push(`Added: ${x.name} (${sku}), ${x.packs} pack${x.packs === 1 ? "" : "s"}`);
-  if (n.freightPaise !== (o.freight?.taxablePaise ?? 0)) out.push(`Freight: ${formatINR(o.freight?.taxablePaise ?? 0)} → ${formatINR(n.freightPaise)}`);
+  if (n.freightPaise !== (o.freight?.taxablePaise ?? 0)) out.push(`Charges: ${formatINR(o.freight?.taxablePaise ?? 0)} → ${formatINR(n.freightPaise)}`);
   if ((n.note ?? "") !== (o.note ?? "")) out.push("Note changed");
   if ((n.buyerName ?? "") !== (o.customer.buyer?.name ?? "")) out.push("Buyer details changed");
   if (JSON.stringify(n.dispatch ?? null) !== JSON.stringify(o.dispatch ?? null) && (n.dispatch || o.dispatch)) out.push("Dispatch details changed");

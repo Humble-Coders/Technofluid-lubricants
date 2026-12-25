@@ -1,6 +1,7 @@
 import { FirebaseError } from "firebase/app";
 import { collection, doc, onSnapshot, orderBy, query, where, type DocumentData, type Unsubscribe } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
+import { storedCharges, type Charge } from "@technofluid/core";
 import type { PricedPurchaseLine, PurchaseFreight, PurchaseLineInput, PurchasePaymentInput, PurchaseSupplyType, PurchaseTotals } from "@technofluid/core";
 import { db, functions } from "@/lib/firebase";
 import { friendlyError } from "./callErrors";
@@ -23,6 +24,10 @@ export interface PurchaseRow {
   supplyType: PurchaseSupplyType;
   lines: (PricedPurchaseLine & { lineCostPaise?: number })[];
   freight: PurchaseFreight | null;
+  /** Before-GST charges by name (older bills: one "Freight"). */
+  charges: Charge[];
+  /** After-GST charges (no GST on them). */
+  afterGstCharges: Charge[];
   totals: PurchaseTotals;
   billTotalPaise: number;
   payments: { registerId: string; kind: "CASH" | "BANK"; name: string; amountPaise: number; hlTxnId: string | null; carried?: boolean }[];
@@ -57,6 +62,8 @@ export function toPurchase(id: string, d: DocumentData): PurchaseRow {
     supplyType: d.supplyType === "INTER" || d.supplyType === "NONE" ? d.supplyType : "INTRA",
     lines: Array.isArray(d.lines) ? d.lines : [],
     freight: d.freight ?? null,
+    charges: storedCharges(d.charges, d.freight?.taxablePaise),
+    afterGstCharges: storedCharges(d.afterGstCharges, 0),
     totals: d.totals,
     billTotalPaise: Number(d.billTotalPaise ?? d.totals?.billTotalPaise ?? 0),
     payments: Array.isArray(d.payments) ? d.payments : [],
@@ -129,6 +136,10 @@ export interface CreatePurchaseInput {
   billDate: string;
   /** billText = the line's description as printed, when it was filled from a bill photo (the item chosen is remembered for next time). */
   lines: (PurchaseLineInput & { billText?: string })[];
+  /** Named charges before GST (freight, loading…) and after GST (no GST); empty = none. */
+  charges: Charge[];
+  afterGstCharges: Charge[];
+  /** The before-GST charges' total, for a server from before named charges (it reads only this). */
   freightPaise: number;
   roundOffPaise: number;
   /** The total printed on the supplier's bill — the save is refused unless ours matches. */

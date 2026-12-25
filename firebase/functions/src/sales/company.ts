@@ -65,6 +65,7 @@ export const saveCompanyProfile = onCall({region: "us-central1"}, async (request
     stateCode,
     updatedBy: {uid: caller.uid, name: caller.name},
     updatedAt: FieldValue.serverTimestamp(),
-  });
+    // merge: keeps what other screens own here (the invoice number format, 25 Dec 2026).
+  }, {merge: true});
   return {saved: true, stateCode};
 });

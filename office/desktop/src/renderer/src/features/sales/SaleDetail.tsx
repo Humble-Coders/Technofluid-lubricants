@@ -1,5 +1,8 @@
 import clsx from "clsx";
 import { PaidSummary } from "@/components/PaidSummary";
+import { skippedText } from "@technofluid/core";
+import { SKIP_KIND_CARDS } from "./InvoiceNumberChoice";
+import { ChargesLabel } from "@/components/ChargesEditor";
 import { Ban, IndianRupee, PencilLine } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
@@ -118,6 +121,31 @@ export function SaleDetail() {
         {s.lines.some((l) => l.manualPrice) ? (
           <Banner tone="info">
             The price of {s.lines.filter((l) => l.manualPrice).map((l) => `${l.productName} · ${l.packLabel}`).join(", ")} was typed by an Admin for this sale (no price on the price list).
+          </Banner>
+        ) : null}
+        {s.reusedNumber ? (
+          <Banner tone="warning" title="A skipped number, used after all">
+            This number was skipped as not used on {s.reusedNumber.skippedOn}, then given to this invoice by {s.reusedNumber.by || "an Admin"} in the same month. Reason: {s.reusedNumber.reason}.{" "}
+            <Link className="font-medium underline" to="/sales/numbers">
+              See all invoice numbers
+            </Link>
+          </Banner>
+        ) : null}
+        {s.outsideBill ? (
+          <Banner tone="info" title="Bill issued outside the app">
+            This is a record of a bill made outside the app (old software or hand-written) under its own number, entered by {s.outsideBill.recordedBy || "an Admin"} so its stock and money are in the books.{" "}
+            <Link className="font-medium underline" to="/sales/numbers">
+              See all invoice numbers
+            </Link>
+          </Banner>
+        ) : null}
+        {s.numbering ? (
+          <Banner tone="info" title="Number chosen by an Admin">
+            {s.numbering.chosenBy || "An Admin"} chose this number. Skipped: {skippedText(s.numbering.skipped)}
+            {s.numbering.skipKind ? `, ${SKIP_KIND_CARDS[s.numbering.skipKind].title.toLowerCase()}` : ""}. Reason: {s.numbering.reason}.{" "}
+            <Link className="font-medium underline" to="/sales/numbers">
+              See all invoice numbers
+            </Link>
           </Banner>
         ) : null}
         {s.replaces ? (
@@ -276,7 +304,9 @@ export function SaleDetail() {
                 {s.freight ? (
                   <Tr>
                     <Td />
-                    <Td colSpan={5}>Freight</Td>
+                    <Td colSpan={5}>
+                      <ChargesLabel charges={s.charges} />
+                    </Td>
                     <Td num>{formatINR(s.freight.taxablePaise)}</Td>
                     <Td num>{formatRate(s.freight.gstRateBp)}</Td>
                     <Td num>{formatINR(s.freight.totalPaise)}</Td>

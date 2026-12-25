@@ -33,7 +33,7 @@ export function EInvoicePanel({ sale }: { sale: SaleRow }) {
   const e = sale.einvoice;
   const needsEwb = sale.totals.grandTotalPaise > EWB_FROM_PAISE;
   const [withEwb, setWithEwb] = useState(needsEwb);
-  const [ewb, setEwb] = useState<EwbDetails>({ transporterId: "", transporterName: sale.dispatch?.transport ?? "", vehicleNo: sale.dispatch?.vehicleNo ?? "", distanceKm: "" });
+  const [ewb, setEwb] = useState<EwbDetails>({ transporterId: "", transporterName: sale.dispatch?.transport ?? "", vehicleNo: sale.dispatch?.vehicleNo ?? "", distanceKm: "", lrNo: "", lrDate: sale.invoiceDate });
   const [problems, setProblems] = useState<string[] | null>(null);
   const [needed, setNeeded] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
@@ -115,7 +115,7 @@ export function EInvoicePanel({ sale }: { sale: SaleRow }) {
                 <>
                   <dt className="text-ink-muted">E-way bill</dt>
                   <dd className="num text-ink">
-                    {e.ewb.ewbNo} {e.ewb.validTill ? `· valid till ${e.ewb.validTill}` : ""} {e.ewb.vehicleNo ? `· ${e.ewb.vehicleNo}` : "· vehicle to be added by the transporter"}
+                    {e.ewb.ewbNo} {e.ewb.validTill ? `· valid till ${e.ewb.validTill}` : ""} {e.ewb.vehicleNo ? `· ${e.ewb.vehicleNo}` : "· vehicle to be added by the transporter"} {e.ewb.lrNo ? `· LR ${e.ewb.lrNo}` : ""}
                   </dd>
                 </>
               ) : e?.ewb?.status === "CANCELLED" ? (
@@ -276,6 +276,12 @@ function EwbFields({ value, onChange }: { value: EwbDetails; onChange: (v: EwbDe
       </Field>
       <Field label="Distance (km)" htmlFor="ewb-km" help="Empty or 0 = worked out from the PIN codes.">
         <Input id="ewb-km" value={value.distanceKm} onChange={set("distanceKm")} inputMode="numeric" placeholder="0" className="num" />
+      </Field>
+      <Field label="LR / GR number" htmlFor="ewb-lr" optional help="The transporter's lorry receipt, if you have it.">
+        <Input id="ewb-lr" value={value.lrNo} onChange={set("lrNo")} placeholder="e.g. 077" maxLength={15} />
+      </Field>
+      <Field label="LR date" htmlFor="ewb-lrdate" optional>
+        <Input id="ewb-lrdate" type="date" value={value.lrDate} onChange={set("lrDate")} disabled={!value.lrNo.trim()} />
       </Field>
     </div>
   );

@@ -40,6 +40,7 @@ describe("purchase rules (purchase.cases.json)", () => {
         supplierStateCode: c.input.supplierState,
         sellerStateCode: cases.seller,
         roundOffPaise: c.input.roundOffPaise,
+        afterGstPaise: (c.input as { afterGstPaise?: number }).afterGstPaise ?? 0,
       });
       expect(project(r, "byRate" in c.expect)).toEqual(c.expect);
     });

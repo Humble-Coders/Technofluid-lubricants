@@ -1,5 +1,6 @@
 import clsx from "clsx";
 import { PaidSummary } from "@/components/PaidSummary";
+import { ChargesLabel } from "@/components/ChargesEditor";
 import { Ban, IndianRupee, PencilLine } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -178,7 +179,9 @@ export function PurchaseDetail() {
               {p.freight ? (
                 <Tr>
                   <Td />
-                  <Td colSpan={2}>Freight</Td>
+                  <Td colSpan={2}>
+                    <ChargesLabel charges={p.charges} />
+                  </Td>
                   <Td num>{formatINR(p.freight.taxablePaise)}</Td>
                   <Td num>{formatRate(p.freight.gstRateBp)}</Td>
                   <Td num>{formatINR(p.freight.totalPaise)}</Td>
@@ -190,7 +193,7 @@ export function PurchaseDetail() {
           <div className="mt-4 flex items-start justify-between gap-8">
             <div className="min-w-0 flex-1">{p.note ? <p className="selectable text-body text-ink-muted">Note: {p.note}</p> : null}</div>
             <div className="w-80 shrink-0 space-y-1.5">
-              <Line label="Value before GST (incl. freight)" value={formatINR(t.taxablePaise)} />
+              <Line label={p.freight ? "Value before GST (incl. charges)" : "Value before GST"} value={formatINR(t.taxablePaise)} />
               {t.supplyType === "INTRA" ? (
                 <>
                   <Line label="Input CGST" value={formatINR(t.cgstPaise)} />
@@ -201,6 +204,9 @@ export function PurchaseDetail() {
               ) : (
                 <Line label="GST" value="none" />
               )}
+              {p.afterGstCharges.map((c, i) => (
+                <Line key={i} label={`${c.label} (no GST)`} value={formatINR(c.amountPaise)} />
+              ))}
               {t.roundOffPaise ? <Line label="Round off" value={`${t.roundOffPaise > 0 ? "+" : "−"}${formatINR(Math.abs(t.roundOffPaise))}`} /> : null}
               <div className="flex items-baseline justify-between gap-4 border-t border-line pt-2">
                 <span className="font-semibold text-ink">Bill total</span>

@@ -73,9 +73,12 @@ export interface EwbDetails {
   transporterName: string;
   vehicleNo: string;
   distanceKm: string;
+  /** Transporter's LR / GR number and date (YYYY-MM-DD); optional. */
+  lrNo: string;
+  lrDate: string;
 }
 
-const ewbBody = (e: EwbDetails) => ({ transporterId: e.transporterId, transporterName: e.transporterName, vehicleNo: e.vehicleNo, distanceKm: e.distanceKm.trim() === "" ? 0 : Number(e.distanceKm) });
+const ewbBody = (e: EwbDetails) => ({ transporterId: e.transporterId, transporterName: e.transporterName, vehicleNo: e.vehicleNo, distanceKm: e.distanceKm.trim() === "" ? 0 : Number(e.distanceKm), lrNo: e.lrNo, lrDate: e.lrNo.trim() ? e.lrDate : "" });
 
 export const checkEInvoice = (saleId: string, ewb: EwbDetails | null) =>
   call<{ needed: boolean; problems: string[] }>("generateEInvoice", { saleId, action: "check", withEwb: Boolean(ewb), ...(ewb ? { ewb: ewbBody(ewb) } : {}) });

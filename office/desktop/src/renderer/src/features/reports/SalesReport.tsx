@@ -31,7 +31,7 @@ export function SalesReportView() {
         const who = customer ? r.customers.find((c) => c.entityId === customer)?.name : null;
         const rows: (string | number | null)[][] = [[h1, h2, "Packs", "Litres", "Kg", "Pieces", "Taxable", "GST", "Total"]];
         for (const x of r.rows) rows.push([x.label, x.detail, x.packs, x.qtyMilli.L !== undefined ? milliCsv(x.qtyMilli.L) : null, x.qtyMilli.kg !== undefined ? milliCsv(x.qtyMilli.kg) : null, x.qtyMilli.piece !== undefined ? milliCsv(x.qtyMilli.piece) : null, paiseCsv(x.taxablePaise), paiseCsv(x.gstPaise), paiseCsv(x.totalPaise)]);
-        rows.push(["Freight", null, null, null, null, null, paiseCsv(r.freight.taxablePaise), paiseCsv(r.freight.gstPaise), paiseCsv(r.freight.totalPaise)]);
+        rows.push(["Freight & other charges", null, null, null, null, null, paiseCsv(r.freight.taxablePaise), paiseCsv(r.freight.gstPaise), paiseCsv(r.freight.totalPaise)]);
         rows.push(["Round-off", null, null, null, null, null, null, null, paiseCsv(r.roundOffPaise)]);
         rows.push(["Total", `${r.invoiceCount} invoices${r.cancelledCount ? `, ${r.cancelledCount} cancelled left out` : ""}`, null, null, null, null, paiseCsv(r.totals.taxablePaise), paiseCsv(r.totals.gstPaise), paiseCsv(r.totals.totalPaise)]);
         return { fileName: `Sales by ${groupBy} ${from} to ${to}${who ? ` ${who}` : ""}`, text: toCsv(rows) };
@@ -59,7 +59,7 @@ export function SalesReportView() {
           <SummaryCards className="mb-8">
             <SummaryCard icon={<IndianRupee />} tone="brand" label="Total sold (with GST)" value={formatINR(r.totals.totalPaise)} sub={from === to ? `On ${from}` : `${from} to ${to}`} />
             <SummaryCard icon={<ReceiptIndianRupee />} tone="info" label="Invoices" value={String(r.invoiceCount)} sub={r.cancelledCount ? `${r.cancelledCount} cancelled, not counted` : "None cancelled"} />
-            <SummaryCard icon={<Package />} label="Before GST" value={formatINR(r.totals.taxablePaise)} sub="What the goods and freight came to" />
+            <SummaryCard icon={<Package />} label="Before GST" value={formatINR(r.totals.taxablePaise)} sub="What the goods and charges came to" />
             <SummaryCard icon={<Percent />} label="GST" value={formatINR(r.totals.gstPaise)} sub="Tax collected on these sales" />
           </SummaryCards>
 
@@ -97,7 +97,7 @@ export function SalesReportView() {
                   ))}
                   <Tr>
                     <Td muted colSpan={4}>
-                      Freight
+                      Freight &amp; other charges
                     </Td>
                     <Td num muted>
                       {formatINR(r.freight.taxablePaise)}

@@ -1,0 +1,49 @@
+{
+  "about": "Choosing an invoice number and accounting for every number. Run by core (vitest) and the server copy (emulator tests).",
+  "choice": [
+    { "case": "the next number is fine on an invoice", "input": { "lastSeq": 7, "wantSeq": 8, "reason": "", "prefix": "TF", "fy": "2026-27" }, "expect": { "code": null, "skipped": null } },
+    { "case": "Settings must move it", "input": { "lastSeq": 7, "wantSeq": 8, "reason": "x", "prefix": "TF", "fy": "2026-27", "mustMove": true }, "expect": { "code": "SAME_AS_NEXT", "skipped": null } },
+    { "case": "jumping ahead skips the numbers between", "input": { "lastSeq": 7, "wantSeq": 12, "reason": "Continue from the old software", "prefix": "TF", "fy": "2026-27", "skipKind": "OUTSIDE" }, "expect": { "code": null, "skipped": { "fromSeq": 8, "toSeq": 11, "fromNo": "TF/2026-27/0008", "toNo": "TF/2026-27/0011", "count": 4 } } },
+    { "case": "a jump must say what the skipped numbers were", "input": { "lastSeq": 7, "wantSeq": 12, "reason": "Continue from the old software", "prefix": "TF", "fy": "2026-27" }, "expect": { "code": "NO_SKIP_KIND", "skipped": null } },
+    { "case": "a jump needs a reason", "input": { "lastSeq": 7, "wantSeq": 12, "reason": " ok ", "prefix": "TF", "fy": "2026-27" }, "expect": { "code": "NO_REASON", "skipped": null } },
+    { "case": "never back to a used number", "input": { "lastSeq": 7, "wantSeq": 7, "reason": "Typing it again", "prefix": "TF", "fy": "2026-27" }, "expect": { "code": "ALREADY_USED", "skipped": null } },
+    { "case": "never back to a skipped number", "input": { "lastSeq": 11, "wantSeq": 9, "reason": "Fill the gap", "prefix": "TF", "fy": "2026-27" }, "expect": { "code": "ALREADY_USED", "skipped": null } },
+    { "case": "not a whole number", "input": { "lastSeq": 7, "wantSeq": 8.5, "reason": "", "prefix": "TF", "fy": "2026-27" }, "expect": { "code": "NOT_A_NUMBER", "skipped": null } },
+    { "case": "a big jump is allowed (continuing from old software)", "input": { "lastSeq": 9, "wantSeq": 2020, "reason": "Old software's last invoice was 2019", "prefix": "TF", "fy": "2026-27", "skipKind": "OUTSIDE" }, "expect": { "code": null, "skipped": { "fromSeq": 10, "toSeq": 2019, "fromNo": "TF/2026-27/0010", "toNo": "TF/2026-27/2019", "count": 2010 } } },
+    { "case": "longer than 16 characters", "input": { "lastSeq": 99990, "wantSeq": 100001, "reason": "Continue from the old software", "prefix": "TF", "fy": "2026-27" }, "expect": { "code": "TOO_LONG", "skipped": null } }
+  ],
+  "register": [
+    { "case": "every number accounted for", "invoices": [{ "seq": 1, "cancelled": false }, { "seq": 2, "cancelled": true }, { "seq": 6, "cancelled": false }], "skips": [{ "fromSeq": 3, "toSeq": 5 }], "lastSeq": 6, "expect": { "fromSeq": 1, "toSeq": 6, "total": 6, "cancelled": 4, "cancelledInvoices": 1, "skipped": 3, "outside": 0, "net": 2, "unaccounted": [], "duplicates": [] } },
+    { "case": "next number moved ahead in Settings, not used yet", "invoices": [{ "seq": 1, "cancelled": false }], "skips": [{ "fromSeq": 2, "toSeq": 9 }], "lastSeq": 9, "expect": { "fromSeq": 1, "toSeq": 9, "total": 9, "cancelled": 8, "cancelledInvoices": 0, "skipped": 8, "outside": 0, "net": 1, "unaccounted": [], "duplicates": [] } },
+    { "case": "a gap with no record is reported", "invoices": [{ "seq": 1, "cancelled": false }, { "seq": 3, "cancelled": false }], "skips": [], "lastSeq": 3, "expect": { "fromSeq": 1, "toSeq": 3, "total": 3, "cancelled": 1, "cancelledInvoices": 0, "skipped": 0, "outside": 0, "net": 2, "unaccounted": [2], "duplicates": [] } },
+    { "case": "numbers made in the old software count as issued, not cancelled", "invoices": [{ "seq": 458, "cancelled": false }], "skips": [{ "fromSeq": 1, "toSeq": 457, "kind": "OUTSIDE" }], "lastSeq": 458, "expect": { "fromSeq": 1, "toSeq": 458, "total": 458, "cancelled": 0, "cancelledInvoices": 0, "skipped": 0, "outside": 457, "net": 458, "unaccounted": [], "duplicates": [] } },
+    { "case": "nothing yet", "invoices": [], "skips": [], "lastSeq": 0, "expect": { "fromSeq": null, "toSeq": null, "total": 0, "cancelled": 0, "cancelledInvoices": 0, "skipped": 0, "outside": 0, "net": 0, "unaccounted": [], "duplicates": [] } }
+  ],
+  "reuse": [
+    { "case": "same month, reason, confirmed: fine", "input": { "skip": { "kind": "UNUSED", "day": "2026-12-03" }, "onInvoice": false, "today": "2026-12-25", "invoiceDate": "2026-12-24", "reason": "Skipped by mistake", "confirmed": true }, "expect": null },
+    { "case": "only numbers skipped as not used", "input": { "skip": { "kind": "OUTSIDE", "day": "2026-12-03" }, "onInvoice": false, "today": "2026-12-25", "invoiceDate": "2026-12-24", "reason": "Skipped by mistake", "confirmed": true }, "expect": "NOT_SKIPPED_UNUSED" },
+    { "case": "a number never skipped", "input": { "skip": null, "onInvoice": false, "today": "2026-12-25", "invoiceDate": "2026-12-24", "reason": "Skipped by mistake", "confirmed": true }, "expect": "NOT_SKIPPED_UNUSED" },
+    { "case": "already on an invoice", "input": { "skip": { "kind": "UNUSED", "day": "2026-12-03" }, "onInvoice": true, "today": "2026-12-25", "invoiceDate": "2026-12-24", "reason": "Skipped by mistake", "confirmed": true }, "expect": "ALREADY_ON_INVOICE" },
+    { "case": "skipped last month: its GSTR-1 may show it cancelled", "input": { "skip": { "kind": "UNUSED", "day": "2026-11-30" }, "onInvoice": false, "today": "2026-12-01", "invoiceDate": "2026-12-01", "reason": "Skipped by mistake", "confirmed": true }, "expect": "OLD_MONTH" },
+    { "case": "invoice dated last month", "input": { "skip": { "kind": "UNUSED", "day": "2026-12-01" }, "onInvoice": false, "today": "2026-12-02", "invoiceDate": "2026-11-30", "reason": "Skipped by mistake", "confirmed": true }, "expect": "DATE_MONTH" },
+    { "case": "needs a reason", "input": { "skip": { "kind": "UNUSED", "day": "2026-12-03" }, "onInvoice": false, "today": "2026-12-25", "invoiceDate": "2026-12-24", "reason": "oops", "confirmed": true }, "expect": "NO_REASON" },
+    { "case": "needs the confirmation", "input": { "skip": { "kind": "UNUSED", "day": "2026-12-03" }, "onInvoice": false, "today": "2026-12-25", "invoiceDate": "2026-12-24", "reason": "Skipped by mistake", "confirmed": false }, "expect": "NOT_CONFIRMED" }
+  ],
+  "format": [
+    { "case": "the old look", "format": { "before": "TF/", "year": "FULL", "between": "/", "digits": 4, "after": "" }, "fy": "2026-27", "seq": 7, "expect": "TF/2026-27/0007", "error": null },
+    { "case": "short year, dashes, 5 digits", "format": { "before": "TL-", "year": "SHORT", "between": "-", "digits": 5, "after": "" }, "fy": "2026-27", "seq": 2030, "expect": "TL-26-27-02030", "error": null },
+    { "case": "compact year first", "format": { "before": "", "year": "COMPACT", "between": "/INV/", "digits": 4, "after": "" }, "fy": "2026-27", "seq": 12, "expect": "2627/INV/0012", "error": null },
+    { "case": "small letters are refused", "format": { "before": "tf/", "year": "FULL", "between": "/", "digits": 4, "after": "" }, "fy": "2026-27", "seq": 1, "expect": null, "error": "BAD_CHARS" },
+    { "case": "too long for its biggest number", "format": { "before": "TECHNO/", "year": "FULL", "between": "/", "digits": 4, "after": "" }, "fy": "2026-27", "seq": 1, "expect": null, "error": "TOO_LONG" },
+    { "case": "can't start with /", "format": { "before": "/", "year": "FULL", "between": "/", "digits": 4, "after": "" }, "fy": "2026-27", "seq": 1, "expect": null, "error": "BAD_START" },
+    { "case": "digits 3 to 6", "format": { "before": "TF/", "year": "FULL", "between": "/", "digits": 2, "after": "" }, "fy": "2026-27", "seq": 1, "expect": null, "error": "BAD_DIGITS" }
+  ],
+  "formatAt": {
+    "formats": [{ "fromSeq": 1, "format": { "before": "TF/", "year": "FULL", "between": "/", "digits": 4, "after": "" } }, { "fromSeq": 2030, "format": { "before": "TL-", "year": "SHORT", "between": "-", "digits": 5, "after": "" } }],
+    "fy": "2026-27",
+    "expect": [[2029, "TF/2026-27/2029"], [2030, "TL-26-27-02030"], [2031, "TL-26-27-02031"]],
+    "segments": { "lastSeq": 2040, "expect": [[1, 2029], [2030, 2040]] }
+  }
+
+
+}

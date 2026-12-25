@@ -7,7 +7,8 @@
  *  - Each line goes as PACKS (Qty = packs, UnitPrice = the pack price), so Qty × UnitPrice is
  *    exactly the line value; the unit (UQC) comes from the pack (CAN, DRM, BTL, CTN…, else NOS).
  *  - Freight, taxed at the goods' rate on our invoice, goes as its own service line with the
- *    freight code from Settings (default 996511).
+ *    freight code from Settings (default 996511). Named charges (freight, loading…; 25 Dec
+ *    2026) share that one line, described by their names ("Freight + Loading").
  * Pure: no Firebase. Money in paise in, rupees (2 decimals) out.
  */
 
@@ -34,6 +35,8 @@ export interface SaleForEInvoice {
   shipTo?: {name: string; address?: string | null; city?: string | null; pincode?: string | null; stateCode?: string | null; gstin?: string | null} | null;
   lines: {sku: string; productName: string; packLabel: string; hsnCode: string | null; packs: number; packPricePaise: number; grossPaise: number; discountPaise: number; taxablePaise: number; gstRateBp: number; cgstPaise: number; sgstPaise: number; igstPaise: number; totalPaise: number}[];
   freight?: {taxablePaise: number; gstRateBp: number; cgstPaise: number; sgstPaise: number; igstPaise: number; totalPaise: number} | null;
+  /** The named charges that make up `freight` (newer sales); missing = plain freight. */
+  charges?: {label: string; amountPaise: number}[] | null;
   totals: {taxablePaise: number; cgstPaise: number; sgstPaise: number; igstPaise: number; roundOffPaise: number; grandTotalPaise: number; supplyType: string};
 }
 
@@ -44,6 +47,9 @@ export interface EwbInput {
   vehicleNo?: string | null;
   /** Km; 0 = let the portal work it out from the PIN codes. */
   distanceKm?: number | null;
+  /** The transporter's LR (lorry receipt) / GR number and its date (YYYY-MM-DD); optional, both or neither. */
+  lrNo?: string | null;
+  lrDate?: string | null;
 }
 
 const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
@@ -52,6 +58,9 @@ const TRANSIN = /^[0-9]{2}[0-9A-Z]{13}$/;
 const DOC_NO = /^[A-Z1-9][A-Z0-9/-]{0,15}$/i;
 const PIN = /^[1-9][0-9]{5}$/;
 const VEHICLE = /^[A-Z]{2}[0-9A-Z]{1,3}[A-Z]{0,3}[0-9]{1,4}$/;
+/** NIC TransDocNo: 1–15 characters, A–Z 0–9 / -. */
+const LR_NO = /^[A-Z0-9/-]{1,15}$/i;
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 const rs = (paise: number) => Math.round(paise) / 100;
 const ddmmyyyy = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
@@ -113,6 +122,12 @@ export function eInvoiceProblems(s: SaleForEInvoice, settings: Pick<EInvoiceSett
     if (t && !GSTIN.test(t) && !TRANSIN.test(t)) out.push("The transporter ID must be their 15-character GSTIN or TRANSIN.");
     const d = ewb.distanceKm ?? 0;
     if (!Number.isInteger(d) || d < 0 || d > 4000) out.push("Distance must be whole km from 0 to 4000 (0 = worked out from PIN codes).");
+    const lr = String(ewb.lrNo ?? "").trim();
+    const lrDate = String(ewb.lrDate ?? "").trim();
+    if (lr && !LR_NO.test(lr)) out.push("The LR number can be at most 15 characters: letters, numbers, / and - only.");
+    if (lr && !ISO_DAY.test(lrDate)) out.push("Give the LR date too.");
+    if (!lr && lrDate) out.push("Give the LR number too, or clear the LR date.");
+    if (lr && ISO_DAY.test(lrDate) && lrDate < s.invoiceDate) out.push("The LR date can't be before the invoice date.");
   }
   return out;
 }
@@ -142,7 +157,7 @@ export function irnPayload(s: SaleForEInvoice, settings: Pick<EInvoiceSettings, 
   if (s.freight && s.freight.taxablePaise > 0) {
     items.push({
       SlNo: String(items.length + 1),
-      PrdDesc: "Freight",
+      PrdDesc: clean(s.charges && s.charges.length ? s.charges.map((c) => c.label).join(" + ") : "Freight", 300) || "Freight",
       IsServc: "Y",
       HsnCd: settings.freightHsn,
       Qty: 1,
@@ -212,11 +227,15 @@ export function irnPayload(s: SaleForEInvoice, settings: Pick<EInvoiceSettings, 
 function ewbDetails(ewb: EwbInput): Record<string, unknown> {
   const v = String(ewb.vehicleNo ?? "").replace(/[\s-]/g, "").toUpperCase();
   const t = String(ewb.transporterId ?? "").trim().toUpperCase();
+  const lr = String(ewb.lrNo ?? "").trim().toUpperCase();
+  const lrDate = String(ewb.lrDate ?? "").trim();
   return {
     ...(t ? {TransId: t} : {}),
     ...(clean(ewb.transporterName, 100) ? {TransName: clean(ewb.transporterName, 100)} : {}),
     Distance: ewb.distanceKm ?? 0,
-    ...(v ? {TransMode: "1", VehNo: v, VehType: "R"} : {}),
+    ...(v || lr ? {TransMode: "1"} : {}),
+    ...(lr && ISO_DAY.test(lrDate) ? {TransDocNo: lr, TransDocDt: ddmmyyyy(lrDate)} : {}),
+    ...(v ? {VehNo: v, VehType: "R"} : {}),
   };
 }
 
