@@ -31,11 +31,11 @@ const dayText = (d: string) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString
 export const SKIP_KIND_CARDS: Record<SkipKind, { title: string; note: string }> = {
   OUTSIDE: {
     title: "Issued outside this app",
-    note: "Old software or hand-written bills. They count as issued in GSTR-1. Enter each bill here later with \"Enter a bill issued outside the app\"; a new invoice can't take these numbers.",
+    note: "Old software or hand-written bills. Count as issued.",
   },
   UNUSED: {
     title: "Not used",
-    note: "No bill has these numbers. They count as cancelled in GSTR-1. Until the end of this month an Admin can still give one to an invoice (with a reason); after that, never.",
+    note: "Count as cancelled. Can be used this month only.",
   },
 };
 
@@ -128,12 +128,10 @@ export function InvoiceNumberChoice({
     <div className="mt-3 max-w-2xl rounded-card border border-line bg-surface-raised p-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-body font-medium text-ink">Choose the invoice number</p>
+          <p className="text-body font-medium text-ink">Change the invoice number</p>
           <p className="text-caption text-ink-muted">
-            The next number is <span className="num font-medium text-ink">{series.nextNo}</span>. Type a bigger number to jump ahead.
-            {reusable.length ? (
-              <> Or use one skipped as &quot;not used&quot; this month: {reusable.map((n) => String(n).padStart(4, "0")).join(", ")}.</>
-            ) : null}
+            Next is <span className="num font-medium text-ink">{series.nextNo}</span>. Type a bigger number to jump ahead.
+            {reusable.length ? <> Free again this month: {reusable.map((n) => String(n).padStart(4, "0")).join(", ")}.</> : null}
           </p>
         </div>
         <IconButton size="sm" label="Use the next number" onClick={() => onChange(NO_CHOICE)}>
@@ -170,25 +168,24 @@ export function InvoiceNumberChoice({
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
             <div>
               <p className="font-medium">
-                {invoiceNumber(series.prefix, series.fy, want)} was skipped as not used on {dayText(reusing.day)}
-                {reusing.byName ? ` by ${reusing.byName}` : ""}.
+                Skipped as not used on {dayText(reusing.day)}
+                {reusing.byName ? ` by ${reusing.byName}` : ""}: &quot;{reusing.reason || "-"}&quot;
               </p>
-              <p className="text-ink-muted">Reason then: {reusing.reason || "-"}</p>
-              <p className="mt-1 text-ink-muted">Using it now makes it count as issued, not cancelled, in this month&apos;s GSTR-1. The log keeps both the skip and this use.</p>
+              <p className="text-ink-muted">Using it now counts it as issued.</p>
             </div>
           </div>
-          <Field label="Why is this number used after all?" htmlFor="ns-reuse-reason">
+          <Field label="Reason" htmlFor="ns-reuse-reason" help="Kept in the log.">
             <Input
               id="ns-reuse-reason"
               value={value.reason}
               onChange={(e) => onChange({ ...value, reason: e.target.value })}
               maxLength={MAX_NUMBER_REASON_LENGTH}
-              placeholder="e.g. Skipped by mistake while setting the next number"
+              placeholder="e.g. Skipped by mistake"
             />
           </Field>
           <label className="flex items-start gap-2 text-body text-ink">
             <Checkbox checked={value.confirmed} onChange={(e) => onChange({ ...value, confirmed: e.target.checked })} />
-            <span>I confirm this number was never used for any other bill, and was skipped by mistake.</span>
+            <span>This number was never used for another bill.</span>
           </label>
         </div>
       ) : null}
@@ -197,24 +194,21 @@ export function InvoiceNumberChoice({
           <div className="flex gap-2 rounded-control border border-warning/40 bg-warning/10 p-3 text-caption text-ink">
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
             <div>
-              <p className="font-medium">{skippedText(skipped)} will be skipped.</p>
-              <p className="text-ink-muted">
-                {value.kind ? SKIP_KIND_CARDS[value.kind].note : "What happens to them depends on what they were: choose below."} The skip is kept in the log with your name and reason.
-              </p>
-              {skipped.count >= BIG_SKIP ? <p className="mt-1 font-medium text-warning">That&apos;s a big jump. Fine if you&apos;re continuing from old software; otherwise check the number for a typing mistake.</p> : null}
+              <p className="font-medium">Skips {skippedText(skipped)}</p>
+              {skipped.count >= BIG_SKIP ? <p className="text-warning">Big jump: check the number.</p> : null}
             </div>
           </div>
           <div className="space-y-1.5">
-            <p className="text-label font-medium text-ink">What were these numbers?</p>
+            <p className="text-label font-medium text-ink">What were the skipped numbers?</p>
             <SkipKindPicker value={value.kind} onChange={(kind) => onChange({ ...value, kind })} />
           </div>
-          <Field label="Why are these numbers skipped?" htmlFor="ns-number-reason" error={reasonShort ? "A few more words, please." : undefined}>
+          <Field label="Reason" htmlFor="ns-number-reason" help="Kept in the log." error={reasonShort ? "A few more words, please." : undefined}>
             <Input
               id="ns-number-reason"
               value={value.reason}
               onChange={(e) => onChange({ ...value, reason: e.target.value })}
               maxLength={MAX_NUMBER_REASON_LENGTH}
-              placeholder={value.kind === "UNUSED" ? "e.g. Numbers left free by mistake" : `e.g. Bills ${skipped.fromSeq} to ${skipped.toSeq} written by hand while the system was down`}
+              placeholder={value.kind === "UNUSED" ? "e.g. Left free by mistake" : "e.g. Continuing from old software"}
             />
           </Field>
         </div>
@@ -234,10 +228,8 @@ export function OutsideBillPanel({ series, seq, options, onChange }: { series: I
     <div className="mt-3 max-w-2xl rounded-card border border-accent-100 bg-accent-50 p-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-body font-medium text-ink">Entering a bill issued outside the app</p>
-          <p className="text-caption text-ink-muted">
-            Copy the bill exactly: its date, customer, products and amounts. Its stock and money go into the books on that date. The number already counts as issued in GSTR-1.
-          </p>
+          <p className="text-body font-medium text-ink">Entering an old bill</p>
+          <p className="text-caption text-ink-muted">Copy it exactly: date, customer, products, amounts.</p>
         </div>
         <IconButton size="sm" label="Make a normal invoice instead" onClick={() => onChange(null)}>
           <X />
@@ -257,7 +249,6 @@ export function OutsideBillPanel({ series, seq, options, onChange }: { series: I
           ))}
         </select>
       </Field>
-      <p className="mt-2 text-caption text-ink-muted">Set the invoice date below to the date printed on that bill.</p>
     </div>
   );
 }

@@ -278,14 +278,14 @@ function MoveNextNumber({ series }: { series: InvoiceSeries }) {
   };
 
   return (
-    <Section title="Set the next number (Admin)" description="For example, to continue from the old software's last number. The next number can only move forward; the numbers in between are skipped.">
+    <Section title="Set the next number (Admin)" description="E.g. to continue from old software. Only forward.">
       <div className="max-w-2xl space-y-3">
         {done ? (
           <Banner tone="success" title="Done">
             {done}
           </Banner>
         ) : null}
-        <Field label="New next invoice number" htmlFor="nn-seq" help={`Right now the next invoice is ${series.nextNo}. Type a bigger number.`}>
+        <Field label="Next invoice number" htmlFor="nn-seq" help={`Now ${series.nextNo}.`}>
           <div className="flex items-center gap-1">
             <span className="num text-body text-ink-muted">
               {series.prefix}/{series.fy}/
@@ -308,27 +308,22 @@ function MoveNextNumber({ series }: { series: InvoiceSeries }) {
           <>
             <div className="flex gap-2 rounded-control border border-warning/40 bg-warning/10 p-3 text-caption text-ink">
               <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
-              <div className="space-y-1">
-                <p>
-                  The next invoice will be <span className="num font-medium">{invoiceNumber(series.prefix, series.fy, want)}</span>.
-                </p>
-                <p>
-                  <span className="font-medium">{skippedText(skipped)}</span> will be skipped. {kind ? SKIP_KIND_CARDS[kind].note : "What happens to them depends on what they were: choose below."}
-                </p>
-                {skipped.count >= BIG_SKIP ? <p className="font-medium text-warning">That&apos;s a big jump. Fine if you&apos;re continuing from old software; otherwise check the number for a typing mistake.</p> : null}
+              <div>
+                <p className="font-medium">Skips {skippedText(skipped)}</p>
+                {skipped.count >= BIG_SKIP ? <p className="text-warning">Big jump: check the number.</p> : null}
               </div>
             </div>
             <div className="space-y-1.5">
-              <p className="text-label font-medium text-ink">What were these numbers?</p>
+              <p className="text-label font-medium text-ink">What were the skipped numbers?</p>
               <SkipKindPicker value={kind} onChange={setKind} />
             </div>
-            <Field label="Why?" htmlFor="nn-reason" help="Kept in the log with your name.">
+            <Field label="Reason" htmlFor="nn-reason" help="Kept in the log.">
               <Input
                 id="nn-reason"
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 maxLength={MAX_NUMBER_REASON_LENGTH}
-                placeholder={kind === "UNUSED" ? "e.g. Numbers left free by mistake" : "e.g. Old software's last invoice was TF/2026-27/0457"}
+                placeholder={kind === "UNUSED" ? "e.g. Left free by mistake" : "e.g. Continuing from old software"}
               />
             </Field>
             <div className="flex items-center gap-3">
@@ -364,8 +359,7 @@ function MoveNextNumber({ series }: { series: InvoiceSeries }) {
             <p>
               <span className="font-medium">{skippedText(skipped)}</span> will be skipped, as <span className="font-medium">{kind ? SKIP_KIND_CARDS[kind].title.toLowerCase() : ""}</span>.
             </p>
-            <p className="text-ink-muted">{kind ? SKIP_KIND_CARDS[kind].note : ""}</p>
-            <p className="text-ink-muted">The next number can't be moved back afterwards. Reason kept in the log: “{reason.trim()}”.</p>
+            <p className="text-ink-muted">{kind ? SKIP_KIND_CARDS[kind].note : ""} Can&apos;t be moved back later.</p>
             {error ? <Banner tone="danger">{error}</Banner> : null}
           </div>
         </Dialog>

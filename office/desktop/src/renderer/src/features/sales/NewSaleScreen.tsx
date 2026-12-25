@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Plus, Trash2, UserRound } from "lucide-react";
+import { Plus, Trash2, UserRound, Hash, FileInput } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import {
@@ -609,27 +609,23 @@ export function NewSaleScreen() {
             nextInvoiceNo ? (
               <span title={outsideNo ? "The number of the bill issued outside the app that you're entering." : chosen.seq !== null ? "The number you chose. If it gets used before you save, saving is refused and nothing is lost." : "The number is given when the invoice is saved. If someone else saves one first, this one takes the next number."}>
                 {changing ? "New invoice no." : "Invoice no."} <span className="num font-medium text-ink">{nextInvoiceNo}</span> {outsideNo ? "(bill issued outside the app)" : chosen.reuse && chosen.seq !== null ? "(a skipped number, used after all)" : chosen.seq !== null ? (chosen.problem ? "(chosen by you, finish below)" : "(chosen by you)") : "(given on save)"}
-                {isAdmin && !numberChoice.open && outsideSeq === null ? (
-                  <>
-                    {" · "}
-                    <button type="button" className="rounded font-medium text-accent hover:underline" onClick={() => setNumberChoice({ ...NO_CHOICE, open: true })}>
-                      Choose another number
-                    </button>
-                  </>
-                ) : null}
-                {isAdmin && !numberChoice.open && outsideSeq === null && toRecord.length ? (
-                  <>
-                    {" · "}
-                    <button type="button" className="rounded font-medium text-accent hover:underline" onClick={() => setOutsideSeq(toRecord[0]!)}>
-                      Enter a bill issued outside the app
-                    </button>
-                  </>
-                ) : null}
               </span>
             ) : undefined
           }
         />
         {outsideSeq === null ? <InvoiceNumberChoice series={series} value={numberChoice} onChange={setNumberChoice} reuse={reuseContext} /> : null}
+        {isAdmin && series && !numberChoice.open && outsideSeq === null ? (
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" icon={<Hash />} onClick={() => setNumberChoice({ ...NO_CHOICE, open: true })}>
+              Change number
+            </Button>
+            {toRecord.length ? (
+              <Button size="sm" variant="secondary" icon={<FileInput />} onClick={() => setOutsideSeq(toRecord[0]!)}>
+                Enter an old bill
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
         {outsideSeq !== null && series ? <OutsideBillPanel series={series} seq={outsideSeq} options={toRecord} onChange={setOutsideSeq} /> : null}
 
         {!customer ? (
