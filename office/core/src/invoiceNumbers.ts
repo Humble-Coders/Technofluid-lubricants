@@ -26,7 +26,7 @@ export type NumberChoiceErrorCode = "NOT_A_NUMBER" | "ALREADY_USED" | "SAME_AS_N
 
 export const NUMBER_CHOICE_ERROR_TEXT: Record<NumberChoiceErrorCode, string> = {
   NOT_A_NUMBER: "Type the invoice number as a whole number, e.g. 12.",
-  ALREADY_USED: "That number is already used or was skipped. Invoice numbers can only go forward, never back.",
+  ALREADY_USED: "That number is already used or skipped, so it can't be chosen here. Type a number bigger than the next one.",
   SAME_AS_NEXT: "That is already the next number. Nothing to change.",
   TOO_LONG: "That number makes the invoice number longer than 16 characters, the GST limit.",
   NO_REASON: `Say why the numbers are skipped (at least ${MIN_NUMBER_REASON_LENGTH} letters). It is kept in the log.`,

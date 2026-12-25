@@ -29,8 +29,14 @@ const dayText = (d: string) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString
 
 /** What each kind of skip means, in the words shown on the cards. */
 export const SKIP_KIND_CARDS: Record<SkipKind, { title: string; note: string }> = {
-  OUTSIDE: { title: "Issued outside this app", note: "Old software or hand-written bills. They count as issued in GSTR-1 and must be in the books." },
-  UNUSED: { title: "Not used", note: "No invoice has these numbers. They count as cancelled in GSTR-1." },
+  OUTSIDE: {
+    title: "Issued outside this app",
+    note: "Old software or hand-written bills. They count as issued in GSTR-1. Enter each bill here later with \"Enter a bill issued outside the app\"; a new invoice can't take these numbers.",
+  },
+  UNUSED: {
+    title: "Not used",
+    note: "No bill has these numbers. They count as cancelled in GSTR-1. Until the end of this month an Admin can still give one to an invoice (with a reason); after that, never.",
+  },
 };
 
 /** Two cards to say what the skipped numbers were (needed for GSTR-1). */
@@ -115,7 +121,8 @@ export function InvoiceNumberChoice({
   const check = value.seq.trim() ? checkNumberChoice({ lastSeq: series.lastSeq, wantSeq: want, reason: "reason given", prefix: series.prefix, fy: series.fy, skipKind: "UNUSED" }) : null;
   const skipped = check && !check.code ? check.skipped : null;
   const typedProblem = reusing ? (reuseBlock ? REUSE_ERROR_TEXT[reuseBlock] : null) : check?.code ? NUMBER_CHOICE_ERROR_TEXT[check.code] : null;
-  const reusable = reuse ? [...reuse.unused.keys()].filter((n) => n < series.nextSeq).sort((a, b) => a - b) : [];
+  // Only numbers skipped as "not used" THIS month can still be used.
+  const reusable = reuse ? [...reuse.unused.entries()].filter(([n, k]) => n < series.nextSeq && k.day.slice(0, 7) === reuse.today.slice(0, 7)).map(([n]) => n).sort((a, b) => a - b) : [];
   const reasonShort = skipped && value.reason.trim().length > 0 && value.reason.trim().length < 5;
   return (
     <div className="mt-3 max-w-2xl rounded-card border border-line bg-surface-raised p-4">
@@ -123,8 +130,10 @@ export function InvoiceNumberChoice({
         <div>
           <p className="text-body font-medium text-ink">Choose the invoice number</p>
           <p className="text-caption text-ink-muted">
-            The next number is <span className="num font-medium text-ink">{series.nextNo}</span>. Going forward skips numbers; going back is only possible to a number skipped as &quot;not used&quot; this month.
-            {reusable.length ? <> Skipped as not used: {reusable.map((n) => String(n).padStart(4, "0")).join(", ")}.</> : null}
+            The next number is <span className="num font-medium text-ink">{series.nextNo}</span>. Type a bigger number to jump ahead.
+            {reusable.length ? (
+              <> Or use one skipped as &quot;not used&quot; this month: {reusable.map((n) => String(n).padStart(4, "0")).join(", ")}.</>
+            ) : null}
           </p>
         </div>
         <IconButton size="sm" label="Use the next number" onClick={() => onChange(NO_CHOICE)}>
@@ -188,8 +197,10 @@ export function InvoiceNumberChoice({
           <div className="flex gap-2 rounded-control border border-warning/40 bg-warning/10 p-3 text-caption text-ink">
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
             <div>
-              <p className="font-medium">{skippedText(skipped)} will be skipped for ever.</p>
-              <p className="text-ink-muted">No invoice in this app can take them later. The skip is kept in the log with your name and reason.</p>
+              <p className="font-medium">{skippedText(skipped)} will be skipped.</p>
+              <p className="text-ink-muted">
+                {value.kind ? SKIP_KIND_CARDS[value.kind].note : "What happens to them depends on what they were: choose below."} The skip is kept in the log with your name and reason.
+              </p>
               {skipped.count >= BIG_SKIP ? <p className="mt-1 font-medium text-warning">That&apos;s a big jump. Fine if you&apos;re continuing from old software; otherwise check the number for a typing mistake.</p> : null}
             </div>
           </div>

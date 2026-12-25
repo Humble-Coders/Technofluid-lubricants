@@ -706,7 +706,7 @@ describe("choosing invoice numbers (forward only, every skip logged)", () => {
     const last = (await series()).lastSeq;
     await rejectsWith(sell(accounts, haryana, lines, { invoiceSeq: last + 3, numberReason: "Old software" }), "permission-denied", /Only an Admin/);
     await rejectsWith(sell(admin, haryana, lines, { invoiceSeq: last + 3 }), "invalid-argument", /Say why/);
-    await rejectsWith(sell(admin, haryana, lines, { invoiceSeq: last, numberReason: "Old software" }), "failed-precondition", /only go forward/);
+    await rejectsWith(sell(admin, haryana, lines, { invoiceSeq: last, numberReason: "Old software" }), "failed-precondition", /already used or skipped/);
     await rejectsWith(sell(admin, haryana, lines, { invoiceSeq: last + 3, numberReason: "Hand-written bills while offline" }), "invalid-argument", /used outside this app/);
     const r = await sell(admin, haryana, lines, { invoiceSeq: last + 3, numberReason: "Hand-written bills while offline", skipKind: "OUTSIDE" });
     marks.outside = [last + 1, last + 2];
@@ -737,7 +737,7 @@ describe("choosing invoice numbers (forward only, every skip logged)", () => {
     const set = (who, data) => who.call("setNextInvoiceNumber", { fy, ...data });
     await rejectsWith(set(accounts, { nextSeq: last + 10, reason: "Continue from old software" }), "permission-denied");
     await rejectsWith(set(admin, { nextSeq: last + 1, reason: "Continue from old software" }), "invalid-argument", /already the next number/);
-    await rejectsWith(set(admin, { nextSeq: last - 1, reason: "Continue from old software" }), "failed-precondition", /only go forward/);
+    await rejectsWith(set(admin, { nextSeq: last - 1, reason: "Continue from old software" }), "failed-precondition", /already used or skipped/);
     await rejectsWith(set(admin, { fy: "2020-21", nextSeq: 5, reason: "Continue from old software" }), "invalid-argument", /Only this financial year/);
     await rejectsWith(set(admin, { nextSeq: last + 10, reason: "Continue from old software" }), "invalid-argument", /used outside this app/);
     const r = await set(admin, { nextSeq: last + 10, reason: "Numbers kept free by mistake", skipKind: "UNUSED" });

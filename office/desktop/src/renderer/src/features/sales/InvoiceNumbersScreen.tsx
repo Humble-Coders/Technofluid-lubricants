@@ -268,7 +268,7 @@ function MoveNextNumber({ series }: { series: InvoiceSeries }) {
   };
 
   return (
-    <Section title="Set the next number (Admin)" description="For example, to continue from the old software's last number. Only forward: the numbers in between are skipped for ever.">
+    <Section title="Set the next number (Admin)" description="For example, to continue from the old software's last number. The next number can only move forward; the numbers in between are skipped.">
       <div className="max-w-2xl space-y-3">
         {done ? (
           <Banner tone="success" title="Done">
@@ -303,7 +303,7 @@ function MoveNextNumber({ series }: { series: InvoiceSeries }) {
                   The next invoice will be <span className="num font-medium">{invoiceNumber(series.prefix, series.fy, want)}</span>.
                 </p>
                 <p>
-                  <span className="font-medium">{skippedText(skipped)}</span> will be skipped for ever. No invoice in this app can take them later.
+                  <span className="font-medium">{skippedText(skipped)}</span> will be skipped. {kind ? SKIP_KIND_CARDS[kind].note : "What happens to them depends on what they were: choose below."}
                 </p>
                 {skipped.count >= BIG_SKIP ? <p className="font-medium text-warning">That&apos;s a big jump. Fine if you&apos;re continuing from old software; otherwise check the number for a typing mistake.</p> : null}
               </div>
@@ -349,10 +349,10 @@ function MoveNextNumber({ series }: { series: InvoiceSeries }) {
         >
           <div className="space-y-2 text-body text-ink">
             <p>
-              <span className="font-medium">{skippedText(skipped)}</span> will be skipped for ever, as <span className="font-medium">{kind ? SKIP_KIND_CARDS[kind].title.toLowerCase() : ""}</span>.
+              <span className="font-medium">{skippedText(skipped)}</span> will be skipped, as <span className="font-medium">{kind ? SKIP_KIND_CARDS[kind].title.toLowerCase() : ""}</span>.
             </p>
             <p className="text-ink-muted">{kind ? SKIP_KIND_CARDS[kind].note : ""}</p>
-            <p className="text-ink-muted">This can't be undone. Reason kept in the log: “{reason.trim()}”.</p>
+            <p className="text-ink-muted">The next number can't be moved back afterwards. Reason kept in the log: “{reason.trim()}”.</p>
           </div>
         </Dialog>
       ) : null}
