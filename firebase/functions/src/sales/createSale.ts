@@ -46,6 +46,7 @@ import {
 import {MAIN_COMPANY_ID, MAIN_LINE} from "../companies/companyModel";
 import {routeToCompany} from "../companies/companyStore";
 import {chargesTotal, parseCharges, type Charge} from "./charges";
+import {NUMBER_EVENTS, checkNumberChoice, refuseNumber, skipEvent} from "./invoiceNumbers";
 
 /**
  * Bill a customer ("Make sale invoices"). In ONE transaction:
@@ -151,6 +152,10 @@ export interface PreparedSale {
   note: string | null;
   /** Before-GST charges by name; their total is the freight. */
   charges: Charge[];
+  /** An Admin's chosen running number (null = the next one) and why numbers are skipped for it. */
+  chosenSeq: number | null;
+  numberReason: string;
+  skipKind: "OUTSIDE" | "UNUSED" | null;
 }
 
 /**
@@ -193,6 +198,12 @@ export async function prepareSale(db: admin.firestore.Firestore, caller: OfficeC
   // Named charges before GST (freight, loading…; an older app sends one freight amount) — 25 Dec 2026.
   const charges = parseCharges(data.charges, data.freightPaise);
   const freightPaise = chargesTotal(charges);
+  // An Admin may choose the invoice number (forward only; checked again in the transaction).
+  const chosenSeq = data.invoiceSeq === undefined || data.invoiceSeq === null ? null : Number(data.invoiceSeq);
+  if (chosenSeq !== null && !caller.isAdmin) throw new HttpsError("permission-denied", "Only an Admin can choose the invoice number.");
+  if (chosenSeq !== null && (!Number.isInteger(chosenSeq) || chosenSeq < 1)) refuseNumber("NOT_A_NUMBER");
+  const numberReason = typeof data.numberReason === "string" ? data.numberReason : "";
+  const skipKind = data.skipKind === "OUTSIDE" || data.skipKind === "UNUSED" ? data.skipKind : null;
   const note = typeof data.note === "string" && data.note.trim() ? data.note.trim() : null;
   const invoiceDate = typeof data.invoiceDate === "string" ? data.invoiceDate : day;
 
@@ -239,16 +250,19 @@ export async function prepareSale(db: admin.firestore.Firestore, caller: OfficeC
     pools.set(id, {qtyMilli: (prev?.qtyMilli ?? 0) + l.qtyMilli, name: prev?.name ?? own, baseUnit: l.baseUnit, productKey: l.productKey});
   }
 
-  return {company, customerId, customer, isWalkIn, priceTier, placeOfSupply, priced, paymentRows, pools, invoiceDate, fy: financialYear(invoiceDate), booksId: books.id, dispatch, shipTo, buyer, note, charges};
+  return {company, customerId, customer, isWalkIn, priceTier, placeOfSupply, priced, paymentRows, pools, invoiceDate, fy: financialYear(invoiceDate), booksId: books.id, dispatch, shipTo, buyer, note, charges, chosenSeq, numberReason, skipKind};
 }
 
 /** What a sale's transaction reads (all before any write). */
 export async function readForSale(tx: admin.firestore.Transaction, db: admin.firestore.Firestore, p: PreparedSale, moreItemIds: string[] = []) {
   const series = (await tx.get(db.collection(INVOICE_SERIES).doc(p.fy))).data();
+  // Belt and braces: the number this sale will take must not be on any invoice already.
+  const candidate = p.chosenSeq ?? Number(series?.lastSeq ?? 0) + 1;
+  const taken = !(await tx.get(db.collection(SALES).where("fy", "==", p.fy).where("seq", "==", candidate).limit(1))).empty;
   const ids = [...new Set([...p.pools.keys(), ...moreItemIds])];
   const snaps = await Promise.all(ids.map((id) => tx.get(db.collection(ITEMS).doc(id))));
   const walkInMissing = p.isWalkIn && !(await tx.get(db.collection(ENTITIES).doc(WALK_IN_ENTITY_ID))).exists;
-  return {series, tally: new StockTally(snaps), walkInMissing};
+  return {series, tally: new StockTally(snaps), walkInMissing, taken: taken ? candidate : null};
 }
 
 /**
@@ -267,10 +281,22 @@ export function writeSale(
 ) {
   const {series, tally} = reads;
   const fy = p.fy;
-  const seq = Number(series?.lastSeq ?? 0) + 1;
+  const lastSeq = Number(series?.lastSeq ?? 0);
   // A real-books test run numbers its invoices TST/… so the live series (TF/…) never
   // finds its numbers already taken in the real ledger (HL refuses a reused number).
   const prefix = realBooksFromEmulator() ? REAL_BOOKS_TEST_PREFIX : String(series?.prefix ?? p.company.invoicePrefix);
+  // The next number, or the Admin's choice: forward only; the numbers it jumps are skipped.
+  let seq = lastSeq + 1;
+  let skipped: ReturnType<typeof checkNumberChoice>["skipped"] = null;
+  if (p.chosenSeq !== null && p.chosenSeq !== seq) {
+    const c = checkNumberChoice({lastSeq, wantSeq: p.chosenSeq, reason: p.numberReason, prefix, fy, skipKind: p.skipKind});
+    if (c.code) refuseNumber(c.code);
+    seq = p.chosenSeq;
+    skipped = c.skipped;
+  }
+  if (reads.taken === seq) {
+    throw new HttpsError("failed-precondition", `Invoice number ${seq} is already on another invoice, so nothing was saved. Tell the developers: the number counter needs a look.`);
+  }
   let invoiceNo: string;
   try {
     invoiceNo = invoiceNumber(prefix, fy, seq);
@@ -281,6 +307,9 @@ export function writeSale(
   const by = {uid: caller.uid, name: caller.name};
   const lastDate = typeof series?.lastDate === "string" && series.lastDate > p.invoiceDate ? series.lastDate : p.invoiceDate;
   tx.set(db.collection(INVOICE_SERIES).doc(fy), {fy, prefix, lastSeq: seq, lastDate, updatedAt: now}, {merge: true});
+  if (skipped) {
+    tx.create(db.collection(INVOICE_SERIES).doc(fy).collection(NUMBER_EVENTS).doc(), skipEvent(skipped, {fy, prefix, reason: p.numberReason, kind: p.skipKind!, via: "INVOICE", by, saleId: saleRef.id, invoiceNo, lastSeqBefore: lastSeq}));
+  }
   if (reads.walkInMissing) {
     const ref = db.collection(ENTITIES).doc(WALK_IN_ENTITY_ID);
     tx.create(ref, walkInDoc(by));
@@ -316,6 +345,8 @@ export function writeSale(
   const customer = p.customer;
   tx.create(saleRef, {
     invoiceNo, fy, seq, invoiceDate: p.invoiceDate,
+    // How the number was chosen, when an Admin jumped ahead (null = simply the next one).
+    numbering: skipped ? {chosenBy: by, reason: p.numberReason.trim().replace(/\s+/g, " "), skipKind: p.skipKind, skipped} : null,
     companyId: p.booksId,
     line: MAIN_LINE,
     customer: {
@@ -354,7 +385,7 @@ export function writeSale(
     createdBy: by, createdAt: now, updatedAt: now,
     ...extra,
   });
-  return {saleId: saleRef.id, invoiceNo, grandTotalPaise: p.priced.totals.grandTotalPaise, belowZero, missingHsn: p.priced.missingHsn};
+  return {saleId: saleRef.id, invoiceNo, grandTotalPaise: p.priced.totals.grandTotalPaise, belowZero, missingHsn: p.priced.missingHsn, skipped};
 }
 
 export const createSale = onCall({region: "us-central1"}, async (request) => {

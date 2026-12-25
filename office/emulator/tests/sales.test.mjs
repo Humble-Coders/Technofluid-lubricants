@@ -580,7 +580,7 @@ describe("books not connected, reconcile, rules", () => {
     assert.equal((await get("sales", saleId)).syncStatus, "SYNCED");
   });
 
-  test("Admin and Accounts read sales; Stock & Production and distributors don't; nobody writes; series are server-only", async () => {
+  test("Admin and Accounts read sales; Stock & Production and distributors don't; nobody writes; series are read-only", async () => {
     const one = (await adminDb.collection("sales").limit(1).get()).docs[0].id;
     assert.ok((await getDoc(doc(accounts.db, "sales", one))).exists());
     assert.ok((await getDoc(doc(admin.db, "sales", one))).exists());
@@ -589,7 +589,11 @@ describe("books not connected, reconcile, rules", () => {
     await denied(getDoc(doc(stock.db, "officeSettings", "company")));
     await denied(setDoc(doc(admin.db, "sales", "x"), { status: "ACTIVE" }));
     await denied(setDoc(doc(admin.db, "officeSettings", "company"), COMPANY));
-    await denied(getDoc(doc(admin.db, "invoiceSeries", fy)));
+    // The number series and its skip log: readable by those who bill, written by nobody.
+    assert.ok((await getDoc(doc(accounts.db, "invoiceSeries", fy))).exists());
+    await denied(getDoc(doc(stock.db, "invoiceSeries", fy)));
+    await denied(setDoc(doc(admin.db, "invoiceSeries", fy), { lastSeq: 1 }));
+    await denied(setDoc(doc(admin.db, "invoiceSeries", fy, "events", "x"), { kind: "SKIP" }));
     await denied(getDoc(doc(admin.db, "saleSync", one)));
   });
 });
@@ -682,5 +686,68 @@ describe("named charges", () => {
     assert.deepEqual(s.charges, [{ label: "Freight", amountPaise: 30_000 }, { label: "Loading", amountPaise: 20_000 }]);
     assert.equal(s.freight.taxablePaise, 50_000);
     await accounts.call("cancelSale", { requestId: rid(), saleId: r.saleId, reason: "test" });
+  });
+});
+
+describe("choosing invoice numbers (forward only, every skip logged)", () => {
+  const numbers = fnRequire("./lib/sales/invoiceNumbers.js");
+  const NUM_CASES = JSON.parse(readFileSync(path.resolve(here, "../../core/src/invoiceNumbers.cases.json"), "utf8"));
+  const lines = [{ sku: PRODUCTS[0].sku, packs: 1, discountBp: 0 }];
+  const series = async () => (await adminDb.doc(`invoiceSeries/${fy}`).get()).data();
+  const events = async () => (await adminDb.collection(`invoiceSeries/${fy}/events`).orderBy("at").get()).docs.map((d) => d.data());
+  const no = (seq) => model.invoiceNumber("TF", fy, seq);
+
+  test("the shared rules table against the server's copy", () => {
+    for (const c of NUM_CASES.choice) assert.deepEqual(numbers.checkNumberChoice(c.input), c.expect, c.case);
+  });
+
+  test("on an invoice: Admin only; a jump needs a reason and logs the skipped numbers; never back", async () => {
+    const last = (await series()).lastSeq;
+    await rejectsWith(sell(accounts, haryana, lines, { invoiceSeq: last + 3, numberReason: "Old software" }), "permission-denied", /Only an Admin/);
+    await rejectsWith(sell(admin, haryana, lines, { invoiceSeq: last + 3 }), "invalid-argument", /Say why/);
+    await rejectsWith(sell(admin, haryana, lines, { invoiceSeq: last, numberReason: "Old software" }), "failed-precondition", /only go forward/);
+    await rejectsWith(sell(admin, haryana, lines, { invoiceSeq: last + 3, numberReason: "Hand-written bills while offline" }), "invalid-argument", /used outside this app/);
+    const r = await sell(admin, haryana, lines, { invoiceSeq: last + 3, numberReason: "Hand-written bills while offline", skipKind: "OUTSIDE" });
+    assert.equal(r.invoiceNo, no(last + 3));
+    assert.deepEqual(r.skipped, { fromSeq: last + 1, toSeq: last + 2, fromNo: no(last + 1), toNo: no(last + 2), count: 2 });
+    const s = await get("sales", r.saleId);
+    assert.equal(s.seq, last + 3);
+    assert.equal(s.numbering.reason, "Hand-written bills while offline");
+    assert.equal(s.numbering.skipKind, "OUTSIDE");
+    assert.equal(s.numbering.skipped.count, 2);
+    const e = (await events()).at(-1);
+    assert.equal(e.via, "INVOICE");
+    assert.equal(e.skipKind, "OUTSIDE");
+    assert.equal(e.saleId, r.saleId);
+    assert.equal(e.invoiceNo, r.invoiceNo);
+    assert.equal(e.lastSeqBefore, last);
+    assert.ok(e.by.uid && e.at);
+    // The next number on an invoice is simply fine (no reason, nothing logged).
+    const before = (await events()).length;
+    const n = await sell(admin, haryana, lines, { invoiceSeq: last + 4 });
+    assert.equal(n.invoiceNo, no(last + 4));
+    assert.equal((await events()).length, before);
+    assert.equal((await get("sales", n.saleId)).numbering, null);
+  });
+
+  test("Settings: Admin moves the next number forward; the skip is logged; the next invoice takes it", async () => {
+    const last = (await series()).lastSeq;
+    const set = (who, data) => who.call("setNextInvoiceNumber", { fy, ...data });
+    await rejectsWith(set(accounts, { nextSeq: last + 10, reason: "Continue from old software" }), "permission-denied");
+    await rejectsWith(set(admin, { nextSeq: last + 1, reason: "Continue from old software" }), "invalid-argument", /already the next number/);
+    await rejectsWith(set(admin, { nextSeq: last - 1, reason: "Continue from old software" }), "failed-precondition", /only go forward/);
+    await rejectsWith(set(admin, { fy: "2020-21", nextSeq: 5, reason: "Continue from old software" }), "invalid-argument", /Only this financial year/);
+    await rejectsWith(set(admin, { nextSeq: last + 10, reason: "Continue from old software" }), "invalid-argument", /used outside this app/);
+    const r = await set(admin, { nextSeq: last + 10, reason: "Numbers kept free by mistake", skipKind: "UNUSED" });
+    assert.equal(r.nextNo, no(last + 10));
+    assert.equal(r.skipped.count, 9);
+    assert.equal((await series()).lastSeq, last + 9);
+    const e = (await events()).at(-1);
+    assert.equal(e.via, "SETTINGS");
+    assert.equal(e.reason, "Numbers kept free by mistake");
+    assert.equal(e.skipKind, "UNUSED");
+    assert.equal(e.saleId, null);
+    const s = await sell(accounts, haryana, lines);
+    assert.equal(s.invoiceNo, no(last + 10));
   });
 });

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { financialYear, documentDue, paidState, type CompanyProfile, type PaidState } from "@technofluid/core";
 import { watchMoneyEntryStatuses, watchSalePayments, type MoneyEntryRow, type SyncStatus } from "@/services/moneyService";
 import { usingEmulators } from "@/lib/firebase";
-import { watchCompany, watchNextInvoiceNo, watchRealBooks, watchSale, watchSales, type SaleRow } from "@/services/saleService";
+import { watchCompany, watchInvoiceSeries, type InvoiceSeries, watchRealBooks, watchSale, watchSales, type SaleRow } from "@/services/saleService";
 import type { LoadState } from "./useProducts";
 import { useLoadingSignal } from "@/lib/screenLoading";
 
@@ -28,15 +28,20 @@ export function useRealBooks(): boolean {
 }
 
 /** Preview of the next invoice number for the financial year of `invoiceDate` (null while unknown). */
-export function useNextInvoiceNo(invoiceDate: string, prefix: string | null): string | null {
+/** The number series of the invoice date's financial year (null while loading / unknown). */
+export function useInvoiceSeries(invoiceDate: string, prefix: string | null): InvoiceSeries | null {
   const fy = financialYear(invoiceDate);
-  const [no, setNo] = useState<string | null>(null);
+  const [series, setSeries] = useState<InvoiceSeries | null>(null);
   useEffect(() => {
-    setNo(null);
+    setSeries(null);
     if (!prefix) return;
-    return watchNextInvoiceNo(fy, prefix, setNo);
+    return watchInvoiceSeries(fy, prefix, setSeries);
   }, [fy, prefix]);
-  return no;
+  return series;
+}
+
+export function useNextInvoiceNo(invoiceDate: string, prefix: string | null): string | null {
+  return useInvoiceSeries(invoiceDate, prefix)?.nextNo ?? null;
 }
 
 export function useSales(from: string, to: string): LoadState<SaleRow[]> {

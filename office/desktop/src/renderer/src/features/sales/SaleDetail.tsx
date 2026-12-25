@@ -1,5 +1,7 @@
 import clsx from "clsx";
 import { PaidSummary } from "@/components/PaidSummary";
+import { skippedText } from "@technofluid/core";
+import { SKIP_KIND_CARDS } from "./InvoiceNumberChoice";
 import { ChargesLabel } from "@/components/ChargesEditor";
 import { Ban, IndianRupee, PencilLine } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -119,6 +121,15 @@ export function SaleDetail() {
         {s.lines.some((l) => l.manualPrice) ? (
           <Banner tone="info">
             The price of {s.lines.filter((l) => l.manualPrice).map((l) => `${l.productName} · ${l.packLabel}`).join(", ")} was typed by an Admin for this sale (no price on the price list).
+          </Banner>
+        ) : null}
+        {s.numbering ? (
+          <Banner tone="info" title="Number chosen by an Admin">
+            {s.numbering.chosenBy || "An Admin"} chose this number. Skipped: {skippedText(s.numbering.skipped)}
+            {s.numbering.skipKind ? `, ${SKIP_KIND_CARDS[s.numbering.skipKind].title.toLowerCase()}` : ""}. Reason: {s.numbering.reason}.{" "}
+            <Link className="font-medium underline" to="/sales/numbers">
+              See all invoice numbers
+            </Link>
           </Banner>
         ) : null}
         {s.replaces ? (

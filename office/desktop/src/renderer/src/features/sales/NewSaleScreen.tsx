@@ -36,7 +36,8 @@ import { useEntities, useEntityBalances } from "@/hooks/useEntities";
 import { useRegisters } from "@/hooks/useMoney";
 import { useProducts } from "@/hooks/useProducts";
 import { useStaff } from "@/features/auth/session";
-import { useCompany, useNextInvoiceNo, useSale, useSalesPaid } from "@/hooks/useSales";
+import { useCompany, useInvoiceSeries, useSale, useSalesPaid } from "@/hooks/useSales";
+import { InvoiceNumberChoice, NO_CHOICE, readChoice, type NumberChoiceState } from "./InvoiceNumberChoice";
 import { cancelAccess } from "@/lib/access";
 import { useStockItems } from "@/hooks/useStock";
 import type { EntityRow } from "@/services/entityService";
@@ -172,6 +173,8 @@ export function NewSaleScreen() {
   const [chargeRows, setChargeRows] = useState<ChargeRow[]>(() => rowsFromCharges([]));
   const [pays, setPays] = useState<Pay[]>([]);
   const [note, setNote] = useState("");
+  // Admin: choose this invoice's number (forward only; skipped numbers are logged).
+  const [numberChoice, setNumberChoice] = useState<NumberChoiceState>(NO_CHOICE);
   const [buyerName, setBuyerName] = useState("");
   const [buyerPhone, setBuyerPhone] = useState("");
   const [buyerAddress, setBuyerAddress] = useState("");
@@ -230,7 +233,12 @@ export function NewSaleScreen() {
   const charged = chargesFromRows(chargeRows);
   const freightPaise = charged.totalPaise;
   const payments = pays.map((p) => ({ registerId: p.registerId, amountPaise: paiseOf(p.amount) }));
-  const nextInvoiceNo = useNextInvoiceNo(invoiceDate, seller?.invoicePrefix ?? null);
+  const series = useInvoiceSeries(invoiceDate, seller?.invoicePrefix ?? null);
+  const chosen = readChoice(numberChoice, series);
+  const nextInvoiceNo = chosen.no;
+  // Another financial year = another series: start the choice again.
+  const seriesFy = series?.fy ?? null;
+  useEffect(() => setNumberChoice(NO_CHOICE), [seriesFy]);
   const dispatch = cleanDispatch({ transport, vehicleNo, station, ewayBillNo });
   const shipTo = shipElsewhere && !customer?.isWalkIn ? cleanShipTo({ ...ship, stateCode: ship.stateCode || placeOfSupply || "" }) : null;
   const buyer = customer?.isWalkIn ? cleanWalkInBuyer({ name: buyerName, phone: buyerPhone, address: buyerAddress }) : null;
@@ -299,6 +307,7 @@ export function NewSaleScreen() {
     if (company.status === "ready" && !seller) return "The company details aren't set up yet. An Admin must fill them in under Settings.";
     if (!customer) return "Choose a customer.";
     if (charged.error) return `Charges: ${charged.error}`;
+    if (chosen.problem) return `Invoice number: ${chosen.problem}`;
     const head = saleError({ customerEntityId: customer.id, priceTier: tier, placeOfSupplyStateCode: placeOfSupply, invoiceDate, lineCount: filled.length, freightPaise, payments, note: note.trim() || null }, today);
     if (head) return SALE_ERROR_TEXT[head];
     if (lines.some((l) => !l.product && (l.packs !== "1" || l.discount))) return "A line has no product. Pick one or remove the line.";
@@ -339,6 +348,7 @@ export function NewSaleScreen() {
         lines: lineInputs(),
         charges: charged.charges,
         freightPaise,
+        ...(chosen.seq !== null ? { invoiceSeq: chosen.seq, numberReason: numberChoice.reason.trim(), skipKind: numberChoice.kind } : {}),
         payments,
         note: note.trim() || null,
         walkInBuyer: buyer,
@@ -418,7 +428,7 @@ export function NewSaleScreen() {
                   Cancel
                 </Button>
                 <Button variant="primary" className="flex-1" onClick={() => void save()} loading={busy} disabled={Boolean(problem)}>
-                  {busy ? "Saving…" : changing ? "Save as new invoice" : "Save invoice"}
+                  {busy ? "Saving…" : chosen.seq !== null && chosen.no ? `Save as ${chosen.no}` : changing ? "Save as new invoice" : "Save invoice"}
                 </Button>
               </div>
             </>
@@ -573,12 +583,21 @@ export function NewSaleScreen() {
           badge={loading ? <Spinner /> : null}
           subtitle={
             nextInvoiceNo ? (
-              <span title="The number is given when the invoice is saved. If someone else saves one first, this one takes the next number.">
-                {changing ? "New invoice no." : "Invoice no."} <span className="num font-medium text-ink">{nextInvoiceNo}</span> (given on save)
+              <span title={chosen.seq !== null ? "The number you chose. If it gets used before you save, saving is refused and nothing is lost." : "The number is given when the invoice is saved. If someone else saves one first, this one takes the next number."}>
+                {changing ? "New invoice no." : "Invoice no."} <span className="num font-medium text-ink">{nextInvoiceNo}</span> {chosen.seq !== null ? (chosen.problem ? "(chosen by you, finish below)" : "(chosen by you)") : "(given on save)"}
+                {isAdmin && !numberChoice.open ? (
+                  <>
+                    {" · "}
+                    <button type="button" className="rounded font-medium text-accent hover:underline" onClick={() => setNumberChoice({ ...NO_CHOICE, open: true })}>
+                      Choose another number
+                    </button>
+                  </>
+                ) : null}
               </span>
             ) : undefined
           }
         />
+        <InvoiceNumberChoice series={series} value={numberChoice} onChange={setNumberChoice} />
 
         {!customer ? (
           <button

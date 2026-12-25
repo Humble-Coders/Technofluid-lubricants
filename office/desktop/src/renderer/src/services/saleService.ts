@@ -1,7 +1,7 @@
 import { FirebaseError } from "firebase/app";
 import { collection, doc, limit, onSnapshot, orderBy, query, where, type DocumentData, type Unsubscribe } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
-import { invoiceNumber, storedCharges, type Charge, type CompanyProfile, type EntityAddress, type PriceTier, type PricedSaleLine, type SaleFreight, type SaleLineInput, type SalePaymentInput, type SaleDispatch, type SaleShipTo, type SaleTotals, type WalkInBuyer } from "@technofluid/core";
+import { invoiceNumber, storedCharges, type SkippedRange, type Charge, type CompanyProfile, type EntityAddress, type PriceTier, type PricedSaleLine, type SaleFreight, type SaleLineInput, type SalePaymentInput, type SaleDispatch, type SaleShipTo, type SaleTotals, type WalkInBuyer } from "@technofluid/core";
 import { db, functions } from "@/lib/firebase";
 import { friendlyError } from "./callErrors";
 import type { SyncStatus } from "./moneyService";
@@ -42,6 +42,8 @@ export interface SaleRow {
   einvoice: SaleEInvoice | null;
   /** This invoice replaced a changed one (22 Dec 2026). */
   replaces: { saleId: string; invoiceNo: string; reason: string } | null;
+  /** Set when an Admin chose the number and skipped some (null = simply the next number). */
+  numbering: { chosenBy: string; reason: string; skipKind: "OUTSIDE" | "UNUSED" | null; skipped: SkippedRange } | null;
   syncStatus: SyncStatus;
   /** The invoice itself is in the books (also true when a later payment couldn't be saved). */
   invoiceInBooks: boolean;
@@ -111,6 +113,14 @@ export function toSale(id: string, d: DocumentData): SaleRow {
       ? { reason: String(d.cancel.reason ?? ""), by: String(d.cancel.by?.name ?? "Someone"), day: String(d.cancel.day ?? ""), replacedBy: d.cancel.replacedBy?.saleId ? { saleId: String(d.cancel.replacedBy.saleId), invoiceNo: String(d.cancel.replacedBy.invoiceNo ?? "") } : null }
       : null,
     einvoice: toEInvoice(d.einvoice),
+    numbering: d.numbering?.skipped
+      ? {
+          chosenBy: String(d.numbering.chosenBy?.name ?? ""),
+          reason: String(d.numbering.reason ?? ""),
+          skipKind: d.numbering.skipKind === "OUTSIDE" || d.numbering.skipKind === "UNUSED" ? d.numbering.skipKind : null,
+          skipped: d.numbering.skipped as SkippedRange,
+        }
+      : null,
     replaces: d.replaces?.saleId ? { saleId: String(d.replaces.saleId), invoiceNo: String(d.replaces.invoiceNo ?? ""), reason: String(d.replaces.reason ?? "") } : null,
     syncStatus: status(d.syncStatus),
     invoiceInBooks: d.syncStatus === "SYNCED" || (typeof d.hlInvoiceId === "string" && d.hlInvoiceId !== ""),
@@ -162,24 +172,102 @@ export function watchSale(saleId: string, onChange: (row: SaleRow | null) => voi
  * so two people billing at once may see the same preview. (Invoice dates no longer follow the
  * numbers — 22 Dec 2026 — so this goes by the number, not the date.)
  */
-export function watchNextInvoiceNo(fy: string, fallbackPrefix: string, onChange: (no: string | null) => void): Unsubscribe {
-  const next = (prefix: string, seq: number) => {
-    try {
-      return invoiceNumber(prefix, fy, seq);
-    } catch {
-      return null;
-    }
-  };
+/** One financial year's number series: its prefix and the highest number used or skipped. */
+export interface InvoiceSeries {
+  fy: string;
+  prefix: string;
+  lastSeq: number;
+  nextSeq: number;
+  /** The next invoice's number, or null when the prefix makes it too long. */
+  nextNo: string | null;
+}
+
+/**
+ * The series counter (invoiceSeries/{fy}) — the true next number, even after an Admin
+ * moved it ahead. No doc yet = nothing billed this year: the next is 1 with today's prefix.
+ */
+export function watchInvoiceSeries(fy: string, fallbackPrefix: string, onChange: (s: InvoiceSeries | null) => void): Unsubscribe {
   return onSnapshot(
-    query(collection(db, "sales"), where("fy", "==", fy), orderBy("seq", "desc"), limit(1)),
+    doc(db, "invoiceSeries", fy),
     (snap) => {
-      const top = snap.docs[0]?.data();
-      if (!top || !Number.isInteger(top.seq)) return onChange(next(fallbackPrefix, 1));
-      const prefix = String(top.invoiceNo ?? "").split("/")[0] || fallbackPrefix;
-      onChange(next(prefix, top.seq + 1));
+      const d = snap.data();
+      const prefix = typeof d?.prefix === "string" && d.prefix ? d.prefix : fallbackPrefix;
+      const lastSeq = Number.isInteger(d?.lastSeq) ? Number(d!.lastSeq) : 0;
+      let nextNo: string | null = null;
+      try {
+        nextNo = invoiceNumber(prefix, fy, lastSeq + 1);
+      } catch {
+        nextNo = null;
+      }
+      onChange({ fy, prefix, lastSeq, nextSeq: lastSeq + 1, nextNo });
     },
     () => onChange(null),
   );
+}
+
+/** A line of the skip log (append-only; written by the server). */
+export interface NumberEvent {
+  id: string;
+  via: "SETTINGS" | "INVOICE";
+  /** What the skipped numbers were (OUTSIDE = issued outside this app; UNUSED = not used). */
+  skipKind: "OUTSIDE" | "UNUSED" | null;
+  fromSeq: number;
+  toSeq: number;
+  fromNo: string;
+  toNo: string;
+  count: number;
+  reason: string;
+  saleId: string | null;
+  invoiceNo: string | null;
+  byName: string;
+  at: Date | null;
+}
+
+export function watchNumberEvents(fy: string, onChange: (e: NumberEvent[]) => void, onError: (e: Error) => void): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, "invoiceSeries", fy, "events"), orderBy("at", "desc")),
+    (snap) =>
+      onChange(
+        snap.docs.map((x) => {
+          const d = x.data();
+          return {
+            id: x.id,
+            via: d.via === "SETTINGS" ? "SETTINGS" : "INVOICE",
+            skipKind: d.skipKind === "OUTSIDE" || d.skipKind === "UNUSED" ? d.skipKind : null,
+            fromSeq: Number(d.fromSeq),
+            toSeq: Number(d.toSeq),
+            fromNo: String(d.fromNo ?? ""),
+            toNo: String(d.toNo ?? ""),
+            count: Number(d.count ?? 0),
+            reason: String(d.reason ?? ""),
+            saleId: d.saleId ?? null,
+            invoiceNo: d.invoiceNo ?? null,
+            byName: String(d.by?.name ?? ""),
+            at: d.at?.toDate?.() ?? null,
+          };
+        }),
+      ),
+    onError,
+  );
+}
+
+/** Every invoice of a financial year, just its number and whether it was cancelled (for the number register). */
+export function watchYearNumbers(fy: string, onChange: (rows: { seq: number; invoiceNo: string; cancelled: boolean; saleId: string }[]) => void, onError: (e: Error) => void): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, "sales"), where("fy", "==", fy)),
+    (snap) =>
+      onChange(
+        snap.docs
+          .map((x) => ({ seq: Number(x.data().seq), invoiceNo: String(x.data().invoiceNo ?? ""), cancelled: x.data().status === "CANCELLED", saleId: x.id }))
+          .filter((r) => Number.isInteger(r.seq)),
+      ),
+    onError,
+  );
+}
+
+/** Settings: move the next number forward (Admin); the numbers in between are skipped and logged. */
+export function setNextInvoiceNumber(fy: string, nextSeq: number, reason: string, skipKind: "OUTSIDE" | "UNUSED") {
+  return call<unknown, { nextNo: string; skipped: SkippedRange }>("setNextInvoiceNumber", { fy, nextSeq, reason, skipKind });
 }
 
 /** Who the seller is (null until an Admin fills it in). */
@@ -224,6 +312,10 @@ export interface CreateSaleInput {
   walkInBuyer?: WalkInBuyer | null;
   dispatch?: SaleDispatch | null;
   shipTo?: SaleShipTo | null;
+  /** Admin only: the running number chosen (null = the next one) and why numbers are skipped. */
+  invoiceSeq?: number | null;
+  numberReason?: string;
+  skipKind?: "OUTSIDE" | "UNUSED" | null;
 }
 
 export interface CreateSaleResult {
@@ -232,6 +324,8 @@ export interface CreateSaleResult {
   grandTotalPaise: number;
   belowZero: { itemId: string; name: string; onHandMilli: number }[];
   missingHsn: string[];
+  /** The numbers skipped when an Admin chose a number ahead (null = none). */
+  skipped?: SkippedRange | null;
 }
 
 /** One request id per attempt the person makes — a double click or a retry can't bill twice. */
