@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { financialYear, documentDue, paidState, type CompanyProfile, type PaidState } from "@technofluid/core";
+import { financialYear, indiaDate, documentDue, paidState, type CompanyProfile, type PaidState } from "@technofluid/core";
 import { watchMoneyEntryStatuses, watchSalePayments, type MoneyEntryRow, type SyncStatus } from "@/services/moneyService";
 import { usingEmulators } from "@/lib/firebase";
 import { watchCompany, watchInvoiceSeries, watchNumberEvents, watchYearNumbers, type InvoiceSeries, watchRealBooks, watchSale, watchSales, type NumberEvent, type SaleRow } from "@/services/saleService";
@@ -40,11 +40,19 @@ export function useInvoiceSeries(invoiceDate: string, prefix: string | null): In
   return series;
 }
 
+/** A number skipped as "not used" that no invoice has: when, by whom and why it was skipped. */
+export interface UnusedSkip {
+  day: string;
+  byName: string;
+  reason: string;
+}
+
 /**
- * Numbers skipped as "issued outside this app" whose bill isn't entered here yet (for the
- * invoice date's financial year). Only loaded when `on` (an Admin), as only they can record one.
+ * The invoice date's financial year: numbers skipped as "issued outside this app" whose
+ * bill isn't entered yet, and numbers skipped as "not used" that no invoice has. Only
+ * loaded when `on` (an Admin), as only they can use them.
  */
-export function useOutsideToRecord(invoiceDate: string, on: boolean): number[] {
+export function useSkippedNumbers(invoiceDate: string, on: boolean): { outside: number[]; unused: Map<number, UnusedSkip> } {
   const fy = financialYear(invoiceDate);
   const [events, setEvents] = useState<NumberEvent[] | null>(null);
   const [used, setUsed] = useState<Set<number> | null>(null);
@@ -59,10 +67,18 @@ export function useOutsideToRecord(invoiceDate: string, on: boolean): number[] {
     return watchYearNumbers(fy, (rows) => setUsed(new Set(rows.map((r) => r.seq))), () => setUsed(new Set()));
   }, [fy, on]);
   return useMemo(() => {
-    if (!events || !used) return [];
-    const out: number[] = [];
-    for (const e of events) if (e.kind === "SKIP" && e.skipKind === "OUTSIDE") for (let n = e.fromSeq; n <= e.toSeq; n++) if (!used.has(n)) out.push(n);
-    return out.sort((a, b) => a - b);
+    const outside: number[] = [];
+    const unused = new Map<number, UnusedSkip>();
+    if (!events || !used) return { outside, unused };
+    for (const e of events) {
+      if (e.kind !== "SKIP") continue;
+      for (let n = e.fromSeq; n <= e.toSeq; n++) {
+        if (used.has(n)) continue;
+        if (e.skipKind === "OUTSIDE") outside.push(n);
+        else if (e.skipKind === "UNUSED") unused.set(n, { day: e.at ? indiaDate(e.at) : "", byName: e.byName, reason: e.reason });
+      }
+    }
+    return { outside: outside.sort((a, b) => a - b), unused };
   }, [events, used]);
 }
 

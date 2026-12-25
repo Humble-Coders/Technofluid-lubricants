@@ -173,7 +173,7 @@ export function InvoiceNumbersScreen() {
 
         {canMove && series ? <MoveNextNumber series={series} /> : null}
 
-        <Section title="Number log" description="Every time an Admin jumped ahead (who, when, why, and what the numbers were) and every outside bill entered afterwards. Nobody can edit or delete this log.">
+        <Section title="Number log" description="Every time an Admin jumped ahead (who, when, why, and what the numbers were), every outside bill entered afterwards, and every skipped number used after all. Nobody can edit or delete this log.">
           {!events ? (
             <p className="text-label text-ink-muted">Loading…</p>
           ) : events.length === 0 ? (
@@ -199,12 +199,12 @@ export function InvoiceNumbersScreen() {
                       {e.at ? e.at.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "-"}
                     </Td>
                     <Td num className="whitespace-nowrap">
-                      {e.kind === "RECORDED" ? e.fromNo : skippedText(e)}
+                      {e.kind === "SKIP" ? skippedText(e) : e.fromNo}
                     </Td>
-                    <Td>{e.kind === "RECORDED" ? "Outside bill entered" : e.skipKind ? SKIP_KIND_CARDS[e.skipKind].title : "-"}</Td>
+                    <Td>{e.kind === "RECORDED" ? "Outside bill entered" : e.kind === "REUSED" ? "Skipped number used after all" : e.skipKind ? SKIP_KIND_CARDS[e.skipKind].title : "-"}</Td>
                     <Td className="selectable min-w-56">{e.kind === "RECORDED" ? "Its stock and money are now in the books" : e.reason}</Td>
                     <Td>
-                      {e.kind === "RECORDED" && e.saleId ? (
+                      {e.kind !== "SKIP" && e.saleId ? (
                         <Link className="font-medium text-accent hover:underline" to={`/sales/${e.saleId}`}>
                           Open {e.invoiceNo}
                         </Link>

@@ -771,4 +771,29 @@ describe("choosing invoice numbers (forward only, every skip logged)", () => {
     // The next normal invoice still takes the counter's next number.
     assert.equal((await sell(accounts, haryana, lines)).invoiceNo, no(counter + 1));
   });
+  test("a number skipped as not used can be used after all: Admin, same month, reason and tick; logged; never twice", async () => {
+    const n = marks.unused;
+    const counter = (await series()).lastSeq;
+    const ok = { reuseSeq: n, numberReason: "Skipped by mistake while moving the next number", reuseConfirmed: true };
+    for (const c of NUM_CASES.reuse) assert.equal(numbers.reuseError(c.input), c.expect, c.case);
+    await rejectsWith(sell(accounts, haryana, lines, ok), "permission-denied", /Only an Admin/);
+    await rejectsWith(sell(admin, haryana, lines, { ...ok, reuseConfirmed: false }), "failed-precondition", /Tick the box/);
+    await rejectsWith(sell(admin, haryana, lines, { ...ok, numberReason: "oops" }), "failed-precondition", /Say why/);
+    await rejectsWith(sell(admin, haryana, lines, { ...ok, reuseSeq: marks.outside[1] }), "failed-precondition", /not used/);
+    const r = await sell(admin, haryana, lines, ok);
+    assert.equal(r.invoiceNo, no(n));
+    const s = await get("sales", r.saleId);
+    assert.equal(s.seq, n);
+    assert.equal(s.reusedNumber.reason, ok.numberReason);
+    assert.equal((await series()).lastSeq, counter);
+    const e = (await events()).at(-1);
+    assert.equal(e.kind, "REUSED");
+    assert.equal(e.saleId, r.saleId);
+    assert.ok(e.skipEventId && e.skippedOn);
+    await rejectsWith(sell(admin, haryana, lines, ok), "already-exists", /already on an invoice/);
+    // Skipped in an earlier month: that month's GSTR-1 may show it cancelled, so no.
+    const skipDoc = (await adminDb.collection(`invoiceSeries/${fy}/events`).where("skipKind", "==", "UNUSED").get()).docs[0];
+    await skipDoc.ref.update({ at: new Date("2020-01-15T10:00:00Z") });
+    await rejectsWith(sell(admin, haryana, lines, { ...ok, reuseSeq: n + 1 }), "failed-precondition", /earlier month/);
+  });
 });

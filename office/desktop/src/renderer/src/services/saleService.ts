@@ -46,6 +46,8 @@ export interface SaleRow {
   numbering: { chosenBy: string; reason: string; skipKind: "OUTSIDE" | "UNUSED" | null; skipped: SkippedRange } | null;
   /** Set when this is a record of a bill issued outside the app (old software, hand-written). */
   outsideBill: { recordedBy: string } | null;
+  /** Set when this invoice took a number first skipped as "not used". */
+  reusedNumber: { by: string; reason: string; skippedOn: string } | null;
   syncStatus: SyncStatus;
   /** The invoice itself is in the books (also true when a later payment couldn't be saved). */
   invoiceInBooks: boolean;
@@ -116,6 +118,7 @@ export function toSale(id: string, d: DocumentData): SaleRow {
       : null,
     einvoice: toEInvoice(d.einvoice),
     outsideBill: d.outsideBill ? { recordedBy: String(d.outsideBill.recordedBy?.name ?? "") } : null,
+    reusedNumber: d.reusedNumber ? { by: String(d.reusedNumber.by?.name ?? ""), reason: String(d.reusedNumber.reason ?? ""), skippedOn: String(d.reusedNumber.skippedOn ?? "") } : null,
     numbering: d.numbering?.skipped
       ? {
           chosenBy: String(d.numbering.chosenBy?.name ?? ""),
@@ -211,8 +214,8 @@ export function watchInvoiceSeries(fy: string, fallbackPrefix: string, onChange:
 /** A line of the skip log (append-only; written by the server). */
 export interface NumberEvent {
   id: string;
-  /** SKIP = numbers jumped; RECORDED = a bill issued outside the app entered under its skipped number. */
-  kind: "SKIP" | "RECORDED";
+  /** SKIP = numbers jumped; RECORDED = an outside bill entered under its number; REUSED = a "not used" number given to an invoice after all. */
+  kind: "SKIP" | "RECORDED" | "REUSED";
   via: "SETTINGS" | "INVOICE";
   /** What the skipped numbers were (OUTSIDE = issued outside this app; UNUSED = not used). */
   skipKind: "OUTSIDE" | "UNUSED" | null;
@@ -235,10 +238,10 @@ export function watchNumberEvents(fy: string, onChange: (e: NumberEvent[]) => vo
       onChange(
         snap.docs.map((x) => {
           const d = x.data();
-          const recorded = d.kind === "RECORDED";
+          const recorded = d.kind === "RECORDED" || d.kind === "REUSED";
           return {
             id: x.id,
-            kind: recorded ? "RECORDED" : "SKIP",
+            kind: d.kind === "RECORDED" ? "RECORDED" : d.kind === "REUSED" ? "REUSED" : "SKIP",
             via: d.via === "SETTINGS" ? "SETTINGS" : "INVOICE",
             skipKind: d.skipKind === "OUTSIDE" || d.skipKind === "UNUSED" ? d.skipKind : null,
             fromSeq: Number(recorded ? d.seq : d.fromSeq),
@@ -323,6 +326,9 @@ export interface CreateSaleInput {
   invoiceSeq?: number | null;
   /** Admin only: record a bill already issued outside the app under this number (skipped as OUTSIDE). */
   outsideSeq?: number | null;
+  /** Admin only: use a number skipped as "not used" after all (same month), with the tick. */
+  reuseSeq?: number | null;
+  reuseConfirmed?: boolean;
   numberReason?: string;
   skipKind?: "OUTSIDE" | "UNUSED" | null;
 }

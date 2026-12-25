@@ -1,6 +1,8 @@
 import { AlertTriangle, X } from "lucide-react";
 import clsx from "clsx";
-import { checkNumberChoice, invoiceNumber, MAX_NUMBER_REASON_LENGTH, NUMBER_CHOICE_ERROR_TEXT, skippedText, type SkipKind, type SkippedRange } from "@technofluid/core";
+import { checkNumberChoice, invoiceNumber, MAX_NUMBER_REASON_LENGTH, NUMBER_CHOICE_ERROR_TEXT, REUSE_ERROR_TEXT, reuseError, skippedText, type SkipKind, type SkippedRange } from "@technofluid/core";
+import { Checkbox } from "@/components/ui";
+import type { UnusedSkip } from "@/hooks/useSales";
 import { Field, IconButton, Input } from "@/components/ui";
 import type { InvoiceSeries } from "@/services/saleService";
 
@@ -10,9 +12,20 @@ export interface NumberChoiceState {
   seq: string;
   reason: string;
   kind: SkipKind | null;
+  /** Using a number skipped as "not used": the Admin's tick that it was skipped by mistake. */
+  confirmed: boolean;
 }
 
-export const NO_CHOICE: NumberChoiceState = { open: false, seq: "", reason: "", kind: null };
+export const NO_CHOICE: NumberChoiceState = { open: false, seq: "", reason: "", kind: null, confirmed: false };
+
+/** For using a number skipped as "not used": those numbers, today and the invoice date. */
+export interface ReuseContext {
+  unused: Map<number, UnusedSkip>;
+  today: string;
+  invoiceDate: string;
+}
+
+const dayText = (d: string) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "an earlier day");
 
 /** What each kind of skip means, in the words shown on the cards. */
 export const SKIP_KIND_CARDS: Record<SkipKind, { title: string; note: string }> = {
@@ -50,9 +63,22 @@ export function SkipKindPicker({ value, onChange }: { value: SkipKind | null; on
  * The number the invoice will get, and what choosing it does: null = the next number;
  * else the chosen running number, the numbers it skips, and the first problem (if any).
  */
-export function readChoice(c: NumberChoiceState, series: InvoiceSeries | null): { seq: number | null; no: string | null; skipped: SkippedRange | null; problem: string | null } {
-  if (!c.open || !c.seq.trim() || !series) return { seq: null, no: series?.nextNo ?? null, skipped: null, problem: null };
+export function readChoice(
+  c: NumberChoiceState,
+  series: InvoiceSeries | null,
+  reuse?: ReuseContext,
+): { seq: number | null; no: string | null; skipped: SkippedRange | null; problem: string | null; reuse: UnusedSkip | null } {
+  if (!c.open || !c.seq.trim() || !series) return { seq: null, no: series?.nextNo ?? null, skipped: null, problem: null, reuse: null };
   const want = /^\d+$/.test(c.seq.trim()) ? Number(c.seq.trim()) : NaN;
+  // Going back to a number skipped as "not used" (same month, reason, tick).
+  const skip = reuse && want <= series.lastSeq ? reuse.unused.get(want) : undefined;
+  if (skip && reuse) {
+    const code = reuseError({ skip: { kind: "UNUSED", day: skip.day }, onInvoice: false, today: reuse.today, invoiceDate: reuse.invoiceDate, reason: c.reason, confirmed: c.confirmed });
+    const no = invoiceNumber(series.prefix, series.fy, want);
+    if (code === "NO_REASON" || code === "REASON_TOO_LONG" || code === "NOT_CONFIRMED") return { seq: want, no, skipped: null, problem: REUSE_ERROR_TEXT[code], reuse: skip };
+    if (code) return { seq: null, no: series.nextNo, skipped: null, problem: REUSE_ERROR_TEXT[code], reuse: skip };
+    return { seq: want, no, skipped: null, problem: null, reuse: skip };
+  }
   const r = checkNumberChoice({ lastSeq: series.lastSeq, wantSeq: want, reason: c.reason, prefix: series.prefix, fy: series.fy, skipKind: c.kind });
   let no: string | null = null;
   try {
@@ -61,22 +87,35 @@ export function readChoice(c: NumberChoiceState, series: InvoiceSeries | null): 
     no = null;
   }
   // Only the reason or the kind missing: the number itself is fine, so show it (saving waits).
-  if (r.code === "NO_REASON" || r.code === "NO_SKIP_KIND" || r.code === "REASON_TOO_LONG") return { seq: want, no, skipped: null, problem: NUMBER_CHOICE_ERROR_TEXT[r.code] };
-  if (r.code) return { seq: null, no: series.nextNo, skipped: null, problem: NUMBER_CHOICE_ERROR_TEXT[r.code] };
-  return { seq: want === series.nextSeq ? null : want, no, skipped: r.skipped, problem: null };
+  if (r.code === "NO_REASON" || r.code === "NO_SKIP_KIND" || r.code === "REASON_TOO_LONG") return { seq: want, no, skipped: null, problem: NUMBER_CHOICE_ERROR_TEXT[r.code], reuse: null };
+  if (r.code) return { seq: null, no: series.nextNo, skipped: null, problem: NUMBER_CHOICE_ERROR_TEXT[r.code], reuse: null };
+  return { seq: want === series.nextSeq ? null : want, no, skipped: r.skipped, problem: null, reuse: null };
 }
 
 /**
  * Admin: choose this invoice's number. Only forward; the numbers jumped are skipped for
  * ever, logged with the reason, and count as cancelled in GSTR-1 (Documents issued).
  */
-export function InvoiceNumberChoice({ series, value, onChange }: { series: InvoiceSeries | null; value: NumberChoiceState; onChange: (v: NumberChoiceState) => void }) {
+export function InvoiceNumberChoice({
+  series,
+  value,
+  onChange,
+  reuse,
+}: {
+  series: InvoiceSeries | null;
+  value: NumberChoiceState;
+  onChange: (v: NumberChoiceState) => void;
+  reuse?: ReuseContext;
+}) {
   if (!value.open || !series) return null;
   const want = /^\d+$/.test(value.seq.trim()) ? Number(value.seq.trim()) : NaN;
+  const reusing = reuse && want <= series.lastSeq ? (reuse.unused.get(want) ?? null) : null;
+  const reuseBlock = reusing && reuse ? reuseError({ skip: { kind: "UNUSED", day: reusing.day }, onInvoice: false, today: reuse.today, invoiceDate: reuse.invoiceDate, reason: "reason given", confirmed: true }) : null;
   // Checked as if the reason and kind were given, to show the skip while they're typed.
   const check = value.seq.trim() ? checkNumberChoice({ lastSeq: series.lastSeq, wantSeq: want, reason: "reason given", prefix: series.prefix, fy: series.fy, skipKind: "UNUSED" }) : null;
   const skipped = check && !check.code ? check.skipped : null;
-  const typedProblem = check?.code ? NUMBER_CHOICE_ERROR_TEXT[check.code] : null;
+  const typedProblem = reusing ? (reuseBlock ? REUSE_ERROR_TEXT[reuseBlock] : null) : check?.code ? NUMBER_CHOICE_ERROR_TEXT[check.code] : null;
+  const reusable = reuse ? [...reuse.unused.keys()].filter((n) => n < series.nextSeq).sort((a, b) => a - b) : [];
   const reasonShort = skipped && value.reason.trim().length > 0 && value.reason.trim().length < 5;
   return (
     <div className="mt-3 max-w-2xl rounded-card border border-line bg-surface-raised p-4">
@@ -84,7 +123,8 @@ export function InvoiceNumberChoice({ series, value, onChange }: { series: Invoi
         <div>
           <p className="text-body font-medium text-ink">Choose the invoice number</p>
           <p className="text-caption text-ink-muted">
-            Only forward. The next number is <span className="num font-medium text-ink">{series.nextNo}</span>. Numbers already used or skipped can never be used again.
+            The next number is <span className="num font-medium text-ink">{series.nextNo}</span>. Going forward skips numbers; going back is only possible to a number skipped as &quot;not used&quot; this month.
+            {reusable.length ? <> Skipped as not used: {reusable.map((n) => String(n).padStart(4, "0")).join(", ")}.</> : null}
           </p>
         </div>
         <IconButton size="sm" label="Use the next number" onClick={() => onChange(NO_CHOICE)}>
@@ -109,12 +149,40 @@ export function InvoiceNumberChoice({ series, value, onChange }: { series: Invoi
           </div>
         </Field>
         {value.seq.trim() && want !== series.nextSeq ? (
-          <button type="button" className="mb-2 rounded text-caption font-medium text-accent hover:underline" onClick={() => onChange({ ...value, seq: "", reason: "", kind: null })}>
+          <button type="button" className="mb-2 rounded text-caption font-medium text-accent hover:underline" onClick={() => onChange({ ...value, seq: "", reason: "", kind: null, confirmed: false })}>
             Use the next number ({String(series.nextSeq).padStart(4, "0")})
           </button>
         ) : null}
       </div>
       {typedProblem ? <p className="mt-2 text-caption text-danger">{typedProblem}</p> : null}
+      {reusing && !reuseBlock ? (
+        <div className="mt-3 space-y-3">
+          <div className="flex gap-2 rounded-control border border-warning/40 bg-warning/10 p-3 text-caption text-ink">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+            <div>
+              <p className="font-medium">
+                {invoiceNumber(series.prefix, series.fy, want)} was skipped as not used on {dayText(reusing.day)}
+                {reusing.byName ? ` by ${reusing.byName}` : ""}.
+              </p>
+              <p className="text-ink-muted">Reason then: {reusing.reason || "-"}</p>
+              <p className="mt-1 text-ink-muted">Using it now makes it count as issued, not cancelled, in this month&apos;s GSTR-1. The log keeps both the skip and this use.</p>
+            </div>
+          </div>
+          <Field label="Why is this number used after all?" htmlFor="ns-reuse-reason">
+            <Input
+              id="ns-reuse-reason"
+              value={value.reason}
+              onChange={(e) => onChange({ ...value, reason: e.target.value })}
+              maxLength={MAX_NUMBER_REASON_LENGTH}
+              placeholder="e.g. Skipped by mistake while setting the next number"
+            />
+          </Field>
+          <label className="flex items-start gap-2 text-body text-ink">
+            <Checkbox checked={value.confirmed} onChange={(e) => onChange({ ...value, confirmed: e.target.checked })} />
+            <span>I confirm this number was never used for any other bill, and was skipped by mistake.</span>
+          </label>
+        </div>
+      ) : null}
       {skipped ? (
         <div className="mt-3 space-y-3">
           <div className="flex gap-2 rounded-control border border-warning/40 bg-warning/10 p-3 text-caption text-ink">

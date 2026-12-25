@@ -37,7 +37,7 @@ import { useEntities, useEntityBalances } from "@/hooks/useEntities";
 import { useRegisters } from "@/hooks/useMoney";
 import { useProducts } from "@/hooks/useProducts";
 import { useStaff } from "@/features/auth/session";
-import { useCompany, useInvoiceSeries, useOutsideToRecord, useSale, useSalesPaid } from "@/hooks/useSales";
+import { useCompany, useInvoiceSeries, useSkippedNumbers, useSale, useSalesPaid } from "@/hooks/useSales";
 import { InvoiceNumberChoice, NO_CHOICE, OutsideBillPanel, readChoice, type NumberChoiceState } from "./InvoiceNumberChoice";
 import { cancelAccess } from "@/lib/access";
 import { useStockItems } from "@/hooks/useStock";
@@ -240,8 +240,10 @@ export function NewSaleScreen() {
   const freightPaise = charged.totalPaise;
   const payments = pays.map((p) => ({ registerId: p.registerId, amountPaise: paiseOf(p.amount) }));
   const series = useInvoiceSeries(invoiceDate, seller?.invoicePrefix ?? null);
-  const chosen = readChoice(numberChoice, series);
-  const toRecord = useOutsideToRecord(invoiceDate, isAdmin && !changeId);
+  const skippedNumbers = useSkippedNumbers(invoiceDate, isAdmin && !changeId);
+  const reuseContext = { unused: skippedNumbers.unused, today, invoiceDate };
+  const chosen = readChoice(numberChoice, series, reuseContext);
+  const toRecord = skippedNumbers.outside;
   const outsideNo = outsideSeq !== null && series ? invoiceNumber(series.prefix, series.fy, outsideSeq) : null;
   const nextInvoiceNo = outsideNo ?? chosen.no;
   // Another financial year = another series: start the choice again.
@@ -366,7 +368,11 @@ export function NewSaleScreen() {
         lines: lineInputs(),
         charges: charged.charges,
         freightPaise,
-        ...(outsideSeq !== null ? { outsideSeq } : chosen.seq !== null ? { invoiceSeq: chosen.seq, numberReason: numberChoice.reason.trim(), skipKind: numberChoice.kind } : {}),
+        ...(outsideSeq !== null
+          ? { outsideSeq }
+          : chosen.reuse && chosen.seq !== null
+            ? { reuseSeq: chosen.seq, numberReason: numberChoice.reason.trim(), reuseConfirmed: numberChoice.confirmed }
+            : chosen.seq !== null ? { invoiceSeq: chosen.seq, numberReason: numberChoice.reason.trim(), skipKind: numberChoice.kind } : {}),
         payments,
         note: note.trim() || null,
         walkInBuyer: buyer,
@@ -602,7 +608,7 @@ export function NewSaleScreen() {
           subtitle={
             nextInvoiceNo ? (
               <span title={outsideNo ? "The number of the bill issued outside the app that you're entering." : chosen.seq !== null ? "The number you chose. If it gets used before you save, saving is refused and nothing is lost." : "The number is given when the invoice is saved. If someone else saves one first, this one takes the next number."}>
-                {changing ? "New invoice no." : "Invoice no."} <span className="num font-medium text-ink">{nextInvoiceNo}</span> {outsideNo ? "(bill issued outside the app)" : chosen.seq !== null ? (chosen.problem ? "(chosen by you, finish below)" : "(chosen by you)") : "(given on save)"}
+                {changing ? "New invoice no." : "Invoice no."} <span className="num font-medium text-ink">{nextInvoiceNo}</span> {outsideNo ? "(bill issued outside the app)" : chosen.reuse && chosen.seq !== null ? "(a skipped number, used after all)" : chosen.seq !== null ? (chosen.problem ? "(chosen by you, finish below)" : "(chosen by you)") : "(given on save)"}
                 {isAdmin && !numberChoice.open && outsideSeq === null ? (
                   <>
                     {" · "}
@@ -623,7 +629,7 @@ export function NewSaleScreen() {
             ) : undefined
           }
         />
-        {outsideSeq === null ? <InvoiceNumberChoice series={series} value={numberChoice} onChange={setNumberChoice} /> : null}
+        {outsideSeq === null ? <InvoiceNumberChoice series={series} value={numberChoice} onChange={setNumberChoice} reuse={reuseContext} /> : null}
         {outsideSeq !== null && series ? <OutsideBillPanel series={series} seq={outsideSeq} options={toRecord} onChange={setOutsideSeq} /> : null}
 
         {!customer ? (

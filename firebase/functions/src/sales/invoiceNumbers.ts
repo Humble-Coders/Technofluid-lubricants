@@ -73,6 +73,51 @@ export function checkNumberChoice(c: NumberChoice): {code: NumberChoiceErrorCode
   };
 }
 
+// ─── Using a number skipped as "not used" (25 Dec 2026) ─────────────────────────
+
+export type ReuseErrorCode = "NOT_SKIPPED_UNUSED" | "ALREADY_ON_INVOICE" | "OLD_MONTH" | "DATE_MONTH" | "NO_REASON" | "REASON_TOO_LONG" | "NOT_CONFIRMED";
+
+export const REUSE_ERROR_TEXT: Record<ReuseErrorCode, string> = {
+  NOT_SKIPPED_UNUSED: "Only a number skipped as \"not used\" can be used again this way.",
+  ALREADY_ON_INVOICE: "That number is already on an invoice.",
+  OLD_MONTH: "That number was skipped in an earlier month. That month's GSTR-1 may already show it as cancelled, so it can't be used now.",
+  DATE_MONTH: "The invoice date must be in this month, the month the number was skipped.",
+  NO_REASON: `Say why this skipped number is used after all (at least ${MIN_NUMBER_REASON_LENGTH} letters). It is kept in the log.`,
+  REASON_TOO_LONG: `Keep the reason under ${MAX_NUMBER_REASON_LENGTH} characters.`,
+  NOT_CONFIRMED: "Tick the box to confirm this number was skipped by mistake.",
+};
+
+export interface ReuseCheck {
+  /** The skip the number falls in: its kind and the India date it was made (YYYY-MM-DD); null = none. */
+  skip: { kind: SkipKind | null; day: string } | null;
+  /** An invoice already has this number (active or cancelled). */
+  onInvoice: boolean;
+  /** Today and the invoice date (YYYY-MM-DD, India). */
+  today: string;
+  invoiceDate: string;
+  reason: string;
+  confirmed: boolean;
+}
+
+/**
+ * Whether a number skipped as "not used" may be given to an invoice after all. Only in
+ * the same calendar month the skip was made (that month's GSTR-1 isn't due till the
+ * 11th of the next, so it can't have reported the number as cancelled yet), for an
+ * invoice dated that month, with a reason and an explicit confirmation.
+ */
+export function reuseError(c: ReuseCheck): ReuseErrorCode | null {
+  if (!c.skip || c.skip.kind !== "UNUSED") return "NOT_SKIPPED_UNUSED";
+  if (c.onInvoice) return "ALREADY_ON_INVOICE";
+  const month = (d: string) => d.slice(0, 7);
+  if (month(c.skip.day) !== month(c.today)) return "OLD_MONTH";
+  if (month(c.invoiceDate) !== month(c.today)) return "DATE_MONTH";
+  const reason = c.reason.trim();
+  if (reason.length < MIN_NUMBER_REASON_LENGTH) return "NO_REASON";
+  if (reason.length > MAX_NUMBER_REASON_LENGTH) return "REASON_TOO_LONG";
+  if (!c.confirmed) return "NOT_CONFIRMED";
+  return null;
+}
+
 /** Throws the plain-words refusal for a number choice. */
 export function refuseNumber(code: NumberChoiceErrorCode): never {
   throw new HttpsError(code === "ALREADY_USED" ? "failed-precondition" : "invalid-argument", NUMBER_CHOICE_ERROR_TEXT[code], {code});

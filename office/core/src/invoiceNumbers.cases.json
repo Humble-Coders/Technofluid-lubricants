@@ -18,5 +18,16 @@
     { "case": "a gap with no record is reported", "invoices": [{ "seq": 1, "cancelled": false }, { "seq": 3, "cancelled": false }], "skips": [], "lastSeq": 3, "expect": { "fromSeq": 1, "toSeq": 3, "total": 3, "cancelled": 1, "cancelledInvoices": 0, "skipped": 0, "outside": 0, "net": 2, "unaccounted": [2], "duplicates": [] } },
     { "case": "numbers made in the old software count as issued, not cancelled", "invoices": [{ "seq": 458, "cancelled": false }], "skips": [{ "fromSeq": 1, "toSeq": 457, "kind": "OUTSIDE" }], "lastSeq": 458, "expect": { "fromSeq": 1, "toSeq": 458, "total": 458, "cancelled": 0, "cancelledInvoices": 0, "skipped": 0, "outside": 457, "net": 458, "unaccounted": [], "duplicates": [] } },
     { "case": "nothing yet", "invoices": [], "skips": [], "lastSeq": 0, "expect": { "fromSeq": null, "toSeq": null, "total": 0, "cancelled": 0, "cancelledInvoices": 0, "skipped": 0, "outside": 0, "net": 0, "unaccounted": [], "duplicates": [] } }
+  ],
+  "reuse": [
+    { "case": "same month, reason, confirmed: fine", "input": { "skip": { "kind": "UNUSED", "day": "2026-12-03" }, "onInvoice": false, "today": "2026-12-25", "invoiceDate": "2026-12-24", "reason": "Skipped by mistake", "confirmed": true }, "expect": null },
+    { "case": "only numbers skipped as not used", "input": { "skip": { "kind": "OUTSIDE", "day": "2026-12-03" }, "onInvoice": false, "today": "2026-12-25", "invoiceDate": "2026-12-24", "reason": "Skipped by mistake", "confirmed": true }, "expect": "NOT_SKIPPED_UNUSED" },
+    { "case": "a number never skipped", "input": { "skip": null, "onInvoice": false, "today": "2026-12-25", "invoiceDate": "2026-12-24", "reason": "Skipped by mistake", "confirmed": true }, "expect": "NOT_SKIPPED_UNUSED" },
+    { "case": "already on an invoice", "input": { "skip": { "kind": "UNUSED", "day": "2026-12-03" }, "onInvoice": true, "today": "2026-12-25", "invoiceDate": "2026-12-24", "reason": "Skipped by mistake", "confirmed": true }, "expect": "ALREADY_ON_INVOICE" },
+    { "case": "skipped last month: its GSTR-1 may show it cancelled", "input": { "skip": { "kind": "UNUSED", "day": "2026-11-30" }, "onInvoice": false, "today": "2026-12-01", "invoiceDate": "2026-12-01", "reason": "Skipped by mistake", "confirmed": true }, "expect": "OLD_MONTH" },
+    { "case": "invoice dated last month", "input": { "skip": { "kind": "UNUSED", "day": "2026-12-01" }, "onInvoice": false, "today": "2026-12-02", "invoiceDate": "2026-11-30", "reason": "Skipped by mistake", "confirmed": true }, "expect": "DATE_MONTH" },
+    { "case": "needs a reason", "input": { "skip": { "kind": "UNUSED", "day": "2026-12-03" }, "onInvoice": false, "today": "2026-12-25", "invoiceDate": "2026-12-24", "reason": "oops", "confirmed": true }, "expect": "NO_REASON" },
+    { "case": "needs the confirmation", "input": { "skip": { "kind": "UNUSED", "day": "2026-12-03" }, "onInvoice": false, "today": "2026-12-25", "invoiceDate": "2026-12-24", "reason": "Skipped by mistake", "confirmed": false }, "expect": "NOT_CONFIRMED" }
   ]
+
 }
