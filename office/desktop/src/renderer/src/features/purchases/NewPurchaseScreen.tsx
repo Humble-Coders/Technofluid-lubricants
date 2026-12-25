@@ -162,7 +162,14 @@ export function NewPurchaseScreen() {
   // Until the supplier is chosen, the GSTIN read off the bill gives a preview of the GST.
   const gstState = supplierGstState(supplier ? supplier.gstin : billGstin);
   const registered = gstState !== null;
-  const defaultRate = registered ? "18" : "0";
+  // No supplier (and no GSTIN off a bill) yet: GST is shown at the typed rate as a preview,
+  // worked out as same-state until the supplier is known.
+  const gstPreview = !supplier && !registered;
+  // A chosen supplier with no valid GSTIN: the bill carries no GST, so every rate is 0.
+  const noGst = Boolean(supplier) && !registered;
+  const pricingState = gstPreview ? SELLER_STATE_CODE : gstState;
+  const defaultRate = noGst ? "0" : "18";
+  const rateOf = (l: Line) => (noGst ? 0 : percentToBp(l.gst.trim() || defaultRate));
   const filled = lines.filter((l) => l.item);
   const freightPaise = paiseOf(freight);
   // Cash and Bank are always there; an empty or 0 amount means nothing paid that way.
@@ -179,19 +186,19 @@ export function NewPurchaseScreen() {
     itemId: l.item!.id,
     qtyMilli: milliOf(l.qty),
     taxablePaise: paiseOf(l.taxable, NaN),
-    gstRateBp: percentToBp(l.gst.trim() || defaultRate),
+    gstRateBp: rateOf(l),
   }));
   const itemMap: Record<string, PurchaseItem> = {};
   for (const l of filled) itemMap[l.item!.id] = { id: l.item!.id, name: l.item!.name, kind: l.item!.kind, baseUnit: l.item!.unitSet ? l.item!.baseUnit : null };
 
   // Price once without a round-off to suggest one, then with the one in use.
   const exact = filled.length && Number.isInteger(freightPaise) && freightPaise >= 0
-    ? pricePurchase({ items: itemMap, lines: lineInputs, freightPaise, supplierStateCode: gstState, sellerStateCode: SELLER_STATE_CODE, roundOffPaise: 0 })
+    ? pricePurchase({ items: itemMap, lines: lineInputs, freightPaise, supplierStateCode: pricingState, sellerStateCode: SELLER_STATE_CODE, roundOffPaise: 0 })
     : null;
   const suggested = exact?.ok ? suggestRoundOff(exact.totals.exactTotalPaise) : 0;
   const roundOffPaise = roundOff === null ? suggested : paiseOf(roundOff.replace(/^\+/, ""));
   const priced = exact?.ok && Number.isInteger(roundOffPaise)
-    ? pricePurchase({ items: itemMap, lines: lineInputs, freightPaise, supplierStateCode: gstState, sellerStateCode: SELLER_STATE_CODE, roundOffPaise })
+    ? pricePurchase({ items: itemMap, lines: lineInputs, freightPaise, supplierStateCode: pricingState, sellerStateCode: SELLER_STATE_CODE, roundOffPaise })
     : exact;
   const t = priced?.ok ? priced.totals : null;
   // Until every line has its item (e.g. right after reading a bill), a preview of the totals
@@ -203,7 +210,7 @@ export function NewPurchaseScreen() {
     let top = 0;
     for (const l of lines) {
       const p = l.taxable.trim() ? paiseOf(l.taxable, NaN) : NaN;
-      const bp = percentToBp(l.gst.trim() || defaultRate);
+      const bp = rateOf(l);
       if (!Number.isInteger(p) || Number.isNaN(bp)) continue;
       taxable += p;
       gst += Math.round((p * bp) / 10000);
@@ -211,7 +218,7 @@ export function NewPurchaseScreen() {
     }
     if (!taxable) return null;
     const fr = Number.isInteger(freightPaise) && freightPaise > 0 ? freightPaise : 0;
-    const allGst = registered ? gst + Math.round((fr * top) / 10000) : 0;
+    const allGst = noGst ? 0 : gst + Math.round((fr * top) / 10000);
     const exactTotal = taxable + fr + allGst;
     const ro = roundOff === null ? suggestRoundOff(exactTotal) : paiseOf(roundOff.replace(/^\+/, ""));
     return { taxable, freight: fr, gst: allGst, intra: gstState === SELLER_STATE_CODE, total: exactTotal + (Number.isInteger(ro) ? ro : 0) };
@@ -427,8 +434,10 @@ export function NewPurchaseScreen() {
                   <Row label="Value before GST" value={t ? formatINR(t.taxablePaise - (priced?.ok && priced.freight ? priced.freight.taxablePaise : 0)) : preview ? formatINR(preview.taxable) : "-"} />
                   {preview && preview.freight ? <Row label="Freight" value={formatINR(preview.freight)} /> : null}
                   {preview ? (
-                    !registered ? (
-                      <Row label="GST" value={supplier ? "none (unregistered)" : "choose the supplier first"} />
+                    gstPreview ? (
+                      <Row label="GST" value={formatINR(preview.gst)} />
+                    ) : noGst ? (
+                      <Row label="GST" value="none (unregistered)" />
                     ) : preview.intra ? (
                       <>
                         <Row label="Input CGST" value={formatINR(Math.floor(preview.gst / 2))} />
@@ -439,7 +448,9 @@ export function NewPurchaseScreen() {
                     )
                   ) : null}
                   {priced?.ok && priced.freight ? <Row label="Freight" value={formatINR(priced.freight.taxablePaise)} /> : null}
-                  {t && t.supplyType === "INTRA" ? (
+                  {t && gstPreview ? (
+                    <Row label="GST" value={formatINR(t.cgstPaise + t.sgstPaise + t.igstPaise)} />
+                  ) : t && t.supplyType === "INTRA" ? (
                     <>
                       <Row label="Input CGST" value={formatINR(t.cgstPaise)} />
                       <Row label="Input SGST" value={formatINR(t.sgstPaise)} />
@@ -447,8 +458,9 @@ export function NewPurchaseScreen() {
                   ) : t && t.supplyType === "INTER" ? (
                     <Row label="Input IGST" value={formatINR(t.igstPaise)} />
                   ) : t ? (
-                    <Row label="GST" value={supplier ? "none (unregistered)" : "choose the supplier first"} />
+                    <Row label="GST" value="none (unregistered)" />
                   ) : null}
+                  {gstPreview && (t || preview) ? <p className="text-caption text-warning">Choose the supplier to confirm GST.</p> : null}
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-ink-muted">Round off</span>
                     <div className="flex items-center gap-2">
@@ -575,7 +587,16 @@ export function NewPurchaseScreen() {
                       <span className={stackLabel} aria-hidden>
                         GST %
                       </span>
-                      <Input value={l.gst} onChange={(e) => setLine(l.key, { gst: e.target.value })} inputMode="decimal" placeholder={defaultRate} className="num" aria-label={`Line ${idx + 1} GST percent`} />
+                      <Input
+                        value={noGst ? "" : l.gst}
+                        onChange={(e) => setLine(l.key, { gst: e.target.value })}
+                        inputMode="decimal"
+                        placeholder={defaultRate}
+                        disabled={noGst}
+                        title={noGst ? "No GST: supplier not registered" : undefined}
+                        className="num"
+                        aria-label={`Line ${idx + 1} GST percent`}
+                      />
                     </td>
                     <td className={clsx(lineTd, "num hidden text-right leading-8 text-ink-muted @4xl:table-cell")}>{pl ? formatINR(pl.cgstPaise + pl.sgstPaise + pl.igstPaise) : "-"}</td>
                     <td className={clsx(lineTd, "num text-right leading-8 font-medium")}>
@@ -601,7 +622,7 @@ export function NewPurchaseScreen() {
               })}
             </tbody>
           </table>
-          <div className="mt-3">
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
             <Button
               size="sm"
               icon={<Plus />}
@@ -612,6 +633,11 @@ export function NewPurchaseScreen() {
             >
               Add line
             </Button>
+            {gstPreview && lines.some((l) => l.taxable.trim()) ? (
+              <p className="text-caption text-warning">GST shown at the % typed. Choose the supplier to confirm GST.</p>
+            ) : noGst ? (
+              <p className="text-caption text-ink-muted">No GST: {supplier!.name} is not GST registered.</p>
+            ) : null}
           </div>
         </div>
       </Workspace>
