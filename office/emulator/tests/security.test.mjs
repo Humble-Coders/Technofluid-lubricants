@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc } from "firebase/firestore";
-import { adminDb, as, closeClients, denied, seedStaff, signedOut, newSignup } from "./helpers.mjs";
+import { adminDb, as, closeClients, denied, rejectsWith, seedStaff, signedOut, newSignup } from "./helpers.mjs";
 
 const SKU = "TEST-SEC-26L";
 const LEGACY_SKU = "TEST-SEC-LEGACY-26L";
@@ -254,9 +254,11 @@ describe("sign-up can't self-promote (C1)", () => {
   });
 });
 
-describe("website orders and salesperson limits (H1, 26 Dec 2026)", () => {
+describe("website orders: only through placeOrder (H1/H2, 26 Dec 2026)", () => {
   let sp;
   let dist;
+  const OSKU = "TEST-ORD-26L";
+  const OSKU2 = "TEST-ORD-5L";
   const order = (over = {}) => ({
     distributorId: "t-dist",
     distributorName: "Karnal Auto Spares",
@@ -264,39 +266,75 @@ describe("website orders and salesperson limits (H1, 26 Dec 2026)", () => {
     itemsSummary: "TEST OIL x2",
     totalQty: 2,
     totalAmount: 1000,
-    discount: 0,
-    couponCode: null,
     status: "pending",
     createdAt: serverTimestamp(),
     ...over,
   });
+  const product = (sku, packQty, unit) => ({ sku, product: "TEST ORDER OIL", grade: "68", productKey: "test-order-oil-68", category: "bulk_oil", orderableUnit: unit, packQty, baseUnit: "L", gstPct: 18, segment: "Industrial", active: true, deleted: false });
 
   before(async () => {
     await seedStaff();
+    await adminDb.doc(`products/${OSKU}`).set(product(OSKU, 26, "26 L can"));
+    await adminDb.doc(`product_prices/${OSKU}`).set({ pricePer: "per litre", dealerPrice: 12000, distributorPrice: 10000 });
+    await adminDb.doc(`products/${OSKU2}`).set(product(OSKU2, 5, "5 L can"));
+    await adminDb.doc(`product_prices/${OSKU2}`).set({ pricePer: "per litre", dealerPrice: 13000, distributorPrice: null });
+    await adminDb.doc("coupons/t-coupon").set({ code: "TEST10", type: "global", discountType: "percentage", discountValue: 10, usageLimit: 1, usageCount: 0, status: "active", validTill: "2099-12-31" });
     sp = await newSignup("t-sales-h1@technofluid.test");
     await adminDb.doc(`users/${sp.uid}`).set({ email: "t-sales-h1@technofluid.test", name: "Test Sales", role: "salesperson", status: "approved", isActive: true, deleted: false });
+    await adminDb.doc("distributors/t-onboarded").set({ name: "Test Onboarded Dist", status: "approved", isActive: true, deleted: false, createdBy: sp.uid });
+    await adminDb.doc("distributors/t-other").set({ name: "Someone Else's Dist", status: "approved", isActive: true, deleted: false, createdBy: "another-salesperson" });
     dist = await as("distributor");
   });
 
-  test("a distributor places only their own order, and only as pending", async () => {
-    await setDoc(doc(collection(dist.db, "orders")), order());
-    await denied(setDoc(doc(collection(dist.db, "orders")), order({ status: "approved" })));
-    await denied(setDoc(doc(collection(dist.db, "orders")), order({ status: "delivered" })));
-    await denied(setDoc(doc(collection(dist.db, "orders")), order({ distributorId: "someone-else" })));
-    await denied(setDoc(doc(collection(dist.db, "orders")), order({ approvedBy: "t-dist" })));
+  test("nobody creates or changes an order from the browser", async () => {
+    await denied(setDoc(doc(collection(dist.db, "orders")), order()));
+    await denied(setDoc(doc(collection(sp.db, "orders")), order({ salespersonId: sp.uid })));
   });
 
-  test("a distributor can't change an order afterwards (status is the Admin's)", async () => {
-    const ref = doc(collection(dist.db, "orders"));
-    await setDoc(ref, order());
-    await denied(updateDoc(ref, { status: "approved" }));
-    await denied(updateDoc(ref, { totalAmount: 1 }));
+  test("placeOrder: priced on the server at the Distributor price; a preview saves nothing", async () => {
+    const q = await dist.call("placeOrder", { preview: true, lines: [{ sku: OSKU, packs: 2 }] });
+    // ₹100.00 a litre × 26 L = ₹2,600 a can; 2 cans = ₹5,200.
+    assert.equal(q.lines[0].packPricePaise, 260_000);
+    assert.equal(q.subtotalPaise, 520_000);
+    assert.equal(q.totalPaise, 520_000);
+    const r = await dist.call("placeOrder", { requestId: "t-order-req-0001", lines: [{ sku: OSKU, packs: 2 }] });
+    const o = (await adminDb.doc(`orders/${r.orderId}`).get()).data();
+    assert.equal(o.status, "pending");
+    assert.equal(o.distributorId, "t-dist");
+    assert.equal(o.priceTier, "Distributor");
+    assert.equal(o.lines[0].lineTotalPaise, 520_000);
+    assert.equal(o.totalAmount, 5200);
+    assert.equal(o.deleted, false);
+    // Retrying the same request doesn't make a second order.
+    const again = await dist.call("placeOrder", { requestId: "t-order-req-0001", lines: [{ sku: OSKU, packs: 9 }] });
+    assert.equal(again.alreadyDone, true);
+    assert.equal(again.orderId, r.orderId);
   });
 
-  test("a salesperson orders only under their own name, as pending", async () => {
-    await setDoc(doc(collection(sp.db, "orders")), order({ salespersonId: sp.uid }));
-    await denied(setDoc(doc(collection(sp.db, "orders")), order({ salespersonId: "another-salesperson" })));
-    await denied(setDoc(doc(collection(sp.db, "orders")), order({ salespersonId: sp.uid, status: "approved" })));
+  test("placeOrder: a product with no Distributor price, bad packs or a duplicate line is refused", async () => {
+    await rejectsWith(dist.call("placeOrder", { lines: [{ sku: OSKU2, packs: 1 }] }), "invalid-argument", /no price/);
+    await rejectsWith(dist.call("placeOrder", { lines: [{ sku: OSKU, packs: 0 }] }), "invalid-argument", /whole number/);
+    await rejectsWith(dist.call("placeOrder", { lines: [{ sku: OSKU, packs: 1 }, { sku: OSKU, packs: 2 }] }), "invalid-argument", /twice/);
+    await rejectsWith(dist.call("placeOrder", { lines: [] }), "invalid-argument", /at least one/);
+  });
+
+  test("placeOrder: a coupon is checked and counted on the server, and can't be used past its limit", async () => {
+    const r = await dist.call("placeOrder", { couponCode: "test10", lines: [{ sku: OSKU, packs: 1 }] });
+    const o = (await adminDb.doc(`orders/${r.orderId}`).get()).data();
+    assert.equal(o.discountPaise, 26_000);
+    assert.equal(o.totalPaise, 234_000);
+    assert.equal((await adminDb.doc("coupons/t-coupon").get()).data().usageCount, 1);
+    await rejectsWith(dist.call("placeOrder", { couponCode: "TEST10", lines: [{ sku: OSKU, packs: 1 }] }), "invalid-argument", /usage limit/);
+  });
+
+  test("placeOrder: a salesperson orders only for distributors they onboarded", async () => {
+    const r = await sp.call("placeOrder", { distributorId: "t-onboarded", lines: [{ sku: OSKU, packs: 1 }] });
+    const o = (await adminDb.doc(`orders/${r.orderId}`).get()).data();
+    assert.equal(o.distributorId, "t-onboarded");
+    assert.equal(o.salespersonId, sp.uid);
+    await rejectsWith(sp.call("placeOrder", { distributorId: "t-other", lines: [{ sku: OSKU, packs: 1 }] }), "permission-denied", /onboarded/);
+    const stock = await as("stock");
+    await rejectsWith(stock.call("placeOrder", { lines: [{ sku: OSKU, packs: 1 }] }), "permission-denied");
   });
 
   test("a salesperson edits a distributor they onboarded, but can't approve or activate it", async () => {

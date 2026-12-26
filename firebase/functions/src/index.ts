@@ -41,6 +41,7 @@ export { getRegisterBalances, getRegisterStatement } from "./money/reports";
 export { onRegisterWritten, onExpenseCategoryWritten, onMoneyEntryWritten, reconcileLedgerSync } from "./money/triggers";
 export { saveCompanyProfile } from "./sales/company";
 export { createSale } from "./sales/createSale";
+export { placeOrder } from "./orders/placeOrder";
 export { editSale } from "./sales/editSale";
 export { setNextInvoiceNumber } from "./sales/invoiceNumbers";
 export { cancelEInvoice, generateEInvoice, saveEInvoiceSettings } from "./einvoice/einvoiceFunctions";

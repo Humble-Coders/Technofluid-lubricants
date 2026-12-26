@@ -86,7 +86,7 @@ function parsePayments(raw: unknown): SalePaymentInput[] {
 }
 
 /** Products and their prices, for the SKUs on the sale. Deleted products are left out. */
-async function loadProducts(db: admin.firestore.Firestore, skus: string[]): Promise<Record<string, SaleProduct>> {
+export async function loadProducts(db: admin.firestore.Firestore, skus: string[]): Promise<Record<string, SaleProduct>> {
   const out: Record<string, SaleProduct> = {};
   const ids = [...new Set(skus.filter(Boolean))];
   if (ids.length === 0) return out;

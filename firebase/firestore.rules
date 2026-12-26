@@ -147,15 +147,10 @@ service cloud.firestore {
                   // Distributor sees only their own orders
                   || (isDistributor() && resource.data.distributorId == request.auth.uid);
 
-      // An order always starts "pending" (H1, 26 Dec 2026): a distributor orders only for
-      // themselves, a salesperson only under their own name, and nobody places an order
-      // already approved. Status changes are the Admin's.
-      allow create: if request.resource.data.get("status", "") == "pending"
-                    && !request.resource.data.keys().hasAny(["approvedBy", "approvedAt"])
-                    && (
-                      (isSalesperson() && request.resource.data.get("salespersonId", "") == request.auth.uid)
-                      || (isDistributor() && request.resource.data.get("distributorId", "") == request.auth.uid)
-                    );
+      // Orders are placed only through the placeOrder Cloud Function (H1/H2, 26 Dec 2026):
+      // it prices the lines from the product master, checks the coupon, and saves the order
+      // as "pending" for the right distributor. Nothing is written from the browser.
+      allow create: if false;
 
       allow update: if isAdmin();
       allow delete: if isAdmin();
