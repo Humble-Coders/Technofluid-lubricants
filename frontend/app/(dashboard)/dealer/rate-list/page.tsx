@@ -6,7 +6,6 @@ import { PriceList } from "@/components/prices/PriceList";
 export default function DealerRateListPage() {
   return (
     <section className="space-y-4">
-      <h1 className="text-xl font-semibold text-textPrimary">Rate list</h1>
       <PriceList />
     </section>
   );

@@ -4,10 +4,13 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { signOut } from "firebase/auth";
+import type { ReactNode } from "react";
 
 import { auth } from "@/lib/firebase";
 
-const navItems = [
+export type SidebarItem = { href: string; label: string; icon: ReactNode };
+
+const navItems: SidebarItem[] = [
   {
     href: "/distributor",
     label: "Dashboard",
@@ -110,12 +113,19 @@ const navItems = [
 ];
 
 type DistributorSidebarProps = {
+  /** The same sidebar serves the dealer's area with its own menu (26 Dec 2026). */
+  items?: SidebarItem[];
+  roleLabel?: string;
+  homeHref?: string;
   isCollapsed: boolean;
   isMobileOpen?: boolean;
   onCloseMobile?: () => void;
 };
 
 export function DistributorSidebar({
+  items = navItems,
+  roleLabel = "Distributor",
+  homeHref = "/distributor",
   isCollapsed,
   isMobileOpen = false,
   onCloseMobile,
@@ -148,15 +158,15 @@ export function DistributorSidebar({
         </p>
         {!collapsed ? (
           <p className="mt-1 text-xs uppercase tracking-wider text-textSecondary">
-            Distributor
+            {roleLabel}
           </p>
         ) : null}
       </div>
 
       <nav className="space-y-1">
-        {navItems.map((item) => {
+        {items.map((item) => {
           const isActive =
-            item.href === "/distributor"
+            item.href === homeHref
               ? pathname === item.href
               : pathname.startsWith(item.href);
 
@@ -229,7 +239,7 @@ export function DistributorSidebar({
         className={`fixed inset-y-0 left-0 z-50 w-[88vw] max-w-[20rem] border-r border-border bg-surface p-3 transition-transform duration-200 lg:hidden ${
           isMobileOpen ? "translate-x-0" : "-translate-x-full"
         }`}
-        aria-label="Distributor navigation"
+        aria-label={`${roleLabel} navigation`}
       >
         <div className="flex h-full flex-col">{renderNav(false, true)}</div>
       </aside>
