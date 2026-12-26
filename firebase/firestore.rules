@@ -234,7 +234,17 @@ service cloud.firestore {
       // as "pending" for the right distributor. Nothing is written from the browser.
       allow create: if false;
 
-      allow update: if isAdmin();
+      // How soon each product is needed can change after ordering (Gaurav, 26 Dec 2026),
+      // until the order is dispatched: by the distributor it is for, the salesperson who
+      // placed it, or an Admin. Only that map (and who changed it) may change.
+      allow update: if isAdmin()
+                    || (resource.data.get("status", "pending") in ["pending", "accepted", "in_production", "partly_ready", "ready_to_dispatch", "approved", "processing"]
+                        && ((isDistributor() && resource.data.distributorId == request.auth.uid)
+                            || (isSalesperson() && resource.data.get("salespersonId", "") == request.auth.uid))
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["urgencyBySku", "urgencyUpdatedAt", "urgencyUpdatedBy", "updatedAt"])
+                        && request.resource.data.urgencyBySku is map
+                        && request.resource.data.urgencyBySku.size() <= 60
+                        && request.resource.data.urgencyUpdatedBy.uid == request.auth.uid);
       allow delete: if isAdmin();
     }
 

@@ -81,7 +81,8 @@ describe("adding dealers", () => {
     const spList = await getDocs(query(collection(sp.db, "dealers"), where("salespersonId", "==", sp.uid)));
     assert.ok(spList.size >= 2);
     await denied(getDocs(collection(stock.db, "dealers")));
-    const ref = mine.docs[0].ref;
+    // A dealer still waiting for approval (other test files add approved ones too).
+    const ref = mine.docs.find((d) => d.data().status === "pending").ref;
     await updateDoc(doc(dist.db, "dealers", ref.id), { phone: "9811111111", updatedAt: serverTimestamp() });
     await denied(updateDoc(doc(dist.db, "dealers", ref.id), { status: "approved" }));
     await denied(updateDoc(doc(dist.db, "dealers", ref.id), { distributorId: "t-dist-other" }));

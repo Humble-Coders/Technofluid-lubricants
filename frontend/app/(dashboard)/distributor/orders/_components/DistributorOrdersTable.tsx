@@ -1,4 +1,12 @@
 // File: frontend/app/(dashboard)/distributor/orders/_components/DistributorOrdersTable.tsx
+"use client";
+
+import { useState } from "react";
+import {
+  OrderUrgencyCell,
+  OrderUrgencyModal,
+  type UrgencyOrder,
+} from "@/components/orders/OrderUrgency";
 import { orderStatusLabel, orderStatusTone } from "@/lib/orderStatus";
 import { formatPaise } from "@/lib/format";
 import { Timestamp } from "firebase/firestore";
@@ -21,11 +29,11 @@ type DistributorOrdersTableProps = {
   loading?: boolean;
 };
 
-
 export function DistributorOrdersTable({
   orders,
   loading = false,
 }: DistributorOrdersTableProps) {
+  const [urgencyFor, setUrgencyFor] = useState<UrgencyOrder | null>(null);
   if (loading) {
     return (
       <div className="flex items-center justify-center py-8">Loading...</div>
@@ -33,63 +41,84 @@ export function DistributorOrdersTable({
   }
 
   return (
-    <Table>
-      <TableHead>
-        <tr>
-          <TH>Order ID</TH>
-          <TH>Date</TH>
-          <TH>Items</TH>
-          <TH>Qty</TH>
-          <TH>Amount</TH>
-          <TH>Coupon</TH>
-          <TH>Status</TH>
-        </tr>
-      </TableHead>
-      <TableBody>
-        {orders.length === 0 ? (
+    <>
+      <Table>
+        <TableHead>
           <tr>
-            <td
-              colSpan={7}
-              className="px-4 py-8 text-center text-sm text-textSecondary"
-            >
-              No orders found.
-            </td>
+            <TH>Order ID</TH>
+            <TH>Date</TH>
+            <TH>Items</TH>
+            <TH>Qty</TH>
+            <TH>Amount</TH>
+            <TH>Coupon</TH>
+            <TH>Status</TH>
+            <TH>Needed</TH>
           </tr>
-        ) : (
-          orders.map((order) => (
-            <tr key={order.id}>
-              <TD className="font-mono text-xs text-textSecondary">
-                {order.id.slice(0, 8)}…
-              </TD>
-              <TD className="text-sm text-textSecondary">
-                {formatDate(order.createdAt)}
-              </TD>
-              <TD className="text-sm text-textSecondary">{order.itemsSummary}</TD>
-              <TD>{order.totalQty}</TD>
-              <TD className="font-medium">
-                <span>{formatPaise(Math.round(order.totalAmount * 100))}</span>
-                {order.discount && order.discount > 0 ? (
-                  <span className="ml-1 text-xs text-success">
-                    (-{formatPaise(Math.round(order.discount * 100))})
-                  </span>
-                ) : null}
-              </TD>
-              <TD>
-                {order.couponCode ? (
-                  <span className="rounded-full bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">
-                    {order.couponCode}
-                  </span>
-                ) : (
-                  <span className="text-textSecondary">—</span>
-                )}
-              </TD>
-              <TD>
-                <Badge variant={orderStatusTone(order.status)}>{orderStatusLabel(order.status)}</Badge>
-              </TD>
+        </TableHead>
+        <TableBody>
+          {orders.length === 0 ? (
+            <tr>
+              <td
+                colSpan={8}
+                className="px-4 py-8 text-center text-sm text-textSecondary"
+              >
+                No orders found.
+              </td>
             </tr>
-          ))
-        )}
-      </TableBody>
-    </Table>
+          ) : (
+            orders.map((order) => (
+              <tr key={order.id}>
+                <TD className="font-mono text-xs text-textSecondary">
+                  {order.id.slice(0, 8)}…
+                </TD>
+                <TD className="text-sm text-textSecondary">
+                  {formatDate(order.createdAt)}
+                </TD>
+                <TD className="text-sm text-textSecondary">
+                  {order.itemsSummary}
+                </TD>
+                <TD>{order.totalQty}</TD>
+                <TD className="font-medium">
+                  <span>
+                    {formatPaise(Math.round(order.totalAmount * 100))}
+                  </span>
+                  {order.discount && order.discount > 0 ? (
+                    <span className="ml-1 text-xs text-success">
+                      (-{formatPaise(Math.round(order.discount * 100))})
+                    </span>
+                  ) : null}
+                </TD>
+                <TD>
+                  {order.couponCode ? (
+                    <span className="rounded-full bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">
+                      {order.couponCode}
+                    </span>
+                  ) : (
+                    <span className="text-textSecondary">—</span>
+                  )}
+                </TD>
+                <TD>
+                  <Badge variant={orderStatusTone(order.status)}>
+                    {orderStatusLabel(order.status)}
+                  </Badge>
+                </TD>
+                <TD>
+                  <OrderUrgencyCell
+                    order={order as UrgencyOrder}
+                    onChange={() => setUrgencyFor(order as UrgencyOrder)}
+                  />
+                </TD>
+              </tr>
+            ))
+          )}
+        </TableBody>
+      </Table>
+      {urgencyFor ? (
+        <OrderUrgencyModal
+          order={urgencyFor}
+          onClose={() => setUrgencyFor(null)}
+        />
+      ) : null}
+    </>
   );
 }

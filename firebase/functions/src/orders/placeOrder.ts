@@ -187,6 +187,9 @@ export const placeOrder = onCall({region: "us-central1"}, async (request) => {
       couponId: couponRef?.id ?? null,
       placedBy: by,
       fromDealerOrders,
+      // How soon each product is needed now (it can change until dispatch); each line keeps
+      // what was asked when ordering.
+      urgencyBySku: Object.fromEntries(orderLines.map((l) => [l.sku, l.urgency])),
       status: "pending",
       // For the order lists that read the older fields (rupees).
       itemsSummary: orderLines.map((l) => `${l.productName} ${l.packLabel} x${l.packs}`).join(", "),

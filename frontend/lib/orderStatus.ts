@@ -46,5 +46,9 @@ export function orderStatusTone(status: string | null | undefined): BadgeTone {
   return ORDER_STATUSES.find((x) => x.value === key)!.tone;
 }
 
+/** How soon products are needed can change until the order is dispatched. */
+export const canChangeUrgency = (status: string | null | undefined) =>
+  ["pending", "accepted", "in_production", "partly_ready", "ready_to_dispatch"].includes(orderStatusKey(status));
+
 /** Orders still being worked on (not delivered or cancelled). */
 export const isOpenOrder = (status: string | null | undefined) => !["delivered", "cancelled"].includes(orderStatusKey(status));

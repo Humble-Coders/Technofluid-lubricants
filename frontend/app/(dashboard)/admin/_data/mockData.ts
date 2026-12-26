@@ -51,6 +51,8 @@ export type OrderRow = {
   totalAmount: number;
   /** Orders placed through placeOrder carry their total in paise. */
   totalPaise?: number;
+  lines?: import("@/types/order").OrderLine[];
+  urgencyBySku?: Record<string, string>;
   status: OrderStatus;
   createdAt: string;
 };

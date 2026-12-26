@@ -12,6 +12,7 @@ const titleMap: Record<string, string> = {
   "/dashboard": "Dashboard",
   "/dashboard/distributors": "Distributors",
   "/dashboard/orders": "Orders",
+  "/dashboard/orders/new": "Place Order",
   "/dashboard/visits": "Visits",
   "/dashboard/dealers": "Dealers",
   "/dashboard/rate-list": "Rate List",

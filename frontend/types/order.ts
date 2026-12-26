@@ -25,6 +25,8 @@ export type OrderLine = {
   baseUnit?: string;
   packPricePaise: number;
   lineTotalPaise: number;
+  /** How soon it was needed when ordered (the current value is in Order.urgencyBySku). */
+  urgency?: string;
 };
 
 /** What an order comes to, worked out on the server. */
@@ -53,4 +55,6 @@ export type Order = {
   /** Orders placed through placeOrder (26 Dec 2026) carry their lines and paise totals. */
   lines?: OrderLine[];
   totalPaise?: number;
+  /** How soon each product is needed now (by SKU); can change until dispatch. */
+  urgencyBySku?: Record<string, string>;
 };

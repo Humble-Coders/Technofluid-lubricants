@@ -125,6 +125,23 @@ describe("dealer order lists", () => {
     await rejectsWith(dist.call("placeOrder", { fromDealerOrders: [a.id], lines: [{ sku: SKU_A, packs: 1 }] }), "invalid-argument", /already/);
   });
 
+  test("after ordering, how soon it's needed can change until dispatch, and nothing else", async () => {
+    const r = await dist.call("placeOrder", { requestId: "t-urgency-order-0001", lines: [{ sku: SKU_A, packs: 1, urgency: "regular" }] });
+    const ref = doc(dist.db, "orders", r.orderId);
+    assert.deepEqual((await adminDb.doc(`orders/${r.orderId}`).get()).data().urgencyBySku, { [SKU_A]: "regular" });
+    const by = { uid: "t-dist", name: "Karnal Auto Spares", role: "distributor" };
+    await updateDoc(ref, { urgencyBySku: { [SKU_A]: "very_urgent" }, urgencyUpdatedBy: by, urgencyUpdatedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    await denied(updateDoc(ref, { totalPaise: 1 }));
+    await denied(updateDoc(ref, { status: "delivered" }));
+    await denied(updateDoc(ref, { urgencyBySku: { [SKU_A]: "urgent" }, urgencyUpdatedBy: { ...by, uid: "someone-else" } }));
+    // The salesperson who placed it may change it too; another dealer's distributor may not.
+    await adminDb.doc(`orders/${r.orderId}`).update({ salespersonId: sp.uid });
+    await updateDoc(doc(sp.db, "orders", r.orderId), { urgencyBySku: { [SKU_A]: "urgent" }, urgencyUpdatedBy: { uid: sp.uid }, updatedAt: serverTimestamp() });
+    // Once dispatched, it can't change.
+    await adminDb.doc(`orders/${r.orderId}`).update({ status: "dispatched" });
+    await denied(updateDoc(ref, { urgencyBySku: { [SKU_A]: "regular" }, urgencyUpdatedBy: by, updatedAt: serverTimestamp() }));
+  });
+
   test("placeOrder: only the lists' own distributor can use them", async () => {
     const a = doc(collection(dealerA.db, "dealerOrders"));
     await setDoc(a, list(dealerA));

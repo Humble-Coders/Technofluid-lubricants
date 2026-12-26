@@ -15,6 +15,7 @@ import {
 import { COLLECTIONS } from "@/lib/constants";
 import { db } from "@/lib/firebase";
 import type { OrderStatusKey } from "@/lib/orderStatus";
+import type { Urgency } from "@/lib/urgency";
 import type { Order, OrderLine } from "@/types/order";
 
 function mapOrder(docSnap: QueryDocumentSnapshot): Order {
@@ -34,6 +35,7 @@ function mapOrder(docSnap: QueryDocumentSnapshot): Order {
     createdAt: data.createdAt ?? null,
     lines: Array.isArray(data.lines) ? (data.lines as OrderLine[]) : undefined,
     totalPaise: typeof data.totalPaise === "number" ? data.totalPaise : undefined,
+    urgencyBySku: data.urgencyBySku && typeof data.urgencyBySku === "object" ? (data.urgencyBySku as Record<string, string>) : undefined,
   };
 }
 
@@ -77,6 +79,19 @@ export function subscribeOrderableProducts(
 export async function getAllOrders(): Promise<Order[]> {
   const snap = await getDocs(collection(db, COLLECTIONS.ORDERS));
   return snap.docs.map(mapOrder);
+}
+
+/**
+ * Changes how soon each product on an order is needed (allowed until dispatch for the
+ * distributor it is for, the salesperson who placed it, or an Admin; see firestore.rules).
+ */
+export async function setOrderUrgency(orderId: string, urgencyBySku: Record<string, Urgency>, by: { uid: string; name: string; role: string }): Promise<void> {
+  await updateDoc(doc(db, COLLECTIONS.ORDERS, orderId), {
+    urgencyBySku,
+    urgencyUpdatedBy: { uid: by.uid, name: by.name, role: by.role },
+    urgencyUpdatedAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
 }
 
 /** An Admin moves an order to another status (the rules allow only an Admin to change orders). */
