@@ -62,6 +62,24 @@ const navItems = [
     ),
   },
   {
+    href: "/distributor/dealers",
+    label: "My Dealers",
+    icon: (
+      <svg
+        viewBox="0 0 24 24"
+        className="h-5 w-5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+      >
+        <circle cx="9" cy="8" r="3" />
+        <path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6" />
+        <path d="M16 11a3 3 0 1 0 0-6" />
+        <path d="M21 20c0-2.6-1.6-4.8-4-5.6" />
+      </svg>
+    ),
+  },
+  {
     href: "/distributor/rate-list",
     label: "Rate List",
     icon: (

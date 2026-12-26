@@ -6,7 +6,8 @@ export type StaffRole =
   | "accounts"
   | "supervisor"
   | "salesperson"
-  | "distributor";
+  | "distributor"
+  | "dealer";
 
 export interface Caller {
   uid: string;

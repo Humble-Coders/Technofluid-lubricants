@@ -24,6 +24,9 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
       userData.status !== "approved"
     ) {
       router.push("/login");
+    } else if (userData.role === USER_ROLES.DEALER) {
+      // A dealer has their own area, never the staff or distributor screens.
+      router.replace("/dealer");
     }
   }, [user, userData, loading, router]);
 
@@ -37,6 +40,14 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     return (
       <div className="flex h-screen items-center justify-center">
         Checking access...
+      </div>
+    );
+  }
+
+  if (userData.role === USER_ROLES.DEALER) {
+    return (
+      <div className="flex h-screen items-center justify-center">
+        Opening your account...
       </div>
     );
   }

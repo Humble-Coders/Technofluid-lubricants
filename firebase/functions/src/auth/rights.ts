@@ -84,7 +84,7 @@ export async function requireRight(request: CallableRequest, ...anyOf: Right[]):
     return {uid: request.auth.uid, name, role, isAdmin: true, rights: new Set(RIGHTS), saleChangeDays: null, purchaseChangeDays: null};
   }
   // Website roles never reach the office rights.
-  if (role === "salesperson" || role === "distributor") throw denied();
+  if (role === "salesperson" || role === "distributor" || role === "dealer") throw denied();
   const roleDoc = (await db.collection(OFFICE_ROLES).doc(role).get()).data();
   const settings = roleFromDoc(role, roleDoc);
   if (!settings) throw denied();

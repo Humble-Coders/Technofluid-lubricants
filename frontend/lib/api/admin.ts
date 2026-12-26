@@ -280,3 +280,17 @@ export async function approveDistributorByAdmin(
     throw handleFirebaseError(error);
   }
 }
+/**
+ * Admin approves a distributor (made by a salesperson) or a dealer and sets their password;
+ * the login keeps the record's id. Returns the login ID to send on WhatsApp.
+ */
+export async function approveAccount(kind: "distributor" | "dealer", id: string, password: string): Promise<{ loginId: string; name: string }> {
+  try {
+    const callable = httpsCallable<{ kind: string; id: string; password: string }, { loginId: string; name: string }>(functions, "approveAccount");
+    const { data } = await callable({ kind, id, password });
+    return data;
+  } catch (error) {
+    if (error instanceof FunctionsError) throw new Error(error.message.replace(/\s*\[\d{3}\]$/, ""));
+    throw error instanceof Error ? error : new Error("Couldn't approve. Please try again.");
+  }
+}

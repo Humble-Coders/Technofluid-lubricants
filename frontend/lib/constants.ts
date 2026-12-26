@@ -4,6 +4,7 @@ export const USER_ROLES = {
   SUPERVISOR: "supervisor",
   SALESPERSON: "salesperson",
   DISTRIBUTOR: "distributor",
+  DEALER: "dealer",
 } as const;
 
 export const USER_STATUS = {
@@ -15,6 +16,7 @@ export const USER_STATUS = {
 export const COLLECTIONS = {
   USERS: "users",
   DISTRIBUTORS: "distributors",
+  DEALERS: "dealers",
   ORDERS: "orders",
   VISITS: "visits",
   PRODUCTS: "products",
@@ -42,4 +44,5 @@ export const ROLE_ROUTES: Record<string, string> = {
   [USER_ROLES.SALESPERSON]: "/dashboard",
   [USER_ROLES.SUPERVISOR]: "/dashboard",
   [USER_ROLES.DISTRIBUTOR]: "/dashboard",
+  [USER_ROLES.DEALER]: "/dealer",
 };

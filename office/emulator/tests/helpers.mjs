@@ -76,6 +76,13 @@ export async function as(who) {
   return c;
 }
 
+/** A web client signed in with any email + password (e.g. a login an Admin just approved). */
+export async function signInWith(email, password) {
+  const c = client("login");
+  await signInWithEmailAndPassword(c.auth, email, password);
+  return c;
+}
+
 /** A web client nobody is signed in to. */
 export function signedOut() {
   return client("anon");

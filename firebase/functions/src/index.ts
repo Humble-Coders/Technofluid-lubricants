@@ -6,6 +6,7 @@ export { createUserByAdminCallable } from "./users/createUserCallable";
 export { deleteUser } from "./users/deleteUser";
 export { setOfficeAccountActive } from "./users/setOfficeAccountActive";
 export { approveDistributorCallable } from "./users/approveDistributorCallable";
+export { approveAccount } from "./users/approveAccount";
 export { verifyGST } from "./gst/verifyGST";
 export { checkTerritoryConflict } from "./distributors/checkTerritoryConflict";
 export { importProducts } from "./products/importProducts";

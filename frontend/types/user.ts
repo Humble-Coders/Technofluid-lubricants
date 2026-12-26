@@ -19,6 +19,10 @@ export type User = {
   deleted?: boolean;
   createdBy?: string | null;
   supervisorId?: string | null;
+  /** Dealers only: their distributor (set when an Admin approves them). */
+  dealerId?: string;
+  distributorId?: string;
+  distributorName?: string;
   approvedBy?: string | null;
   approvedAt?: FirestoreDateValue;
   lastLoginAt?: FirestoreDateValue;

@@ -22,7 +22,7 @@ export const setOfficeAccountActive = onCall({region: "us-central1"}, async (req
   const ref = admin.firestore().collection("users").doc(uid);
   const user = (await ref.get()).data();
   if (!user || user.deleted === true) throw new HttpsError("not-found", "That login doesn't exist.");
-  if (user.role === "salesperson" || user.role === "distributor") {
+  if (user.role === "salesperson" || user.role === "distributor" || user.role === "dealer") {
     throw new HttpsError("failed-precondition", "Website accounts are switched on and off on the website.");
   }
 

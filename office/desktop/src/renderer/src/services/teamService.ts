@@ -41,7 +41,7 @@ export interface OfficeAccount {
 }
 
 const ADMIN_ROW: OfficeRoleRow = { id: "admin", name: "Admin", rights: [], saleChangeDays: null, purchaseChangeDays: null, builtIn: true, fixed: true };
-const WEBSITE_ROLES = ["salesperson", "distributor"];
+const WEBSITE_ROLES = ["salesperson", "distributor", "dealer"];
 
 /** Every role, live: Admin first, then the two built-in ones, then the rest by name. */
 export function watchOfficeRoles(onChange: (roles: OfficeRoleRow[]) => void, onError: (e: Error) => void): Unsubscribe {

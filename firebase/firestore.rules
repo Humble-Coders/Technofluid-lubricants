@@ -27,6 +27,7 @@ service cloud.firestore {
     function isDistributor() { return hasRole("distributor"); }
     function isSupervisor()  { return hasRole("supervisor"); }   // "Stock & Production"
     function isAccounts()    { return hasRole("accounts"); }
+    function isDealer()      { return hasRole("dealer"); }       // website: under one distributor (26 Dec 2026)
 
     // Prices are business-confidential: Admin and Accounts only (never Stock &
     // Production, salespeople or distributors).
@@ -52,7 +53,7 @@ service cloud.firestore {
     }
     function isOfficeUser() {
       return isSignedIn() && isApproved() && userDoc().get("deleted", false) != true
-          && !(userDoc().role in ["salesperson", "distributor"]);
+          && !(userDoc().role in ["salesperson", "distributor", "dealer"]);
     }
     function hasRight(r) {
       return isOfficeUser()
@@ -114,7 +115,7 @@ service cloud.firestore {
     }
     match /officeRoles/{roleId} {
       allow read: if isOfficeUser();
-      allow create, update: if isAdmin() && !(roleId in ["admin", "salesperson", "distributor"]) && validOfficeRole();
+      allow create, update: if isAdmin() && !(roleId in ["admin", "salesperson", "distributor", "dealer"]) && validOfficeRole();
       allow delete: if false;
     }
 
@@ -137,6 +138,43 @@ service cloud.firestore {
                               .hasAny(["status", "isActive", "approvedBy", "approvedAt", "deleted", "deletedAt", "deletedBy", "priceTier", "authCreated"]));
 
       allow delete: if isAdmin();
+    }
+
+    // ─── Dealers (26 Dec 2026) ────────────────────────────────────────────────
+    // A dealer belongs to one distributor. Added by an Admin (any distributor), by a
+    // distributor (under themselves) or by the salesperson who added that distributor —
+    // always pending and inactive. Only an Admin approves (approveAccount Cloud Function,
+    // which also makes the login). salespersonId = the distributor's createdBy, so the
+    // salesperson sees the dealers under their distributors.
+    function distributorDoc(id) { return get(/databases/$(database)/documents/distributors/$(id)).data; }
+    match /dealers/{dealerId} {
+      allow read: if isAdmin()
+                  || (isDistributor() && resource.data.distributorId == request.auth.uid)
+                  || (isSalesperson() && resource.data.salespersonId == request.auth.uid)
+                  || (isDealer() && request.auth.uid == dealerId);
+
+      allow create: if isUnapprovedOnCreate()
+                    && request.resource.data.get("isActive", false) == false
+                    && request.resource.data.get("authCreated", false) == false
+                    && request.resource.data.get("createdBy", "") == request.auth.uid
+                    && request.resource.data.distributorId is string
+                    && distributorDoc(request.resource.data.distributorId).get("deleted", false) != true
+                    && request.resource.data.get("salespersonId", "") == distributorDoc(request.resource.data.distributorId).get("createdBy", "")
+                    && (
+                      isAdmin()
+                      || (isDistributor() && request.resource.data.distributorId == request.auth.uid)
+                      || (isSalesperson() && distributorDoc(request.resource.data.distributorId).get("createdBy", "") == request.auth.uid)
+                    );
+
+      // The distributor or salesperson may correct a dealer's details while it waits for
+      // approval; never its status, login, distributor or owner. An Admin edits any time.
+      allow update: if isAdmin()
+                    || (resource.data.status == "pending"
+                        && ((isDistributor() && resource.data.distributorId == request.auth.uid)
+                            || (isSalesperson() && resource.data.salespersonId == request.auth.uid))
+                        && !request.resource.data.diff(resource.data).affectedKeys()
+                              .hasAny(["status", "isActive", "approvedBy", "approvedAt", "authCreated", "deleted", "deletedAt", "deletedBy", "distributorId", "distributorName", "salespersonId", "createdBy"]));
+      allow delete: if false;
     }
 
     // ─── Orders ───────────────────────────────────────────────────────────────
