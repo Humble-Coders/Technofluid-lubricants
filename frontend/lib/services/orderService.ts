@@ -1,11 +1,9 @@
 // File: frontend/lib/services/orderService.ts
 import {
-  addDoc,
   collection,
   getDocs,
   onSnapshot,
   query,
-  serverTimestamp,
   where,
   type QueryDocumentSnapshot,
   type Unsubscribe,
@@ -13,7 +11,7 @@ import {
 
 import { COLLECTIONS } from "@/lib/constants";
 import { db } from "@/lib/firebase";
-import type { Order } from "@/types/order";
+import type { Order, OrderLine } from "@/types/order";
 
 function mapOrder(docSnap: QueryDocumentSnapshot): Order {
   const data = docSnap.data();
@@ -30,7 +28,46 @@ function mapOrder(docSnap: QueryDocumentSnapshot): Order {
     couponCode: data.couponCode ? String(data.couponCode) : undefined,
     status: String(data.status ?? "pending"),
     createdAt: data.createdAt ?? null,
+    lines: Array.isArray(data.lines) ? (data.lines as OrderLine[]) : undefined,
+    totalPaise: typeof data.totalPaise === "number" ? data.totalPaise : undefined,
   };
+}
+
+/** A product that can be put on an order (no prices: those come from the server). */
+export type OrderableProduct = {
+  sku: string;
+  name: string;
+  packLabel: string;
+  segment: string;
+};
+
+/**
+ * Products that can be ordered, from the product master (approved users may read it;
+ * prices are never in it). Hidden and deleted products are left out.
+ */
+export function subscribeOrderableProducts(
+  onChange: (products: OrderableProduct[]) => void,
+  onError?: (error: Error) => void,
+): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, COLLECTIONS.PRODUCTS), where("deleted", "!=", true)),
+    (snap) =>
+      onChange(
+        snap.docs
+          .filter((d) => d.data().active !== false)
+          .map((d) => {
+            const x = d.data();
+            return {
+              sku: d.id,
+              name: [x.product, x.grade].filter((v) => typeof v === "string" && v.trim()).join(" "),
+              packLabel: String(x.orderableUnit ?? ""),
+              segment: String(x.segment ?? ""),
+            };
+          })
+          .sort((a, b) => a.name.localeCompare(b.name) || a.packLabel.localeCompare(b.packLabel)),
+      ),
+    (error) => onError?.(error),
+  );
 }
 
 export async function getAllOrders(): Promise<Order[]> {
@@ -101,31 +138,4 @@ export function subscribeOrdersByDistributor(
       }
     },
   );
-}
-
-export type CreateOrderInput = {
-  distributorId: string;
-  distributorName: string;
-  salespersonId: string;
-  itemsSummary: string;
-  totalQty: number;
-  totalAmount: number;
-  discount?: number;
-  couponCode?: string;
-};
-
-export async function createOrder(input: CreateOrderInput): Promise<string> {
-  const ref = await addDoc(collection(db, COLLECTIONS.ORDERS), {
-    distributorId: input.distributorId,
-    distributorName: input.distributorName,
-    salespersonId: input.salespersonId,
-    itemsSummary: input.itemsSummary,
-    totalQty: input.totalQty,
-    totalAmount: input.totalAmount,
-    discount: input.discount ?? 0,
-    couponCode: input.couponCode ?? null,
-    status: "pending",
-    createdAt: serverTimestamp(),
-  });
-  return ref.id;
 }

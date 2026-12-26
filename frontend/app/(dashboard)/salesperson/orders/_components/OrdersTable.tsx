@@ -1,4 +1,5 @@
 // File: frontend/app/(dashboard)/salesperson/orders/_components/OrdersTable.tsx
+import { formatPaise } from "@/lib/format";
 import { Timestamp } from "firebase/firestore";
 
 import { Badge } from "@/components/ui/badge";
@@ -75,7 +76,7 @@ export function OrdersTable({ orders, loading = false }: OrdersTableProps) {
               </TD>
               <TD>{order.totalQty}</TD>
               <TD className="font-medium">
-                ${order.totalAmount.toLocaleString()}
+                {formatPaise(Math.round(order.totalAmount * 100))}
               </TD>
               <TD>
                 <Badge variant={getStatusColor(order.status)}>

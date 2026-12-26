@@ -1,6 +1,7 @@
 // File: frontend/app/(dashboard)/salesperson/orders/page.tsx
 "use client";
 
+import { formatPaise } from "@/lib/format";
 import { useMemo, useState } from "react";
 
 const PAGE_SIZE = 10;
@@ -107,10 +108,7 @@ export default function SalespersonOrdersPage() {
               Total Value
             </p>
             <p className="mt-1 text-2xl font-bold text-textPrimary">
-              $
-              {orders
-                .reduce((sum, o) => sum + o.totalAmount, 0)
-                .toLocaleString()}
+              {formatPaise(Math.round(orders.reduce((sum, o) => sum + o.totalAmount, 0) * 100))}
             </p>
           </div>
         </Card>

@@ -1,4 +1,5 @@
 // File: frontend/app/(dashboard)/distributor/orders/_components/DistributorOrdersTable.tsx
+import { formatPaise } from "@/lib/format";
 import { Timestamp } from "firebase/firestore";
 
 import { Badge } from "@/components/ui/badge";
@@ -81,10 +82,10 @@ export function DistributorOrdersTable({
               <TD className="text-sm text-textSecondary">{order.itemsSummary}</TD>
               <TD>{order.totalQty}</TD>
               <TD className="font-medium">
-                <span>${order.totalAmount.toLocaleString()}</span>
+                <span>{formatPaise(Math.round(order.totalAmount * 100))}</span>
                 {order.discount && order.discount > 0 ? (
                   <span className="ml-1 text-xs text-success">
-                    (-${order.discount})
+                    (-{formatPaise(Math.round(order.discount * 100))})
                   </span>
                 ) : null}
               </TD>

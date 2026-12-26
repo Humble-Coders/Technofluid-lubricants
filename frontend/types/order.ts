@@ -12,6 +12,26 @@ export type OrderStatus =
 
 export type FirestoreDateValue = Timestamp | Date | string | null;
 
+/** One priced line, as the server returns it (paise, before GST). */
+export type OrderLine = {
+  sku: string;
+  productName: string;
+  packLabel: string;
+  packs: number;
+  pricePer: string;
+  packPricePaise: number;
+  lineTotalPaise: number;
+};
+
+/** What an order comes to, worked out on the server. */
+export type OrderQuote = {
+  lines: OrderLine[];
+  subtotalPaise: number;
+  couponCode: string | null;
+  discountPaise: number;
+  totalPaise: number;
+};
+
 export type Order = {
   id: string;
   salespersonId: string;
@@ -24,4 +44,7 @@ export type Order = {
   couponCode?: string;
   status: OrderStatus;
   createdAt?: FirestoreDateValue;
+  /** Orders placed through placeOrder (26 Dec 2026) carry their lines and paise totals. */
+  lines?: OrderLine[];
+  totalPaise?: number;
 };
