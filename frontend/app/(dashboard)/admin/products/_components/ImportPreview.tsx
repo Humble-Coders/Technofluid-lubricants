@@ -1,12 +1,9 @@
 // File: frontend/app/(dashboard)/admin/products/_components/ImportPreview.tsx
+import { formatPaise } from "@/lib/format";
 import { Card, CardTitle, CardValue } from "@/components/ui/card";
 import { Table, TableHead, TableBody, TH, TD } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import type { ProductImportResult } from "@/lib/services/productImport";
-
-function formatPaise(paise: number): string {
-  return `₹${(paise / 100).toFixed(2)}`;
-}
 
 export function ImportPreview({ result }: { result: ProductImportResult }) {
   const { valid, invalid } = result;

@@ -1,6 +1,7 @@
 // File: frontend/app/(dashboard)/admin/rate-list/page.tsx
 "use client";
 
+import { formatRupees } from "@/lib/format";
 import { useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -130,10 +131,10 @@ export default function AdminRateListPage() {
                       {entry?.unit ?? product.unit}
                     </TD>
                     <TD className="text-textSecondary">
-                      {product.basePrice > 0 ? `₹${product.basePrice.toLocaleString()}` : "—"}
+                      {product.basePrice > 0 ? formatRupees(product.basePrice) : "—"}
                     </TD>
                     <TD className="font-semibold">
-                      {entry ? `₹${entry.price.toLocaleString()}` : "—"}
+                      {entry ? formatRupees(entry.price) : "—"}
                     </TD>
                     <TD>
                       {entry ? (

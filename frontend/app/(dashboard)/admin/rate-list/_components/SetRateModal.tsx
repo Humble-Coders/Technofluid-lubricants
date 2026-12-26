@@ -1,6 +1,7 @@
 // File: frontend/app/(dashboard)/admin/rate-list/_components/SetRateModal.tsx
 "use client";
 
+import { formatRupees } from "@/lib/format";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -79,7 +80,7 @@ export function SetRateModal({
           <div className="rounded-xl border border-border bg-page px-4 py-3">
             <p className="text-xs text-textSecondary">Current Custom Price</p>
             <p className="mt-0.5 text-sm font-semibold text-textPrimary">
-              ₹{existingPrice.toLocaleString()}
+              {formatRupees(existingPrice)}
             </p>
           </div>
         )}
@@ -87,7 +88,7 @@ export function SetRateModal({
         <div className="rounded-xl border border-border bg-page px-4 py-3">
           <p className="text-xs text-textSecondary">Base Price</p>
           <p className="mt-0.5 text-sm font-semibold text-textPrimary">
-            {product && product.basePrice > 0 ? `₹${product.basePrice.toLocaleString()}` : "—"}
+            {product && product.basePrice > 0 ? formatRupees(product.basePrice) : "—"}
           </p>
         </div>
 

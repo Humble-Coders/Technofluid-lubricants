@@ -19,6 +19,10 @@ export type OrderLine = {
   packLabel: string;
   packs: number;
   pricePer: string;
+  /** The list price on its own basis (per litre, per kg …), as set in the office app. */
+  listPricePaise?: number;
+  packQtyMilli?: number;
+  baseUnit?: string;
   packPricePaise: number;
   lineTotalPaise: number;
 };

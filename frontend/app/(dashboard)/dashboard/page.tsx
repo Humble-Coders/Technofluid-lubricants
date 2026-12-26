@@ -1,6 +1,7 @@
 // File: frontend/app/(dashboard)/dashboard/page.tsx
 "use client";
 
+import { formatPaise, formatRupees } from "@/lib/format";
 import { orderStatusLabel, orderStatusTone } from "@/lib/orderStatus";
 import { useAuth } from "@/lib/useAuth";
 import { useOrders } from "@/lib/useOrders";
@@ -121,7 +122,7 @@ function AdminDashboard() {
             Total Revenue
           </p>
           <p className="mt-1 text-3xl font-bold tracking-tight text-textPrimary">
-            ₹{isLoading ? "—" : totalRevenue.toLocaleString()}
+            {isLoading ? "—" : formatRupees(totalRevenue)}
           </p>
         </div>
         <div className="text-right">
@@ -162,7 +163,7 @@ function AdminDashboard() {
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">
                     <span className="text-sm font-semibold text-textPrimary">
-                      ₹{order.totalAmount.toLocaleString()}
+                      {typeof order.totalPaise === "number" ? formatPaise(order.totalPaise) : formatRupees(order.totalAmount)}
                     </span>
                     <Badge variant={orderStatusTone(order.status)}>{orderStatusLabel(order.status)}</Badge>
                   </div>

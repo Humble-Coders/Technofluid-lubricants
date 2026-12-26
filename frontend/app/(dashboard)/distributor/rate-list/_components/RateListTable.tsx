@@ -1,4 +1,5 @@
 // File: frontend/app/(dashboard)/distributor/rate-list/_components/RateListTable.tsx
+import { formatRupees } from "@/lib/format";
 import { Table, TableBody, TD, TH, TableHead } from "@/components/ui/table";
 import type { RateListEntry } from "@/types/product";
 import type { Product } from "@/types/product";
@@ -78,7 +79,7 @@ export function RateListTable({
             <TD className="text-sm text-textSecondary">{row.category}</TD>
             <TD className="text-sm text-textSecondary">{row.unit}</TD>
             <TD className="font-semibold text-textPrimary">
-              {row.price > 0 ? `₹${row.price.toLocaleString()}` : "—"}
+              {row.price > 0 ? formatRupees(row.price) : "—"}
             </TD>
             <TD>
               {row.isCustom ? (

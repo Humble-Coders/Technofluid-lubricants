@@ -151,7 +151,14 @@ export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced
                       </td>
                     ) : q ? (
                       <>
-                        <td className="py-2 pr-3 text-right text-textSecondary">{formatPaise(q.packPricePaise)}</td>
+                        <td className="py-2 pr-3 text-right text-textSecondary">
+                          <p>{formatPaise(q.packPricePaise)}</p>
+                          {typeof q.listPricePaise === "number" && q.pricePer && q.pricePer !== "per pack" ? (
+                            <p className="text-xs">
+                              {formatPaise(q.listPricePaise)} {q.pricePer}
+                            </p>
+                          ) : null}
+                        </td>
                         <td className="py-2 pr-3 text-right font-medium text-textPrimary">{formatPaise(q.lineTotalPaise)}</td>
                       </>
                     ) : (
