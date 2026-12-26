@@ -1,6 +1,7 @@
 // File: frontend/components/layout/Topbar.tsx
 "use client";
 
+import { logError } from "@/lib/log";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { signOut } from "firebase/auth";
@@ -33,7 +34,7 @@ export function Topbar({
       await signOut(auth);
       router.replace("/login");
     } catch (error) {
-      console.error("Failed to log out", error);
+      logError("Failed to log out", error);
     } finally {
       setOpen(false);
       setIsLoggingOut(false);

@@ -1,6 +1,7 @@
 // File: frontend/lib/useProducts.ts
 "use client";
 
+import { logError } from "@/lib/log";
 import { useEffect, useState } from "react";
 
 import type { Product } from "@/types/product";
@@ -20,7 +21,7 @@ export function useProducts() {
         setLoading(false);
       },
       (err) => {
-        console.error("Error listening to products:", err);
+        logError("Error listening to products:", err);
         setProducts([]);
         setError(err instanceof Error ? err.message : "Failed to fetch products");
         setLoading(false);

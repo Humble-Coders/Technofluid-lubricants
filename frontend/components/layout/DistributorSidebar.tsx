@@ -1,6 +1,7 @@
 // File: frontend/components/layout/DistributorSidebar.tsx
 "use client";
 
+import { logError } from "@/lib/log";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { signOut } from "firebase/auth";
@@ -138,7 +139,7 @@ export function DistributorSidebar({
       await signOut(auth);
       router.replace("/login");
     } catch (error) {
-      console.error("Failed to log out", error);
+      logError("Failed to log out", error);
     }
   };
 

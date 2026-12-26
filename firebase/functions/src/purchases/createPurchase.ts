@@ -1,6 +1,7 @@
 import * as admin from "firebase-admin";
+import {onCall} from "../logging/log";
 import {FieldValue} from "firebase-admin/firestore";
-import {onCall, HttpsError} from "firebase-functions/v2/https";
+import {HttpsError} from "firebase-functions/v2/https";
 
 import {requireRight, type OfficeCaller} from "../auth/rights";
 import {ENTITIES, WALK_IN_ENTITY_ID, formatRupees} from "../entities/entityModel";

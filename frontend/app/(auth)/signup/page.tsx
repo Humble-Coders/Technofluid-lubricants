@@ -1,6 +1,7 @@
 // File: frontend/app/(auth)/signup/page.tsx
 "use client";
 
+import { logError } from "@/lib/log";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -123,7 +124,7 @@ export default function SignupPage() {
       router.push("/admin");
     } catch (error: unknown) {
       const err = error as { code?: string; message?: string };
-      console.error(err.message);
+      logError("Sign-up failed", err.code ?? "", error);
 
       if (err.code === "auth/email-already-in-use") {
         setErrors({ email: "Email already in use" });

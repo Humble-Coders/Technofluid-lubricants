@@ -402,3 +402,23 @@ describe("website orders: only through placeOrder (H1/H2, 26 Dec 2026)", () => {
     await denied(updateDoc(ref, { priceTier: "Distributor" }));
   });
 });
+
+describe("app error log (clientLogs): write-only from the apps", () => {
+  test("a signed-in user saves their own error; nobody reads, changes or deletes it from an app", async () => {
+    const admin = await as("admin");
+    const dist = await as("distributor");
+    const entry = (uid, over = {}) => ({ uid, app: "website", level: "error", message: "Something broke", context: "test", page: "/distributor", at: serverTimestamp(), expireAt: new Date(Date.now() + 86_400_000), ...over });
+    const ref = doc(collection(dist.db, "clientLogs"));
+    await setDoc(ref, entry("t-dist"));
+    await denied(setDoc(doc(collection(dist.db, "clientLogs")), entry("someone-else")));
+    await denied(setDoc(doc(collection(dist.db, "clientLogs")), entry("t-dist", { app: "other" })));
+    await denied(setDoc(doc(collection(dist.db, "clientLogs")), entry("t-dist", { message: "x".repeat(1001) })));
+    await denied(setDoc(doc(collection(dist.db, "clientLogs")), entry("t-dist", { extra: "not allowed" })));
+    await denied(setDoc(doc(collection(signedOut().db, "clientLogs")), entry("t-dist")));
+    await denied(getDoc(doc(admin.db, "clientLogs", ref.id)));
+    await denied(getDocs(collection(admin.db, "clientLogs")));
+    await denied(deleteDoc(doc(admin.db, "clientLogs", ref.id)));
+    const saved = await adminDb.doc(`clientLogs/${ref.id}`).get();
+    assert.equal(saved.data().message, "Something broke");
+  });
+});

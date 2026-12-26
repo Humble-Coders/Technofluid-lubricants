@@ -1,6 +1,6 @@
 import * as admin from "firebase-admin";
+import {onCall} from "../logging/log";
 import {FieldValue} from "firebase-admin/firestore";
-import {onCall} from "firebase-functions/v2/https";
 
 import {requireRole} from "../auth/requireRole";
 import {actorOf, type Actor} from "./common";

@@ -1,6 +1,7 @@
 // File: frontend/app/(dashboard)/admin/coupons/page.tsx
 "use client";
 
+import { logError } from "@/lib/log";
 import { useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -40,7 +41,7 @@ export default function CouponsPage() {
       await createCoupon(coupon);
       setIsOpen(false);
     } catch (err) {
-      console.error("Failed to create coupon:", err);
+      logError("Failed to create coupon:", err);
     }
   };
 

@@ -1,3 +1,4 @@
+import { logError } from "@/lib/log";
 import {
   collection,
   doc,
@@ -77,7 +78,7 @@ export async function getFirmByGst(gstNumber: string): Promise<Firm | null> {
     const history = await getFirmHistory(gstNumber.trim());
     return { ...(docSnap.data() as Firm), history };
   } catch (error) {
-    console.error("Error fetching firm:", error);
+    logError("Error fetching firm:", error);
     return null;
   }
 }
@@ -97,7 +98,7 @@ export async function getBranchByGstAndAddress(
       (entry) => entry.address.trim().toLowerCase() === address.trim().toLowerCase(),
     );
   } catch (error) {
-    console.error("Error checking branch:", error);
+    logError("Error checking branch:", error);
     throw error;
   }
 }
@@ -120,7 +121,7 @@ export async function getAutoFillPriorities(
 
     return matchingHistory?.priorities ?? firm.defaultPriorities ?? null;
   } catch (error) {
-    console.error("Error getting auto-fill priorities:", error);
+    logError("Error getting auto-fill priorities:", error);
     throw error;
   }
 }
@@ -181,7 +182,7 @@ export async function createOrUpdateFirm(
       });
     }
   } catch (error) {
-    console.error("Error creating/updating firm:", error);
+    logError("Error creating/updating firm:", error);
     throw error;
   }
 }
@@ -223,7 +224,7 @@ export async function saveNoGstFirm(
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
-    console.error("Error saving no-GST firm:", error);
+    logError("Error saving no-GST firm:", error);
     throw error;
   }
 }
@@ -245,7 +246,7 @@ export async function getAllFirms(): Promise<Firm[]> {
       } as Firm;
     });
   } catch (error) {
-    console.error("Error fetching all firms:", error);
+    logError("Error fetching all firms:", error);
     throw error;
   }
 }

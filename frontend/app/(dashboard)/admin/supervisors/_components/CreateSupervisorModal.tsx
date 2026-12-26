@@ -1,6 +1,7 @@
 // File: frontend/app/(dashboard)/admin/supervisors/_components/CreateSupervisorModal.tsx
 "use client";
 
+import { logError } from "@/lib/log";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -67,7 +68,7 @@ export function CreateSupervisorModal({
       reset();
       onClose();
     } catch (error) {
-      console.error("Error creating supervisor:", error);
+      logError("Error creating supervisor:", error);
     } finally {
       setIsLoading(false);
     }

@@ -1,5 +1,5 @@
 import * as admin from "firebase-admin";
-import {onCall} from "firebase-functions/v2/https";
+import {onCall} from "../logging/log";
 
 import {requireRole, type StaffRole} from "../auth/requireRole";
 import {loadProducts} from "../sales/createSale";

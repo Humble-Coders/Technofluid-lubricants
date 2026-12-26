@@ -1,6 +1,7 @@
 // File: frontend/lib/useSalespersonOrders.ts
 "use client";
 
+import { logError } from "@/lib/log";
 import { useEffect, useState } from "react";
 
 import type { Order } from "@/types/order";
@@ -26,7 +27,7 @@ export function useSalespersonOrders(salespersonId: string | null) {
         setLoading(false);
       },
       (err) => {
-        console.error("Error listening to orders:", err);
+        logError("Error listening to orders:", err);
         setError(err instanceof Error ? err.message : "Failed to fetch orders");
         setLoading(false);
       },

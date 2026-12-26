@@ -1,5 +1,6 @@
 import { FirebaseError } from "firebase/app";
 import { FUNCTIONS_EMULATOR, usingEmulators } from "@/lib/firebase";
+import { logError } from "@/lib/log";
 
 /**
  * Turns a failed Cloud Function call into a sentence a person can act on.
@@ -18,6 +19,8 @@ export async function friendlyError(error: unknown): Promise<string> {
         return error.message.replace(/\s*\[\d{3}\]$/, "");
     }
   }
+  // Anything else is a real failure: keep it for developers (the server logged its side).
+  logError("Server call failed", error);
   // In development the "server" is the local emulator — the usual cause of a failed
   // save is that it isn't running (or was started without Cloud Functions).
   if (usingEmulators && !(await functionsEmulatorAnswers())) {

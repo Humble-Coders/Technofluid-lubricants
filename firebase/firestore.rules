@@ -183,6 +183,23 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ─── App error log (26 Dec 2026) ─────────────────────────────────────────
+    // The website and office app write their errors here so developers can see what went
+    // wrong (Firebase console / Admin SDK). Write-only: nobody reads it from an app, and
+    // nothing is changed or deleted from an app. Small, fixed shape, signed-in users only.
+    match /clientLogs/{logId} {
+      allow read, update, delete: if false;
+      allow create: if isSignedIn()
+                    && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.keys().hasOnly(["uid", "app", "level", "message", "context", "detail", "stack", "page", "userAgent", "appVersion", "role", "at", "expireAt"])
+                    && request.resource.data.app in ["website", "office"]
+                    && request.resource.data.level in ["error", "warn", "info"]
+                    && request.resource.data.message is string && request.resource.data.message.size() <= 1000
+                    && (!("stack" in request.resource.data) || (request.resource.data.stack is string && request.resource.data.stack.size() <= 4000))
+                    && (!("detail" in request.resource.data) || (request.resource.data.detail is string && request.resource.data.detail.size() <= 4000))
+                    && (!("context" in request.resource.data) || (request.resource.data.context is string && request.resource.data.context.size() <= 200));
+    }
+
     // ─── Dealer order lists (26 Dec 2026) ────────────────────────────────────
     // A dealer sends a list to their distributor, who must give permission: they turn one
     // or more lists into an order (placeOrder marks them "accepted") or decline. Prices are

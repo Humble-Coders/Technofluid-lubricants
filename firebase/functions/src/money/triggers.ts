@@ -1,6 +1,6 @@
 import * as admin from "firebase-admin";
-import {onDocumentWritten} from "firebase-functions/v2/firestore";
-import {onSchedule} from "firebase-functions/v2/scheduler";
+import {onDocumentWritten, onSchedule} from "../logging/log";
+
 import {logger} from "firebase-functions/v2";
 
 import {getHlClient, HL_SECRETS} from "../ledger/getHlClient";

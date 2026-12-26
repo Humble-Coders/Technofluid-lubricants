@@ -7,6 +7,7 @@ import type { AppInfo } from "../shared/ipc";
 import { registerCsv } from "./csv";
 import { registerInvoicePdf, stopInvoicePdf } from "./hbe/invoices";
 import { startUpdates } from "./updater";
+import { installMainLogging } from "./log";
 
 /**
  * Electron main process. Deliberately small: it owns the window and a short list of
@@ -21,6 +22,8 @@ import { startUpdates } from "./updater";
  */
 
 const isDev = !app.isPackaged;
+
+installMainLogging();
 const isMac = process.platform === "darwin";
 
 // One copy of the app per computer — two copies would double every Firestore listener.

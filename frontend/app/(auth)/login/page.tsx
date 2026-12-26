@@ -1,6 +1,7 @@
 // File: frontend/app/(auth)/login/page.tsx
 "use client";
 
+import { logError } from "@/lib/log";
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -83,7 +84,7 @@ export default function LoginPage() {
       router.push(route);
     } catch (error: unknown) {
       const code = (error as { code?: string }).code;
-      console.error(code);
+      logError("Login failed", code ?? error);
 
       if (
         code === "auth/invalid-credential" ||

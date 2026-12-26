@@ -1,4 +1,5 @@
 import * as admin from "firebase-admin";
+import {logger} from "firebase-functions/v2";
 import {HttpsError, type CallableRequest} from "firebase-functions/v2/https";
 
 /**
@@ -76,7 +77,10 @@ export async function requireRight(request: CallableRequest, ...anyOf: Right[]):
   if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in again.");
   const db = admin.firestore();
   const user = (await db.collection("users").doc(request.auth.uid).get()).data();
-  const denied = () => new HttpsError("permission-denied", "You don't have permission to do this.");
+  const denied = () => {
+    logger.warn("access refused (office right)", {kind: "access", fn: process.env.FUNCTION_TARGET ?? null, uid: request.auth?.uid ?? null, role: user?.role ?? null, status: user?.status ?? null, isActive: user?.isActive ?? null, needed: anyOf});
+    return new HttpsError("permission-denied", "You don't have permission to do this.");
+  };
   if (!user || user.deleted === true || user.isActive !== true || user.status !== "approved" || typeof user.role !== "string") throw denied();
   const name = typeof user.name === "string" ? user.name : "";
   const role = user.role;

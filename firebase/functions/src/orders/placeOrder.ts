@@ -1,6 +1,7 @@
 import * as admin from "firebase-admin";
+import {onCall} from "../logging/log";
 import {FieldValue} from "firebase-admin/firestore";
-import {HttpsError, onCall} from "firebase-functions/v2/https";
+import {HttpsError} from "firebase-functions/v2/https";
 
 import {requireRole, type Caller} from "../auth/requireRole";
 import {loadProducts} from "../sales/createSale";

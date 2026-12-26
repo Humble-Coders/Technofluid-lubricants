@@ -1,5 +1,6 @@
 import * as admin from "firebase-admin";
-import { onCall, HttpsError } from "firebase-functions/v2/https";
+import {onCall} from "../logging/log";
+import {HttpsError} from "firebase-functions/v2/https";
 import { defineSecret } from "firebase-functions/params";
 import { GST_REGEX, fetchGstFromApi } from "./appyflowClient.js";
 import { fetchGstFromCustomApi } from "./customProviderClient.js";

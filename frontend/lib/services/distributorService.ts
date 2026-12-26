@@ -1,4 +1,5 @@
 // File: frontend/lib/services/distributorService.ts
+import { logError } from "@/lib/log";
 import {
   collection,
   doc,
@@ -166,7 +167,7 @@ export async function createDistributorInFirestore(
       await saveDistributorFirmDataNoGst(input.name, input.address);
     }
   } catch (err) {
-    console.error("Failed to save firm data for distributor:", err);
+    logError("Failed to save firm data for distributor:", err);
   }
 
   return {

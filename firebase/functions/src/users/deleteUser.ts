@@ -1,5 +1,6 @@
 import * as admin from "firebase-admin";
-import { onCall, HttpsError } from "firebase-functions/v2/https";
+import {onCall} from "../logging/log";
+import {HttpsError} from "firebase-functions/v2/https";
 
 export const deleteUser = onCall(
   { region: "us-central1" },
