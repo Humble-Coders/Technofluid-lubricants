@@ -43,6 +43,7 @@ export { onRegisterWritten, onExpenseCategoryWritten, onMoneyEntryWritten, recon
 export { saveCompanyProfile } from "./sales/company";
 export { createSale } from "./sales/createSale";
 export { placeOrder } from "./orders/placeOrder";
+export { getMyPrices } from "./products/getMyPrices";
 export { editSale } from "./sales/editSale";
 export { setNextInvoiceNumber } from "./sales/invoiceNumbers";
 export { cancelEInvoice, generateEInvoice, saveEInvoiceSettings } from "./einvoice/einvoiceFunctions";

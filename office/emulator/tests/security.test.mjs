@@ -332,6 +332,32 @@ describe("website orders: only through placeOrder (H1/H2, 26 Dec 2026)", () => {
     await rejectsWith(dist.call("placeOrder", { lines: [{ sku: OSKU, packs: 1 }, { sku: OSKU2, packs: 1 }] }), "invalid-argument", /no price/);
   });
 
+  test("getMyPrices: each login sees only its own price list; the stock role sees none", async () => {
+    const row = (r) => r.rows.find((x) => x.sku === OSKU);
+    // Distributor: ₹100.00 a litre × 26 L = ₹2,600 a can; no Dealer price in the answer.
+    const d = await dist.call("getMyPrices", {});
+    assert.deepEqual(d.tiers, ["Distributor"]);
+    assert.equal(row(d).distributor.packPricePaise, 260_000);
+    assert.equal(row(d).distributor.listPricePaise, 10_000);
+    assert.equal("dealer" in row(d), false);
+    assert.equal(d.rows.find((x) => x.sku === OSKU2).distributor, null);
+
+    const dl = await newSignup("t-dealer-prices@technofluid.test");
+    await adminDb.doc(`users/${dl.uid}`).set({ email: "t-dealer-prices@technofluid.test", name: "Test Dealer", role: "dealer", status: "approved", isActive: true, deleted: false });
+    const r = await dl.call("getMyPrices", {});
+    assert.deepEqual(r.tiers, ["Dealer"]);
+    assert.equal(row(r).dealer.packPricePaise, 312_000);
+    assert.equal("distributor" in row(r), false);
+
+    const s = await sp.call("getMyPrices", {});
+    assert.deepEqual(s.tiers, ["Dealer", "Distributor"]);
+    assert.equal(row(s).dealer.packPricePaise, 312_000);
+    assert.equal(row(s).distributor.packPricePaise, 260_000);
+
+    const stock = await as("stock");
+    await rejectsWith(stock.call("getMyPrices", {}), "permission-denied");
+  });
+
   test("an Admin changes an order's status; nobody else can", async () => {
     await adminDb.doc("orders/t-status-order").set({ ...order(), createdAt: new Date() });
     const admin = await as("admin");

@@ -1,10 +1,10 @@
-// File: frontend/app/(dashboard)/dealer/page.tsx
 "use client";
 
+import { PriceList } from "@/components/prices/PriceList";
 import { Card } from "@/components/ui/card";
 import { useAuth } from "@/lib/useAuth";
 
-/** A dealer's home. Prices and the cart (sent to their distributor) come next. */
+/** A dealer's home: their distributor and their Dealer prices. The order list comes next. */
 export default function DealerHomePage() {
   const { userData } = useAuth();
   return (
@@ -16,8 +16,11 @@ export default function DealerHomePage() {
       <Card>
         <p className="text-sm text-textSecondary">Your distributor</p>
         <p className="mt-1 text-lg font-semibold text-textPrimary">{userData?.distributorName || "-"}</p>
-        <p className="mt-3 text-sm text-textSecondary">Soon you&apos;ll see your prices here and send your order list to your distributor.</p>
       </Card>
+      <div>
+        <h2 className="mb-3 text-lg font-semibold text-textPrimary">Rate list</h2>
+        <PriceList />
+      </div>
     </section>
   );
 }

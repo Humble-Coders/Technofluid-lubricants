@@ -23,12 +23,3 @@ export type OrderItem = {
   subtotal: number;
 };
 
-export type RateListEntry = {
-  id: string;
-  productId: string;
-  productName: string;
-  distributorId: string;
-  price: number;
-  unit: string;
-  effectiveDate?: FirestoreDateValue;
-};
