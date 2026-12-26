@@ -107,6 +107,13 @@ export async function updateDealer(dealer: Dealer, edit: DealerEdit): Promise<vo
   await batch.commit();
 }
 
+/** A dealer's own record (they may read only their own). */
+export async function getOwnDealer(uid: string): Promise<{ salespersonId: string; distributorId: string; distributorName: string } | null> {
+  const snap = await getDoc(doc(db, COLLECTIONS.DEALERS, uid));
+  const x = snap.data();
+  return x ? { salespersonId: String(x.salespersonId ?? ""), distributorId: String(x.distributorId ?? ""), distributorName: String(x.distributorName ?? "") } : null;
+}
+
 export async function getDistributorForDealer(distributorId: string): Promise<{ name: string; createdBy: string } | null> {
   const snap = await getDoc(doc(db, COLLECTIONS.DISTRIBUTORS, distributorId));
   if (!snap.exists()) return null;

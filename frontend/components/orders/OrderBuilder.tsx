@@ -7,8 +7,12 @@ import { newOrderRequestId, placeOrder, type OrderLineInput } from "@/lib/api/or
 import { formatPaise } from "@/lib/format";
 import { useOrderableProducts } from "@/lib/hooks/useOrderableProducts";
 import { useOrderQuote } from "@/lib/hooks/useOrderQuote";
+import { URGENCIES, type Urgency } from "@/lib/urgency";
 
-type Line = { sku: string; packs: string };
+type Line = { sku: string; packs: string; urgency: Urgency };
+
+/** A line to start with (e.g. from dealer lists). */
+export type StartLine = { sku: string; packs: number; urgency: Urgency };
 
 type OrderBuilderProps = {
   /** Salesperson: the distributor the order is for. A distributor orders for themselves (leave it out). */
@@ -16,6 +20,10 @@ type OrderBuilderProps = {
   /** True for a salesperson until they choose a distributor. */
   needsDistributor?: boolean;
   onPlaced: (orderId: string) => void;
+  /** Lines to start with; the distributor can change anything before placing. */
+  initialLines?: StartLine[];
+  /** The dealer lists the starting lines came from: placing the order accepts them. */
+  fromDealerOrders?: string[];
 };
 
 const MAX_RESULTS = 30;
@@ -24,9 +32,9 @@ const MAX_RESULTS = 30;
  * Builds an order from the product master: pick products, set packs, see the prices the
  * server works out (the browser never decides a price), apply a coupon, place it.
  */
-export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced }: OrderBuilderProps) {
+export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced, initialLines, fromDealerOrders }: OrderBuilderProps) {
   const { products, isLoading: productsLoading, error: productsError } = useOrderableProducts();
-  const [lines, setLines] = useState<Line[]>([]);
+  const [lines, setLines] = useState<Line[]>(() => (initialLines ?? []).map((l) => ({ sku: l.sku, packs: String(l.packs), urgency: l.urgency })));
   const [search, setSearch] = useState("");
   const [couponInput, setCouponInput] = useState("");
   const [couponCode, setCouponCode] = useState<string | null>(null);
@@ -36,6 +44,7 @@ export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced
 
   const bySku = useMemo(() => new Map(products.map((p) => [p.sku, p])), [products]);
   const lineInputs: OrderLineInput[] = lines.map((l) => ({ sku: l.sku, packs: /^\d+$/.test(l.packs) ? Number(l.packs) : NaN }));
+  // Urgency doesn't change a price, so it isn't part of the price check.
   const { quote, error: quoteError, isLoading: quoting } = useOrderQuote(needsDistributor ? [] : lineInputs, distributorId, couponCode);
   const priced = useMemo(() => new Map((quote?.lines ?? []).map((l) => [l.sku, l])), [quote]);
   const unpriced = useMemo(() => new Map((quote?.unpriced ?? []).map((u) => [u.sku, u.reason])), [quote]);
@@ -51,11 +60,12 @@ export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced
   const canPlace = !needsDistributor && lines.length > 0 && !badPacks && quote !== null && unpriced.size === 0 && !quoting && !quoteError && !placing;
 
   const add = (sku: string) => {
-    setLines((ls) => [...ls, { sku, packs: "1" }]);
+    setLines((ls) => [...ls, { sku, packs: "1", urgency: "regular" }]);
     setSearch("");
     setPlaceError(null);
   };
   const setPacks = (sku: string, packs: string) => setLines((ls) => ls.map((l) => (l.sku === sku ? { ...l, packs: packs.replace(/[^\d]/g, "").slice(0, 6) } : l)));
+  const setUrgency = (sku: string, urgency: Urgency) => setLines((ls) => ls.map((l) => (l.sku === sku ? { ...l, urgency } : l)));
   const remove = (sku: string) => setLines((ls) => ls.filter((l) => l.sku !== sku));
 
   const submit = async () => {
@@ -63,7 +73,11 @@ export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced
     setPlacing(true);
     setPlaceError(null);
     try {
-      const r = await placeOrder({ lines: lineInputs, ...(distributorId ? { distributorId } : {}), ...(couponCode ? { couponCode } : {}) }, requestId.current);
+      const withUrgency = lineInputs.map((l, i) => ({ ...l, urgency: lines[i].urgency }));
+      const r = await placeOrder(
+        { lines: withUrgency, ...(distributorId ? { distributorId } : {}), ...(couponCode ? { couponCode } : {}), ...(fromDealerOrders?.length ? { fromDealerOrders } : {}) },
+        requestId.current,
+      );
       requestId.current = newOrderRequestId();
       setLines([]);
       setCouponCode(null);
@@ -118,6 +132,7 @@ export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced
               <tr className="border-b border-border text-left text-xs text-textSecondary">
                 <th className="py-2 pr-3 font-medium">Product</th>
                 <th className="py-2 pr-3 font-medium">Packs</th>
+                <th className="py-2 pr-3 font-medium">Needed</th>
                 <th className="py-2 pr-3 text-right font-medium">Price / pack</th>
                 <th className="py-2 pr-3 text-right font-medium">Amount</th>
                 <th className="py-2" />
@@ -141,6 +156,20 @@ export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced
                         aria-label={`Packs of ${p?.name ?? l.sku}`}
                         className="w-20 rounded-lg border border-border bg-surface px-2 py-1.5 text-sm text-textPrimary outline-none focus:border-accent"
                       />
+                    </td>
+                    <td className="py-2 pr-3">
+                      <select
+                        value={l.urgency}
+                        onChange={(e) => setUrgency(l.sku, e.target.value as Urgency)}
+                        aria-label={`How soon ${p?.name ?? l.sku} is needed`}
+                        className="rounded-lg border border-border bg-surface px-2 py-1.5 text-sm text-textPrimary outline-none focus:border-accent"
+                      >
+                        {URGENCIES.map((u) => (
+                          <option key={u.value} value={u.value}>
+                            {u.label} ({u.hint})
+                          </option>
+                        ))}
+                      </select>
                     </td>
                     {quoting ? (
                       <td colSpan={2} className="py-2 pr-3 text-right">

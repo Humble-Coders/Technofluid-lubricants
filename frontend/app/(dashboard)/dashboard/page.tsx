@@ -35,6 +35,17 @@ export default function DashboardPage() {
     return <DistributorDashboardPage />;
   }
 
+  // Only an Admin's dashboard reads every order, salesperson and distributor. Office logins
+  // (Accounts, Stock & Production) work in the office app, so they get a note, not
+  // listeners the rules refuse.
+  if (userData?.role !== USER_ROLES.ADMIN) {
+    return (
+      <Card>
+        <p className="text-sm text-textSecondary">Your work is in the Technofluid office app.</p>
+      </Card>
+    );
+  }
+
   return <AdminDashboard />;
 }
 

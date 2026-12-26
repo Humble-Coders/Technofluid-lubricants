@@ -1,0 +1,136 @@
+/**
+ * Dealer order lists (26 Dec 2026): a dealer sends a list to their distributor, who must
+ * give permission. The distributor can change and combine lists, then place one order
+ * (placeOrder marks the lists accepted), or decline a list. Nobody else can accept one.
+ *
+ *   npm run test:emulator
+ */
+import { after, before, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { collection, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where } from "firebase/firestore";
+import { adminDb, as, closeClients, denied, newSignup, rejectsWith, seedStaff } from "./helpers.mjs";
+
+const SKU_A = "TEST-DO-26L";
+const SKU_B = "TEST-DO-5L";
+let dist, dealerA, dealerB, other, sp;
+
+const product = (sku, packQty, unit) => ({ sku, product: "TEST DEALER OIL", grade: "68", productKey: "test-dealer-oil-68", category: "bulk_oil", orderableUnit: unit, packQty, baseUnit: "L", gstPct: 18, segment: "Industrial", active: true, deleted: false });
+
+const list = (dealer, over = {}) => ({
+  dealerId: dealer.uid,
+  dealerName: dealer.name,
+  distributorId: "t-dist",
+  distributorName: "Karnal Auto Spares",
+  salespersonId: "t-sp-do",
+  lines: [{ sku: SKU_A, name: "TEST DEALER OIL 68", packLabel: "26 L can", packs: 2, urgency: "regular" }],
+  note: "",
+  status: "sent",
+  deleted: false,
+  createdAt: serverTimestamp(),
+  updatedAt: serverTimestamp(),
+  sentAt: serverTimestamp(),
+  ...over,
+});
+
+/** An approved dealer login under a distributor. */
+async function makeDealer(email, name, distributorId) {
+  const c = await newSignup(email);
+  await adminDb.doc(`dealers/${c.uid}`).set({ name, email, distributorId, distributorName: "Karnal Auto Spares", salespersonId: "t-sp-do", status: "approved", isActive: true, deleted: false, authCreated: true, createdAt: new Date() });
+  await adminDb.doc(`users/${c.uid}`).set({ email, name, role: "dealer", status: "approved", isActive: true, deleted: false, dealerId: c.uid, distributorId, distributorName: "Karnal Auto Spares" });
+  return { ...c, name };
+}
+
+before(async () => {
+  await seedStaff();
+  await adminDb.doc(`products/${SKU_A}`).set(product(SKU_A, 26, "26 L can"));
+  await adminDb.doc(`product_prices/${SKU_A}`).set({ pricePer: "per litre", dealerPrice: 12000, distributorPrice: 10000 });
+  await adminDb.doc(`products/${SKU_B}`).set(product(SKU_B, 5, "5 L can"));
+  await adminDb.doc(`product_prices/${SKU_B}`).set({ pricePer: "per litre", dealerPrice: 13000, distributorPrice: 11000 });
+  dist = await as("distributor");
+  dealerA = await makeDealer("t-do-dealer-a@technofluid.test", "Dealer A", "t-dist");
+  dealerB = await makeDealer("t-do-dealer-b@technofluid.test", "Dealer B", "t-dist");
+  other = await makeDealer("t-do-dealer-c@technofluid.test", "Other Dealer", "t-other-dist");
+  sp = await newSignup("t-do-sales@technofluid.test");
+  await adminDb.doc(`users/${sp.uid}`).set({ email: "t-do-sales@technofluid.test", name: "Test Sales", role: "salesperson", status: "approved", isActive: true, deleted: false });
+});
+
+after(async () => {
+  await closeClients();
+});
+
+describe("dealer order lists", () => {
+  test("a dealer sends a list only to their own distributor, only as waiting", async () => {
+    await setDoc(doc(collection(dealerA.db, "dealerOrders")), list(dealerA));
+    await denied(setDoc(doc(collection(dealerA.db, "dealerOrders")), list(dealerA, { distributorId: "t-other-dist" })));
+    await denied(setDoc(doc(collection(dealerA.db, "dealerOrders")), list(dealerA, { status: "accepted" })));
+    await denied(setDoc(doc(collection(dealerA.db, "dealerOrders")), list(dealerA, { salespersonId: "someone-else" })));
+    await denied(setDoc(doc(collection(dealerA.db, "dealerOrders")), list(dealerB)));
+    await denied(setDoc(doc(collection(dealerA.db, "dealerOrders")), list(dealerA, { lines: [] })));
+    await denied(setDoc(doc(collection(dist.db, "dealerOrders")), list(dealerA)));
+  });
+
+  test("the distributor sees their dealers' lists; another dealer doesn't", async () => {
+    const mine = await getDocs(query(collection(dist.db, "dealerOrders"), where("distributorId", "==", "t-dist")));
+    assert.ok(mine.size >= 1);
+    await denied(getDocs(query(collection(other.db, "dealerOrders"), where("distributorId", "==", "t-dist"))));
+    await denied(getDocs(query(collection(dealerB.db, "dealerOrders"), where("dealerId", "==", dealerA.uid))));
+  });
+
+  test("a dealer changes or cancels a list while it waits", async () => {
+    const ref = doc(collection(dealerA.db, "dealerOrders"));
+    await setDoc(ref, list(dealerA));
+    await updateDoc(ref, { lines: [{ sku: SKU_A, name: "x", packLabel: "26 L can", packs: 5, urgency: "urgent" }], updatedAt: serverTimestamp() });
+    await denied(updateDoc(ref, { status: "accepted" }));
+    await updateDoc(ref, { status: "cancelled", cancelledAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    await denied(updateDoc(ref, { status: "sent" }));
+  });
+
+  test("the distributor declines a list; then nobody can change it", async () => {
+    const ref = doc(collection(dealerA.db, "dealerOrders"));
+    await setDoc(ref, list(dealerA));
+    await denied(updateDoc(doc(dist.db, "dealerOrders", ref.id), { status: "accepted" }));
+    await denied(updateDoc(doc(dist.db, "dealerOrders", ref.id), { lines: [] }));
+    await updateDoc(doc(dist.db, "dealerOrders", ref.id), { status: "declined", declineReason: "Out of stock", decidedBy: { uid: "t-dist" }, decidedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    await denied(updateDoc(ref, { status: "sent", updatedAt: serverTimestamp() }));
+    const after = await getDoc(ref);
+    assert.equal(after.data().declineReason, "Out of stock");
+  });
+
+  test("placeOrder: the distributor combines two lists into one order; both are accepted", async () => {
+    const a = doc(collection(dealerA.db, "dealerOrders"));
+    await setDoc(a, list(dealerA, { lines: [{ sku: SKU_A, name: "x", packLabel: "26 L can", packs: 2, urgency: "regular" }] }));
+    const b = doc(collection(dealerB.db, "dealerOrders"));
+    await setDoc(b, list(dealerB, { lines: [{ sku: SKU_A, name: "x", packLabel: "26 L can", packs: 1, urgency: "very_urgent" }, { sku: SKU_B, name: "y", packLabel: "5 L can", packs: 4, urgency: "urgent" }] }));
+
+    // The distributor put them together and changed the quantity (3 -> 4) before ordering.
+    const r = await dist.call("placeOrder", {
+      requestId: "t-dealer-combine-0001",
+      fromDealerOrders: [a.id, b.id],
+      lines: [
+        { sku: SKU_A, packs: 4, urgency: "very_urgent" },
+        { sku: SKU_B, packs: 4, urgency: "urgent" },
+      ],
+    });
+    // ₹2,600 a can × 4 + ₹550 a can × 4 = ₹12,600 at Distributor prices.
+    assert.equal(r.totalPaise, 1_260_000);
+    const order = (await adminDb.doc(`orders/${r.orderId}`).get()).data();
+    assert.deepEqual(order.fromDealerOrders.map((x) => x.dealerName).sort(), ["Dealer A", "Dealer B"]);
+    assert.equal(order.lines.find((l) => l.sku === SKU_A).urgency, "very_urgent");
+    for (const ref of [a, b]) {
+      const x = (await adminDb.doc(`dealerOrders/${ref.id}`).get()).data();
+      assert.equal(x.status, "accepted");
+      assert.equal(x.orderId, r.orderId);
+    }
+    // The same lists can't be used twice.
+    await rejectsWith(dist.call("placeOrder", { fromDealerOrders: [a.id], lines: [{ sku: SKU_A, packs: 1 }] }), "invalid-argument", /already/);
+  });
+
+  test("placeOrder: only the lists' own distributor can use them", async () => {
+    const a = doc(collection(dealerA.db, "dealerOrders"));
+    await setDoc(a, list(dealerA));
+    await rejectsWith(sp.call("placeOrder", { distributorId: "t-dist", fromDealerOrders: [a.id], lines: [{ sku: SKU_A, packs: 1 }] }), "permission-denied");
+    await rejectsWith(dist.call("placeOrder", { fromDealerOrders: ["no-such-list"], lines: [{ sku: SKU_A, packs: 1 }] }), "not-found");
+    const x = (await adminDb.doc(`dealerOrders/${a.id}`).get()).data();
+    assert.equal(x.status, "sent");
+  });
+});

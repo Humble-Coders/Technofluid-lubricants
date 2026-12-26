@@ -2,16 +2,19 @@
 import { FunctionsError, httpsCallable } from "firebase/functions";
 
 import { functions } from "@/lib/firebase";
+import type { Urgency } from "@/lib/urgency";
 import type { OrderQuote } from "@/types/order";
 
 /** One product line as the browser sends it: the server decides every price. */
-export type OrderLineInput = { sku: string; packs: number };
+export type OrderLineInput = { sku: string; packs: number; urgency?: Urgency };
 
 export type PlaceOrderPayload = {
   lines: OrderLineInput[];
   /** Salesperson only: the distributor the order is for (a distributor orders for themselves). */
   distributorId?: string;
   couponCode?: string;
+  /** Distributor only: the dealer lists this order is made from (placing it is the permission). */
+  fromDealerOrders?: string[];
 };
 
 type PreviewResponse = OrderQuote & { preview: true };

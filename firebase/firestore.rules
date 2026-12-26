@@ -24,7 +24,7 @@ service cloud.firestore {
     }
 
     function hasRole(role) {
-      return isSignedIn() && isApproved() && userDoc().role == role;
+      return isSignedIn() && isApproved() && userDoc().get("role", "") == role;
     }
 
     function isAdmin()       { return hasRole("admin"); }
@@ -180,6 +180,44 @@ service cloud.firestore {
                             || (isSalesperson() && resource.data.salespersonId == request.auth.uid))
                         && !request.resource.data.diff(resource.data).affectedKeys()
                               .hasAny(["status", "isActive", "approvedBy", "approvedAt", "authCreated", "deleted", "deletedAt", "deletedBy", "distributorId", "distributorName", "salespersonId", "createdBy"]));
+      allow delete: if false;
+    }
+
+    // ─── Dealer order lists (26 Dec 2026) ────────────────────────────────────
+    // A dealer sends a list to their distributor, who must give permission: they turn one
+    // or more lists into an order (placeOrder marks them "accepted") or decline. Prices are
+    // never stored here; the order is priced on the server.
+    function validDealerLines(d) {
+      return d.lines is list && d.lines.size() > 0 && d.lines.size() <= 60
+          && (!("note" in d) || (d.note is string && d.note.size() <= 500));
+    }
+
+    match /dealerOrders/{listId} {
+      allow read: if isAdmin()
+                  || (isDistributor() && resource.data.distributorId == request.auth.uid)
+                  || (isSalesperson() && resource.data.salespersonId == request.auth.uid)
+                  || (isDealer() && resource.data.dealerId == request.auth.uid);
+
+      allow create: if isDealer()
+                    && request.resource.data.dealerId == request.auth.uid
+                    && request.resource.data.distributorId == userDoc().get("distributorId", "")
+                    && request.resource.data.salespersonId == get(/databases/$(database)/documents/dealers/$(request.auth.uid)).data.get("salespersonId", "")
+                    && request.resource.data.status == "sent"
+                    && request.resource.data.get("orderId", null) == null
+                    && request.resource.data.keys().hasOnly(["dealerId", "dealerName", "distributorId", "distributorName", "salespersonId", "lines", "note", "status", "deleted", "createdAt", "updatedAt", "sentAt"])
+                    && validDealerLines(request.resource.data);
+
+      // The dealer changes or cancels a list while it waits; the distributor declines it.
+      // Accepting happens only in placeOrder.
+      allow update: if resource.data.status == "sent" && (
+                      (isDealer() && resource.data.dealerId == request.auth.uid
+                        && request.resource.data.status in ["sent", "cancelled"]
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["lines", "note", "status", "updatedAt", "cancelledAt"])
+                        && validDealerLines(request.resource.data))
+                   || (isDistributor() && resource.data.distributorId == request.auth.uid
+                        && request.resource.data.status == "declined"
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "declineReason", "decidedBy", "decidedAt", "updatedAt"])));
+
       allow delete: if false;
     }
 

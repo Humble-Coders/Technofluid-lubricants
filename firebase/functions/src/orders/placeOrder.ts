@@ -23,12 +23,19 @@ import {indiaToday} from "../stock/stockModel";
 export const ORDERS = "orders";
 const COUPONS = "coupons";
 const DISTRIBUTORS = "distributors";
+/** A dealer's order list, sent to their distributor for permission (26 Dec 2026). */
+export const DEALER_ORDERS = "dealerOrders";
+const MAX_DEALER_LISTS = 20;
+
+/** How soon each product is needed: Very urgent, Urgent (1-2 days), Regular (7-8 days). */
+export const URGENCIES = ["very_urgent", "urgent", "regular"] as const;
+export type Urgency = (typeof URGENCIES)[number];
 
 const bad = (message: string, code?: string): never => {
   throw new HttpsError("invalid-argument", message, code ? {code} : undefined);
 };
 
-interface LineIn {sku: string; packs: number}
+interface LineIn {sku: string; packs: number; urgency: Urgency}
 
 function parseLines(raw: unknown): LineIn[] {
   if (!Array.isArray(raw) || raw.length === 0) bad("Add at least one product.", "NO_LINES");
@@ -36,7 +43,8 @@ function parseLines(raw: unknown): LineIn[] {
   if (lines.length > MAX_SALE_LINES) bad(`At most ${MAX_SALE_LINES} products on one order.`, "TOO_MANY_LINES");
   const out = lines.map((l) => {
     const x = (l && typeof l === "object" ? l : {}) as Record<string, unknown>;
-    return {sku: typeof x.sku === "string" ? x.sku.trim() : "", packs: typeof x.packs === "number" ? x.packs : NaN};
+    const urgency = (URGENCIES as readonly unknown[]).includes(x.urgency) ? (x.urgency as Urgency) : "regular";
+    return {sku: typeof x.sku === "string" ? x.sku.trim() : "", packs: typeof x.packs === "number" ? x.packs : NaN, urgency};
   });
   if (new Set(out.map((l) => l.sku)).size !== out.length) bad("The same product is on the order twice. Put them together.", "DUPLICATE_PRODUCT");
   out.forEach((l, i) => {
@@ -92,6 +100,13 @@ export const placeOrder = onCall({region: "us-central1"}, async (request) => {
   const data = (request.data ?? {}) as Record<string, unknown>;
   const db = admin.firestore();
   const lines = parseLines(data.lines);
+  // Dealer lists this order is made from: the distributor's own dealers' lists, still
+  // waiting for permission. Placing the order is the permission; each list is marked done.
+  const fromIds = Array.isArray(data.fromDealerOrders) ? [...new Set((data.fromDealerOrders as unknown[]).filter((x): x is string => typeof x === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(x)))] : [];
+  if (fromIds.length > 0 && caller.role !== "distributor") throw new HttpsError("permission-denied", "Only the distributor can turn dealer lists into an order.");
+  if (fromIds.length > MAX_DEALER_LISTS) bad(`At most ${MAX_DEALER_LISTS} dealer lists in one order.`, "TOO_MANY_LISTS");
+  const fromRefs = fromIds.map((id) => db.collection(DEALER_ORDERS).doc(id));
+
   const who = await orderFor(db, caller, data);
 
   // Price every line at the Distributor price from the product master (Sharnya, 26 Dec 2026).
@@ -118,7 +133,9 @@ export const placeOrder = onCall({region: "us-central1"}, async (request) => {
     bad(`${name}: ${SALE_LINE_ERROR_TEXT[first.code]}`, first.code);
   }
   const ok = priced as Extract<typeof priced, {ok: true}>;
+  const urgencyOf = new Map(lines.map((l) => [l.sku, l.urgency]));
   const orderLines = ok.lines.map((l) => ({
+    urgency: urgencyOf.get(l.sku) ?? "regular",
     sku: l.sku, productName: l.productName, packLabel: l.packLabel, productKey: l.productKey, baseUnit: l.baseUnit,
     packQtyMilli: l.packQtyMilli, packs: l.packs, pricePer: l.pricePer, listPricePaise: l.listPricePaise,
     packPricePaise: l.packPricePaise, lineTotalPaise: l.grossPaise, gstRateBp: l.gstRateBp, hsnCode: l.hsnCode,
@@ -149,6 +166,13 @@ export const placeOrder = onCall({region: "us-central1"}, async (request) => {
     const prev = await tx.get(orderRef);
     // A retry of the same request: the order is already there.
     if (prev.exists) return {orderId: orderRef.id, totalPaise: Number(prev.data()?.totalPaise ?? 0), alreadyDone: true};
+    const lists = await Promise.all(fromRefs.map((r) => tx.get(r)));
+    const fromDealerOrders = lists.map((snap) => {
+      const x = snap.data();
+      if (!snap.exists || !x || x.distributorId !== who.distributorId) throw new HttpsError("not-found", "One of those dealer lists isn't yours.");
+      if (x.status !== "sent") bad(`${String(x.dealerName ?? "A dealer")}'s list was already ${x.status === "accepted" ? "turned into an order" : x.status === "declined" ? "declined" : "cancelled"}.`, "LIST_NOT_OPEN");
+      return {id: snap.id, dealerId: String(x.dealerId ?? ""), dealerName: String(x.dealerName ?? "")};
+    });
     if (couponRef) {
       const c = (await tx.get(couponRef)).data();
       const problem = c ? couponProblem(asCoupon(c), caller, today) : "Invalid or inactive coupon code.";
@@ -162,6 +186,7 @@ export const placeOrder = onCall({region: "us-central1"}, async (request) => {
       ...quote,
       couponId: couponRef?.id ?? null,
       placedBy: by,
+      fromDealerOrders,
       status: "pending",
       // For the order lists that read the older fields (rupees).
       itemsSummary: orderLines.map((l) => `${l.productName} ${l.packLabel} x${l.packs}`).join(", "),
@@ -172,6 +197,7 @@ export const placeOrder = onCall({region: "us-central1"}, async (request) => {
       createdAt: now,
       updatedAt: now,
     });
+    fromRefs.forEach((r) => tx.update(r, {status: "accepted", orderId: orderRef.id, decidedBy: by, decidedAt: now, updatedAt: now}));
     return {orderId: orderRef.id, totalPaise, alreadyDone: false};
   });
 });

@@ -16,6 +16,8 @@ type BadgeVariant =
 type BadgeProps = {
   variant: BadgeVariant;
   children: ReactNode;
+  /** Keep the text as written (sentence-case labels) instead of capitalising every word. */
+  asWritten?: boolean;
 };
 
 const badgeStyles: Record<BadgeVariant, string> = {
@@ -31,10 +33,10 @@ const badgeStyles: Record<BadgeVariant, string> = {
   secondary: "bg-textSecondary/15 text-textSecondary",
 };
 
-export function Badge({ variant, children }: BadgeProps) {
+export function Badge({ variant, children, asWritten = false }: BadgeProps) {
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium capitalize ${badgeStyles[variant]}`}
+      className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${asWritten ? "" : "capitalize"} ${badgeStyles[variant]}`}
     >
       {children}
     </span>
