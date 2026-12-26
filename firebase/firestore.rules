@@ -85,9 +85,13 @@ service cloud.firestore {
 
       // Users create their own doc during signup — only as a pending salesperson
       // or distributor. Nobody can sign themselves up as admin/approved (C1).
+      // Also starts inactive and with no office rights (26 Dec 2026): only an Admin's
+      // approval switches it on.
       allow create: if isSignedIn() && request.auth.uid == uid
                     && isUnapprovedOnCreate()
-                    && request.resource.data.role in ["salesperson", "distributor"];
+                    && request.resource.data.role in ["salesperson", "distributor"]
+                    && request.resource.data.get("isActive", false) == false
+                    && !request.resource.data.keys().hasAny(["extraRights"]);
 
       // Only admin can update user docs (covers approval batch write from frontend)
       allow update: if isAdmin();
@@ -125,8 +129,12 @@ service cloud.firestore {
       allow create: if (isSalesperson() || (isSignedIn() && request.auth.uid == distributorId))
                     && isUnapprovedOnCreate();
 
+      // A salesperson edits the distributors they onboarded, but never approves,
+      // activates or deletes one, nor sets its price list (26 Dec 2026).
       allow update: if isAdmin() || isSupervisor()
-                    || (isSalesperson() && resource.data.createdBy == request.auth.uid);
+                    || (isSalesperson() && resource.data.createdBy == request.auth.uid
+                        && !request.resource.data.diff(resource.data).affectedKeys()
+                              .hasAny(["status", "isActive", "approvedBy", "approvedAt", "deleted", "deletedAt", "deletedBy", "priceTier", "authCreated"]));
 
       allow delete: if isAdmin();
     }
@@ -139,13 +147,17 @@ service cloud.firestore {
                   // Distributor sees only their own orders
                   || (isDistributor() && resource.data.distributorId == request.auth.uid);
 
-      // Salesperson creates orders on behalf of distributors
-      allow create: if isSalesperson()
-                    // Distributor places their own order
-                    || (isDistributor() && request.resource.data.distributorId == request.auth.uid);
+      // An order always starts "pending" (H1, 26 Dec 2026): a distributor orders only for
+      // themselves, a salesperson only under their own name, and nobody places an order
+      // already approved. Status changes are the Admin's.
+      allow create: if request.resource.data.get("status", "") == "pending"
+                    && !request.resource.data.keys().hasAny(["approvedBy", "approvedAt"])
+                    && (
+                      (isSalesperson() && request.resource.data.get("salespersonId", "") == request.auth.uid)
+                      || (isDistributor() && request.resource.data.get("distributorId", "") == request.auth.uid)
+                    );
 
-      // Only admin / supervisor can change order status
-      allow update: if isAdmin() || isSupervisor();
+      allow update: if isAdmin();
       allow delete: if isAdmin();
     }
 

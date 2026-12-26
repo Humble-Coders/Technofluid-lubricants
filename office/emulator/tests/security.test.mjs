@@ -164,7 +164,8 @@ describe("sign-up can't self-promote (C1)", () => {
     phone: "",
     role,
     status: "pending",
-    isActive: true,
+    isActive: false,
+    deleted: false,
     distributorCount: 0,
     ordersCount: 0,
     approvedBy: null,
@@ -187,7 +188,8 @@ describe("sign-up can't self-promote (C1)", () => {
       email,
       name: "Test Signup",
       status: "pending",
-      isActive: true,
+      isActive: false,
+      deleted: false,
       createdBy: me.uid,
       approvedBy: null,
       approvedAt: null,
@@ -212,6 +214,9 @@ describe("sign-up can't self-promote (C1)", () => {
     await denied(setDoc(doc(me.db, "users", me.uid), { ...base, approvedBy: me.uid }));
     await denied(setDoc(doc(me.db, "users", me.uid), { ...base, approvedAt: serverTimestamp() }));
     await denied(setDoc(doc(me.db, "users", me.uid), { ...base, deleted: true }));
+    // Nor already active, nor with office rights (26 Dec 2026).
+    await denied(setDoc(doc(me.db, "users", me.uid), { ...base, isActive: true }));
+    await denied(setDoc(doc(me.db, "users", me.uid), { ...base, extraRights: ["prices"] }));
   });
 
   test("nobody can create a user record for someone else", async () => {
@@ -246,5 +251,61 @@ describe("sign-up can't self-promote (C1)", () => {
     await setDoc(doc(me.db, "users", me.uid), { ...signupDoc(email, "salesperson"), createdBy: me.uid });
     await denied(updateDoc(doc(me.db, "users", me.uid), { status: "approved" }));
     await denied(updateDoc(doc(me.db, "users", me.uid), { role: "admin" }));
+  });
+});
+
+describe("website orders and salesperson limits (H1, 26 Dec 2026)", () => {
+  let sp;
+  let dist;
+  const order = (over = {}) => ({
+    distributorId: "t-dist",
+    distributorName: "Karnal Auto Spares",
+    salespersonId: "",
+    itemsSummary: "TEST OIL x2",
+    totalQty: 2,
+    totalAmount: 1000,
+    discount: 0,
+    couponCode: null,
+    status: "pending",
+    createdAt: serverTimestamp(),
+    ...over,
+  });
+
+  before(async () => {
+    await seedStaff();
+    sp = await newSignup("t-sales-h1@technofluid.test");
+    await adminDb.doc(`users/${sp.uid}`).set({ email: "t-sales-h1@technofluid.test", name: "Test Sales", role: "salesperson", status: "approved", isActive: true, deleted: false });
+    dist = await as("distributor");
+  });
+
+  test("a distributor places only their own order, and only as pending", async () => {
+    await setDoc(doc(collection(dist.db, "orders")), order());
+    await denied(setDoc(doc(collection(dist.db, "orders")), order({ status: "approved" })));
+    await denied(setDoc(doc(collection(dist.db, "orders")), order({ status: "delivered" })));
+    await denied(setDoc(doc(collection(dist.db, "orders")), order({ distributorId: "someone-else" })));
+    await denied(setDoc(doc(collection(dist.db, "orders")), order({ approvedBy: "t-dist" })));
+  });
+
+  test("a distributor can't change an order afterwards (status is the Admin's)", async () => {
+    const ref = doc(collection(dist.db, "orders"));
+    await setDoc(ref, order());
+    await denied(updateDoc(ref, { status: "approved" }));
+    await denied(updateDoc(ref, { totalAmount: 1 }));
+  });
+
+  test("a salesperson orders only under their own name, as pending", async () => {
+    await setDoc(doc(collection(sp.db, "orders")), order({ salespersonId: sp.uid }));
+    await denied(setDoc(doc(collection(sp.db, "orders")), order({ salespersonId: "another-salesperson" })));
+    await denied(setDoc(doc(collection(sp.db, "orders")), order({ salespersonId: sp.uid, status: "approved" })));
+  });
+
+  test("a salesperson edits a distributor they onboarded, but can't approve or activate it", async () => {
+    const ref = doc(collection(sp.db, "distributors"));
+    await setDoc(ref, { name: "Test Onboarded", nameLower: "test onboarded", phone: "1", email: "o@technofluid.test", status: "pending", isActive: true, deleted: false, createdBy: sp.uid, approvedBy: null, approvedAt: null, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    await updateDoc(ref, { phone: "2", updatedAt: serverTimestamp() });
+    await denied(updateDoc(ref, { status: "approved" }));
+    await denied(updateDoc(ref, { approvedBy: sp.uid }));
+    await denied(updateDoc(ref, { deleted: true }));
+    await denied(updateDoc(ref, { priceTier: "Distributor" }));
   });
 });

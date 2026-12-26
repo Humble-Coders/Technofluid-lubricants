@@ -98,6 +98,7 @@ export async function approveUser(uid: string, approvedBy?: string) {
   const userRef = doc(db, COLLECTIONS.USERS, uid);
   await updateDoc(userRef, {
     status: USER_STATUS.APPROVED,
+    isActive: true,
     approvedBy: approvedBy ?? null,
     approvedAt: serverTimestamp(),
     updatedAt: serverTimestamp(),

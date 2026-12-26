@@ -82,7 +82,9 @@ export default function SignupPage() {
 
         role: form.role === "distributor" ? "distributor" : "salesperson",
         status: "pending",
-        isActive: true,
+        // Starts inactive and visible to admin lists (deleted: false); approval switches it on.
+        isActive: false,
+        deleted: false,
 
         distributorCount: 0,
         ordersCount: 0,
@@ -103,7 +105,8 @@ export default function SignupPage() {
           name: form.name,
           phone: "",
           status: "pending",
-          isActive: true,
+          isActive: false,
+          deleted: false,
           createdBy: user.uid,
           approvedBy: null,
           approvedAt: null,
@@ -117,15 +120,16 @@ export default function SignupPage() {
       console.log("User created + saved in Firestore");
 
       router.push("/admin");
-    } catch (error: any) {
-      console.error(error.message);
+    } catch (error: unknown) {
+      const err = error as { code?: string; message?: string };
+      console.error(err.message);
 
-      if (error.code === "auth/email-already-in-use") {
+      if (err.code === "auth/email-already-in-use") {
         setErrors({ email: "Email already in use" });
-      } else if (error.code === "auth/weak-password") {
+      } else if (err.code === "auth/weak-password") {
         setErrors({ password: "Password should be at least 6 characters" });
       } else {
-        setErrors({ email: error.message });
+        setErrors({ email: err.message ?? "Couldn't create the account. Please try again." });
       }
     } finally {
       setIsLoading(false);

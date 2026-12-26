@@ -1,7 +1,6 @@
 // File: frontend/lib/services/distributorService.ts
 import {
   collection,
-  deleteDoc,
   doc,
   getDocs,
   onSnapshot,
@@ -110,6 +109,7 @@ export async function approveDistributor(uid: string, approvedBy?: string) {
   const distributorRef = doc(db, COLLECTIONS.DISTRIBUTORS, uid);
   batch.update(distributorRef, {
     status: USER_STATUS.APPROVED,
+    isActive: true,
     approvedBy: approvedBy ?? null,
     approvedAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -118,6 +118,7 @@ export async function approveDistributor(uid: string, approvedBy?: string) {
   const userRef = doc(db, COLLECTIONS.USERS, uid);
   batch.update(userRef, {
     status: USER_STATUS.APPROVED,
+    isActive: true,
     approvedBy: approvedBy ?? null,
     approvedAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
