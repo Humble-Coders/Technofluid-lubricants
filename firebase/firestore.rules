@@ -13,9 +13,14 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
+    // A signed-in login with no user record (e.g. half-made, or test data just reset) is
+    // simply not approved: it is refused cleanly instead of failing the rule.
+    function hasUserDoc() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
     function isApproved() {
-      let u = userDoc();
-      return u.isActive == true && u.status == "approved";
+      return hasUserDoc() && userDoc().get("isActive", false) == true && userDoc().get("status", "") == "approved";
     }
 
     function hasRole(role) {
