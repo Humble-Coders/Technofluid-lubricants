@@ -5,6 +5,8 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PhoneInput } from "@/components/ui/PhoneInput";
+import { mobileDigits } from "@/lib/validation/contact";
 import { Modal } from "@/components/ui/modal";
 import { createStaffSchema } from "@/lib/validation/formSchemas";
 
@@ -43,7 +45,7 @@ export function CreateSupervisorModal({
   const handleCreate = async () => {
     const payload = {
       name: name.trim(),
-      phone: phone.trim(),
+      phone: mobileDigits(phone),
       email: email.trim(),
     };
 
@@ -100,16 +102,16 @@ export function CreateSupervisorModal({
           }}
           error={errors.name}
         />
-        <Input
+        <PhoneInput
           id="supervisor-phone"
-          label="Phone"
-          placeholder="+1 202-555-0101"
+          label="Mobile number"
           value={phone}
-          onChange={(event) => {
-            setPhone(event.target.value);
+          onChange={(v) => {
+            setPhone(v);
             setErrors((prev) => ({ ...prev, phone: "" }));
           }}
-          error={errors.phone}
+          error={errors.phone || undefined}
+          disabled={isLoading}
         />
         <Input
           id="supervisor-email"

@@ -25,10 +25,16 @@ export default function SettingsPage() {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showAppyflowKey, setShowAppyflowKey] = useState(false);
+  // What is saved now: Save is enabled only once something really differs from it.
+  const [savedJson, setSavedJson] = useState<string | null>(null);
+  const changed = savedJson !== null && JSON.stringify(settings) !== savedJson;
 
   useEffect(() => {
     getGstApiSettings()
-      .then(setSettings)
+      .then((s) => {
+        setSettings(s);
+        setSavedJson(JSON.stringify(s));
+      })
       .catch(() => setError("Could not load settings. Please refresh the page."))
       .finally(() => setLoading(false));
   }, []);
@@ -40,6 +46,7 @@ export default function SettingsPage() {
     setSaved(false);
     try {
       await saveGstApiSettings(settings, user.uid);
+      setSavedJson(JSON.stringify(settings));
       setSaved(true);
       setTimeout(() => setSaved(false), 4000);
     } catch {
@@ -258,7 +265,7 @@ export default function SettingsPage() {
               </p>
               <p className="mt-0.5 text-sm text-textSecondary leading-relaxed">
                 Enter the details from the GST service you signed up with. These
-                are usually in the welcome email or the service's dashboard.
+                are usually in the welcome email or the service&apos;s dashboard.
               </p>
 
               <div className="mt-4 space-y-3">
@@ -317,7 +324,7 @@ export default function SettingsPage() {
       )}
 
       <div className="flex justify-end pb-6">
-        <Button onClick={handleSave} isLoading={saving}>
+        <Button onClick={handleSave} isLoading={saving} disabled={!changed} title={changed ? undefined : "Nothing changed yet"}>
           Save Changes
         </Button>
       </div>

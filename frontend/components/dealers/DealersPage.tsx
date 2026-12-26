@@ -7,18 +7,18 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { PhoneInput } from "@/components/ui/PhoneInput";
 import { Select } from "@/components/ui/select";
 import { useDealers } from "@/lib/hooks/useDealers";
-import { createDealer, getDistributorForDealer, type DealerScope } from "@/lib/services/dealerService";
+import { createDealer, getDistributorForDealer, updateDealer, type DealerScope } from "@/lib/services/dealerService";
 import { subscribeDistributors } from "@/lib/services/distributorService";
 import { useAuth } from "@/lib/useAuth";
 import { useSalespersonDistributors } from "@/lib/useSalespersonDistributors";
+import { EMAIL_ERROR, GSTIN_ERROR, MOBILE_ERROR, PINCODE_ERROR, isValidEmail, isValidGstin, isValidMobile, isValidPincode, mobileDigits } from "@/lib/validation/contact";
 import type { Dealer } from "@/types/dealer";
 
 type Viewer = "admin" | "distributor" | "salesperson";
 type Choice = { id: string; name: string; createdBy: string };
-
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** The distributors a viewer may add dealers under. */
 function useDistributorChoices(viewer: Viewer, uid: string | null): Choice[] {
@@ -56,6 +56,7 @@ export function DealersPage({ viewer }: { viewer: Viewer }) {
   const choices = useDistributorChoices(viewer, uid);
   const [adding, setAdding] = useState(false);
   const [approving, setApproving] = useState<Dealer | null>(null);
+  const [editing, setEditing] = useState<Dealer | null>(null);
   const [filter, setFilter] = useState<"all" | "pending" | "approved">("all");
 
   const shown = useMemo(() => dealers.filter((d) => filter === "all" || d.status === filter), [dealers, filter]);
@@ -70,10 +71,11 @@ export function DealersPage({ viewer }: { viewer: Viewer }) {
             {viewer === "admin" ? "Approve new dealers to create their login." : "New dealers wait for an Admin's approval before they can log in."}
           </p>
         </div>
-        {!adding ? <Button onClick={() => setAdding(true)}>Add dealer</Button> : null}
+        {!adding && !editing ? <Button onClick={() => setAdding(true)}>Add dealer</Button> : null}
       </div>
 
-      {adding ? <AddDealerForm viewer={viewer} uid={uid} choices={choices} onDone={() => setAdding(false)} /> : null}
+      {adding ? <DealerForm viewer={viewer} uid={uid} choices={choices} onDone={() => setAdding(false)} /> : null}
+      {editing ? <DealerForm key={editing.id} viewer={viewer} uid={uid} choices={choices} editing={editing} onDone={() => setEditing(null)} /> : null}
 
       <Card>
         <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -111,7 +113,7 @@ export function DealersPage({ viewer }: { viewer: Viewer }) {
                   <tr key={d.id} className="border-b border-border last:border-0">
                     <td className="py-2 pr-3">
                       <p className="text-textPrimary">{d.name}</p>
-                      <p className="text-xs text-textSecondary">{d.phone}</p>
+                      <p className="text-xs text-textSecondary">{d.phone ? `+91 ${mobileDigits(d.phone)}` : ""}</p>
                     </td>
                     <td className="py-2 pr-3 text-textSecondary">{d.email}</td>
                     {viewer !== "distributor" ? <td className="py-2 pr-3 text-textSecondary">{d.distributorName}</td> : null}
@@ -120,11 +122,23 @@ export function DealersPage({ viewer }: { viewer: Viewer }) {
                     </td>
                     {viewer === "admin" ? (
                       <td className="py-2 text-right">
-                        {d.status === "pending" ? (
-                          <Button size="sm" onClick={() => setApproving(d)}>
-                            Approve
+                        <div className="flex justify-end gap-2">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => {
+                              setAdding(false);
+                              setEditing(d);
+                            }}
+                          >
+                            Edit
                           </Button>
-                        ) : null}
+                          {d.status === "pending" ? (
+                            <Button size="sm" onClick={() => setApproving(d)}>
+                              Approve
+                            </Button>
+                          ) : null}
+                        </div>
                       </td>
                     ) : null}
                   </tr>
@@ -140,57 +154,96 @@ export function DealersPage({ viewer }: { viewer: Viewer }) {
   );
 }
 
-function AddDealerForm({ viewer, uid, choices, onDone }: { viewer: Viewer; uid: string | null; choices: Choice[]; onDone: () => void }) {
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
-  const [gstNumber, setGstNumber] = useState("");
-  const [address, setAddress] = useState("");
+function DealerForm({ viewer, uid, choices, editing, onDone }: { viewer: Viewer; uid: string | null; choices: Choice[]; editing?: Dealer; onDone: () => void }) {
+  const [name, setName] = useState(editing?.name ?? "");
+  const [phone, setPhone] = useState(editing?.phone ?? "");
+  const [email, setEmail] = useState(editing?.email ?? "");
+  const [gstNumber, setGstNumber] = useState(editing?.gstNumber ?? "");
+  const [address, setAddress] = useState(editing?.address ?? "");
+  const [pincode, setPincode] = useState(editing?.pincode ?? "");
   const [distributorId, setDistributorId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // An approved dealer signs in with this email, so it can't change here.
+  const emailLocked = editing?.status === "approved";
 
-  const chosen = viewer === "distributor" ? choices[0] : choices.find((c) => c.id === distributorId);
-  const digits = phone.replace(/\D/g, "");
-  const mobileOk = digits.length === 10 || (digits.length === 12 && digits.startsWith("91")) || (digits.length === 11 && digits.startsWith("0"));
+  const chosen = editing ? null : viewer === "distributor" ? choices[0] : choices.find((c) => c.id === distributorId);
+  const changed =
+    !editing ||
+    name.trim() !== editing.name.trim() ||
+    mobileDigits(phone) !== mobileDigits(editing.phone) ||
+    (!emailLocked && email.trim().toLowerCase() !== editing.email.trim().toLowerCase()) ||
+    gstNumber.trim().toUpperCase() !== (editing.gstNumber ?? "").trim().toUpperCase() ||
+    address.trim() !== (editing.address ?? "").trim() ||
+    pincode.trim() !== (editing.pincode ?? "").trim();
   const problem = !name.trim()
     ? "Type the dealer's name."
-    : !mobileOk
-      ? "Type a 10-digit mobile number (the login is sent there on WhatsApp)."
-      : !EMAIL.test(email.trim())
-        ? "Type an email: it is the dealer's login ID."
-        : !chosen
-          ? viewer === "distributor"
-            ? "Loading your details…"
-            : "Choose the distributor."
-          : null;
+    : !isValidMobile(phone)
+      ? MOBILE_ERROR
+      : !isValidEmail(email)
+        ? EMAIL_ERROR
+        : gstNumber.trim() && !isValidGstin(gstNumber)
+          ? GSTIN_ERROR
+          : pincode.trim() && !isValidPincode(pincode)
+            ? PINCODE_ERROR
+            : !editing && !chosen
+              ? viewer === "distributor"
+                ? "Loading your details…"
+                : "Choose the distributor."
+              : null;
 
   const save = async () => {
-    if (problem || !chosen || !uid) return;
+    if (problem || !uid || !changed) return;
     setBusy(true);
     setError(null);
     try {
-      await createDealer({ name, phone, email, gstNumber, address, distributorId: chosen.id, distributorName: chosen.name, salespersonId: chosen.createdBy, createdBy: uid });
+      if (editing) await updateDealer(editing, { name, phone, email: emailLocked ? undefined : email, gstNumber, address, pincode });
+      else if (chosen) await createDealer({ name, phone, email, gstNumber, address, pincode, distributorId: chosen.id, distributorName: chosen.name, salespersonId: chosen.createdBy, createdBy: uid });
       onDone();
     } catch (e) {
       const msg = e instanceof Error ? e.message : "";
-      setError(/permission/i.test(msg) ? "You can't add a dealer under this distributor." : "Couldn't add the dealer. Please try again.");
+      setError(/permission/i.test(msg) ? (editing ? "You can't edit this dealer." : "You can't add a dealer under this distributor.") : editing ? "Couldn't save the changes. Please try again." : "Couldn't add the dealer. Please try again.");
       setBusy(false);
     }
   };
 
   return (
     <Card>
-      <h3 className="mb-4 text-base font-semibold text-textPrimary">New dealer</h3>
+      <h3 className="mb-4 text-base font-semibold text-textPrimary">{editing ? `Edit ${editing.name}` : "New dealer"}</h3>
       <div className="grid gap-4 sm:grid-cols-2">
         <Input id="dealer-name" label="Dealer name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
-        <Input id="dealer-phone" label="Mobile number" value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" maxLength={15} />
-        <Input id="dealer-email" label="Email (login ID)" value={email} onChange={(e) => setEmail(e.target.value)} type="email" maxLength={120} />
-        <Input id="dealer-gst" label="GSTIN (optional)" value={gstNumber} onChange={(e) => setGstNumber(e.target.value.toUpperCase())} maxLength={15} />
-        <div className="sm:col-span-2">
-          <Input id="dealer-address" label="Address (optional)" value={address} onChange={(e) => setAddress(e.target.value)} maxLength={200} />
-        </div>
-        {viewer !== "distributor" ? (
+        <PhoneInput id="dealer-phone" label="Mobile number" value={phone} onChange={setPhone} />
+        <Input
+          id="dealer-email"
+          label="Email (login ID)"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          type="email"
+          maxLength={120}
+          disabled={emailLocked}
+          helperText={emailLocked ? "This is their login, so it can't be changed here." : undefined}
+          error={email.trim() && !isValidEmail(email) ? EMAIL_ERROR : undefined}
+        />
+        <Input
+          id="dealer-gst"
+          label="GSTIN (optional)"
+          value={gstNumber}
+          onChange={(e) => setGstNumber(e.target.value.toUpperCase())}
+          maxLength={15}
+          error={gstNumber.trim().length === 15 && !isValidGstin(gstNumber) ? GSTIN_ERROR : undefined}
+        />
+        <Input id="dealer-address" label="Address (optional)" value={address} onChange={(e) => setAddress(e.target.value)} maxLength={200} />
+        <Input
+          id="dealer-pincode"
+          label="PIN code (optional)"
+          value={pincode}
+          onChange={(e) => setPincode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+          inputMode="numeric"
+          maxLength={6}
+          placeholder="132001"
+          error={pincode.length === 6 && !isValidPincode(pincode) ? PINCODE_ERROR : undefined}
+        />
+        {!editing && viewer !== "distributor" ? (
           <div className="sm:col-span-2">
             <Select
               id="dealer-distributor"
@@ -208,12 +261,12 @@ function AddDealerForm({ viewer, uid, choices, onDone }: { viewer: Viewer; uid: 
         </p>
       ) : null}
       <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
-        {problem ? <span className="mr-auto text-xs text-textSecondary">{problem}</span> : null}
+        {problem ? <span className="mr-auto text-xs text-textSecondary">{problem}</span> : editing && !changed ? <span className="mr-auto text-xs text-textSecondary">Nothing changed yet.</span> : null}
         <Button variant="secondary" onClick={onDone} disabled={busy}>
           Cancel
         </Button>
-        <Button onClick={() => void save()} isLoading={busy} disabled={Boolean(problem)}>
-          Add dealer
+        <Button onClick={() => void save()} isLoading={busy} disabled={Boolean(problem) || !changed}>
+          {editing ? "Save changes" : "Add dealer"}
         </Button>
       </div>
     </Card>

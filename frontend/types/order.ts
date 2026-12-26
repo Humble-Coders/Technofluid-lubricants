@@ -30,6 +30,8 @@ export type OrderQuote = {
   couponCode: string | null;
   discountPaise: number;
   totalPaise: number;
+  /** Lines the server couldn't price (no price set yet …), with the reason. Preview only. */
+  unpriced?: { sku: string; reason: string }[];
 };
 
 export type Order = {

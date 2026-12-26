@@ -1,14 +1,16 @@
 // File: frontend/app/(dashboard)/admin/distributors/create/page.tsx
 "use client";
 
+import { EMAIL_ERROR, GSTIN_ERROR, MOBILE_ERROR, PINCODE_ERROR, isValidEmail, isValidGstin, isValidMobile, isValidPincode, mobileDigits } from "@/lib/validation/contact";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { State } from "country-state-city";
 
+import { ApproveAccountModal } from "@/components/accounts/ApproveAccountModal";
 import { Button } from "@/components/ui/button";
 import { useProducts } from "@/lib/useProducts";
 import { useAuth } from "@/lib/useAuth";
-import { createDistributor } from "@/lib/actions/createDistributor";
+import { createDistributorInFirestore } from "@/lib/services/distributorService";
 import type { AssignedProduct, DistributorType, Territory } from "@/types/distributor";
 import { DistributorIdentitySection } from "./_components/DistributorIdentitySection";
 import { DistributorContactSection } from "./_components/DistributorContactSection";
@@ -23,6 +25,8 @@ type FormErrors = {
   firmName?: string;
   phone?: string;
   email?: string;
+  gstNumber?: string;
+  pincode?: string;
   distributorType?: string;
   territory?: string;
   city?: string;
@@ -40,6 +44,7 @@ export default function CreateDistributorPage() {
   const [gstNumber, setGstNumber] = useState("");
   const [firmName, setFirmName] = useState("");
   const [address, setAddress] = useState("");
+  const [pincode, setPincode] = useState("");
   const [linkedFirmId, setLinkedFirmId] = useState<string | null>(null);
 
   // Account
@@ -56,6 +61,8 @@ export default function CreateDistributorPage() {
 
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Once saved, approval opens here: the Admin sets the password and sends it on WhatsApp.
+  const [created, setCreated] = useState<{ id: string; name: string; phone: string } | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const availableProducts = useMemo(
@@ -87,19 +94,14 @@ export default function CreateDistributorPage() {
 
     if (!firmName.trim()) next.firmName = "Firm name is required.";
 
-    const phoneClean = phone.trim();
-    if (!phoneClean) {
-      next.phone = "Phone is required.";
-    } else if (!/^[+\d\s\-()]{7,15}$/.test(phoneClean)) {
-      next.phone = "Enter a valid phone number.";
-    }
+    if (!phone.trim()) next.phone = "Mobile number is required.";
+    else if (!isValidMobile(phone)) next.phone = MOBILE_ERROR;
 
-    const emailClean = email.trim();
-    if (!emailClean) {
-      next.email = "Email is required.";
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailClean)) {
-      next.email = "Enter a valid email address.";
-    }
+    if (!email.trim()) next.email = "Email is required.";
+    else if (!isValidEmail(email)) next.email = EMAIL_ERROR;
+
+    if (gstNumber.trim() && !isValidGstin(gstNumber)) next.gstNumber = GSTIN_ERROR;
+    if (pincode.trim() && !isValidPincode(pincode)) next.pincode = PINCODE_ERROR;
 
     if (!distributorType) {
       next.distributorType = "Select a distributor type.";
@@ -127,19 +129,20 @@ export default function CreateDistributorPage() {
     setSubmitError(null);
 
     try {
-      await createDistributor({
+      const saved = await createDistributorInFirestore({
         name: toTitleCase(firmName.trim()),
         email: email.trim(),
-        phone: phone.trim(),
-        createdBy: userData?.name ?? "",
+        phone: mobileDigits(phone),
+        createdBy: userData?.uid ?? "",
         gstNumber: gstNumber.trim() || undefined,
         address: address.trim() || undefined,
+        pincode: pincode.trim() || undefined,
         assignedProducts,
         distributorType: distributorType || undefined,
         territory,
         linkedFirmId: linkedFirmId ?? undefined,
       });
-      router.push("/admin/distributors");
+      setCreated({ id: saved.uid, name: saved.name, phone: saved.phone ?? "" });
     } catch (err) {
       setSubmitError(
         err instanceof Error
@@ -175,7 +178,15 @@ export default function CreateDistributorPage() {
           gstNumber={gstNumber}
           firmName={firmName}
           address={address}
-          onGstChange={setGstNumber}
+          pincode={pincode}
+          onPincodeChange={(v) => {
+            setPincode(v);
+            setErrors((p) => ({ ...p, pincode: undefined }));
+          }}
+          onGstChange={(v) => {
+            setGstNumber(v);
+            setErrors((p) => ({ ...p, gstNumber: undefined }));
+          }}
           onNameChange={(v) => {
             setFirmName(v);
             setErrors((p) => ({ ...p, firmName: undefined }));
@@ -184,7 +195,7 @@ export default function CreateDistributorPage() {
           onLinkedFirmIdChange={setLinkedFirmId}
           onAutoFillState={handleAutoFillState}
           onAutoFillCity={handleAutoFillCity}
-          errors={{ firmName: errors.firmName }}
+          errors={{ firmName: errors.firmName, gstNumber: errors.gstNumber, pincode: errors.pincode }}
           disabled={isSubmitting}
         />
 
@@ -269,6 +280,9 @@ export default function CreateDistributorPage() {
           </Button>
         </div>
       </div>
+      {created ? (
+        <ApproveAccountModal kind="distributor" id={created.id} name={created.name} phone={created.phone} onClose={() => router.push("/admin/distributors")} />
+      ) : null}
     </div>
   );
 }

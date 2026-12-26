@@ -1,4 +1,5 @@
 // File: frontend/app/(dashboard)/distributor/orders/_components/DistributorOrdersTable.tsx
+import { orderStatusLabel, orderStatusTone } from "@/lib/orderStatus";
 import { formatPaise } from "@/lib/format";
 import { Timestamp } from "firebase/firestore";
 
@@ -20,22 +21,6 @@ type DistributorOrdersTableProps = {
   loading?: boolean;
 };
 
-function getStatusVariant(status: string) {
-  switch (status) {
-    case "pending":
-      return "pending" as const;
-    case "approved":
-      return "approved" as const;
-    case "rejected":
-      return "danger" as const;
-    case "dispatched":
-      return "info" as const;
-    case "delivered":
-      return "success" as const;
-    default:
-      return "secondary" as const;
-  }
-}
 
 export function DistributorOrdersTable({
   orders,
@@ -99,9 +84,7 @@ export function DistributorOrdersTable({
                 )}
               </TD>
               <TD>
-                <Badge variant={getStatusVariant(order.status)}>
-                  {order.status}
-                </Badge>
+                <Badge variant={orderStatusTone(order.status)}>{orderStatusLabel(order.status)}</Badge>
               </TD>
             </tr>
           ))

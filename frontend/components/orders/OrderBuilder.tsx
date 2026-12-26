@@ -38,6 +38,7 @@ export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced
   const lineInputs: OrderLineInput[] = lines.map((l) => ({ sku: l.sku, packs: /^\d+$/.test(l.packs) ? Number(l.packs) : NaN }));
   const { quote, error: quoteError, isLoading: quoting } = useOrderQuote(needsDistributor ? [] : lineInputs, distributorId, couponCode);
   const priced = useMemo(() => new Map((quote?.lines ?? []).map((l) => [l.sku, l])), [quote]);
+  const unpriced = useMemo(() => new Map((quote?.unpriced ?? []).map((u) => [u.sku, u.reason])), [quote]);
 
   const results = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -47,7 +48,7 @@ export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced
   }, [search, products, lines]);
 
   const badPacks = lines.some((l) => !/^\d+$/.test(l.packs) || Number(l.packs) < 1);
-  const canPlace = !needsDistributor && lines.length > 0 && !badPacks && quote !== null && !quoting && !quoteError && !placing;
+  const canPlace = !needsDistributor && lines.length > 0 && !badPacks && quote !== null && unpriced.size === 0 && !quoting && !quoteError && !placing;
 
   const add = (sku: string) => {
     setLines((ls) => [...ls, { sku, packs: "1" }]);
@@ -141,8 +142,23 @@ export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced
                         className="w-20 rounded-lg border border-border bg-surface px-2 py-1.5 text-sm text-textPrimary outline-none focus:border-accent"
                       />
                     </td>
-                    <td className="py-2 pr-3 text-right text-textSecondary">{q ? formatPaise(q.packPricePaise) : quoting ? "…" : "-"}</td>
-                    <td className="py-2 pr-3 text-right font-medium text-textPrimary">{q ? formatPaise(q.lineTotalPaise) : quoting ? "…" : "-"}</td>
+                    {quoting ? (
+                      <td colSpan={2} className="py-2 pr-3 text-right">
+                        <span className="inline-flex items-center gap-2 text-xs text-textSecondary" role="status">
+                          <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-border border-t-accent" aria-hidden />
+                          Getting price
+                        </span>
+                      </td>
+                    ) : q ? (
+                      <>
+                        <td className="py-2 pr-3 text-right text-textSecondary">{formatPaise(q.packPricePaise)}</td>
+                        <td className="py-2 pr-3 text-right font-medium text-textPrimary">{formatPaise(q.lineTotalPaise)}</td>
+                      </>
+                    ) : (
+                      <td colSpan={2} className="py-2 pr-3 text-right text-xs font-medium text-danger">
+                        {/price/i.test(unpriced.get(l.sku) ?? "") ? "No price yet" : (unpriced.get(l.sku) ?? "-")}
+                      </td>
+                    )}
                     <td className="py-2 text-right">
                       <button type="button" onClick={() => remove(l.sku)} className="rounded-lg px-2 py-1 text-xs text-textSecondary hover:bg-page hover:text-danger">
                         Remove
@@ -189,6 +205,12 @@ export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced
             </Button>
           )}
         </div>
+      ) : null}
+
+      {unpriced.size > 0 && !quoting ? (
+        <p className="text-sm text-danger" role="alert">
+          {unpriced.size === 1 ? "One product has" : `${unpriced.size} products have`} no price yet, so the order can&apos;t be placed. Remove {unpriced.size === 1 ? "it" : "them"} or ask the office to set the price.
+        </p>
       ) : null}
 
       {quoteError ? (

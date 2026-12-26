@@ -1,9 +1,12 @@
 // File: frontend/lib/services/orderService.ts
 import {
   collection,
+  doc,
   getDocs,
   onSnapshot,
   query,
+  serverTimestamp,
+  updateDoc,
   where,
   type QueryDocumentSnapshot,
   type Unsubscribe,
@@ -11,6 +14,7 @@ import {
 
 import { COLLECTIONS } from "@/lib/constants";
 import { db } from "@/lib/firebase";
+import type { OrderStatusKey } from "@/lib/orderStatus";
 import type { Order, OrderLine } from "@/types/order";
 
 function mapOrder(docSnap: QueryDocumentSnapshot): Order {
@@ -73,6 +77,16 @@ export function subscribeOrderableProducts(
 export async function getAllOrders(): Promise<Order[]> {
   const snap = await getDocs(collection(db, COLLECTIONS.ORDERS));
   return snap.docs.map(mapOrder);
+}
+
+/** An Admin moves an order to another status (the rules allow only an Admin to change orders). */
+export async function updateOrderStatus(orderId: string, status: OrderStatusKey, by: { uid: string; name: string }): Promise<void> {
+  await updateDoc(doc(db, COLLECTIONS.ORDERS, orderId), {
+    status,
+    statusUpdatedAt: serverTimestamp(),
+    statusUpdatedBy: { uid: by.uid, name: by.name },
+    updatedAt: serverTimestamp(),
+  });
 }
 
 export function subscribeOrders(

@@ -34,6 +34,7 @@ export function useOrders() {
             itemsSummary: order.itemsSummary,
             totalQty: order.totalQty,
             totalAmount: order.totalAmount,
+            totalPaise: order.totalPaise,
             status: order.status as OrderRow["status"],
             createdAt: toDisplayDate(order.createdAt),
           }));

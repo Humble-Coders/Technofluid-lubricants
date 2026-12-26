@@ -34,6 +34,7 @@ export function useDistributors() {
             phone: row.phone || "",
             email: row.email || "",
             address: row.address || "",
+            pincode: row.pincode || "",
             gstNumber: row.gstNumber || "",
             distributorType: row.distributorType,
             territory: row.territory,
@@ -115,6 +116,7 @@ export function useDistributors() {
       phone?: string;
       gstNumber?: string;
       address?: string;
+      pincode?: string;
       assignedProducts?: AssignedProduct[];
       distributorType?: DistributorType;
       territory?: Territory;

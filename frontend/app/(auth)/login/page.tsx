@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 
 import { Button } from "@/app/(auth)/_components/button";
 import { Input } from "@/app/(auth)/_components/input";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import { loginSchema, type LoginFormInput } from "@/lib/validation/formSchemas";
 import { ROLE_ROUTES } from "@/lib/constants";
 
@@ -129,10 +130,9 @@ export default function LoginPage() {
           error={errors.email}
         />
 
-        <Input
+        <PasswordInput
           id="password"
           name="password"
-          type="password"
           label="Password"
           placeholder="Enter your password"
           autoComplete="current-password"

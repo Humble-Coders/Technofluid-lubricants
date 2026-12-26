@@ -34,8 +34,9 @@ export const DISTRIBUTOR_TYPES = {
 
 /** Maps each distributor type to the product categories it can carry. null = all categories (Combined). */
 export const DISTRIBUTOR_TYPE_CATEGORIES: Record<string, string[] | null> = {
-  Automotive: ["Automotive"],
-  Industrial: ["Industrial", "Metalworking", "Maintenance"],
+  // A product tagged "Both" is for every distributor (PRD §3).
+  Automotive: ["Automotive", "Both"],
+  Industrial: ["Industrial", "Both", "Metalworking", "Maintenance"],
   Combined: null,
 } as const;
 

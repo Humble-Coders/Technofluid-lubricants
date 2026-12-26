@@ -10,6 +10,7 @@ export type Dealer = {
   email: string;
   gstNumber?: string;
   address?: string;
+  pincode?: string;
   distributorId: string;
   distributorName: string;
   /** The salesperson who added the distributor (sees its dealers). */
@@ -26,6 +27,7 @@ export type CreateDealerInput = {
   email: string;
   gstNumber?: string;
   address?: string;
+  pincode?: string;
   distributorId: string;
   distributorName: string;
   /** The distributor's createdBy (the rules check it). */

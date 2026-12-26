@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PhoneInput } from "@/components/ui/PhoneInput";
+import { MOBILE_ERROR, isValidMobile, mobileDigits } from "@/lib/validation/contact";
 import { Modal } from "@/components/ui/modal";
 
 type EditSalespersonFormInput = {
@@ -37,17 +39,24 @@ export function EditSalespersonModal({
     }
   }, [open, initial]);
 
+  // Save is enabled only once something really differs from what is saved.
+  const changed = name.trim() !== initial.name.trim() || mobileDigits(phone) !== mobileDigits(initial.phone);
+
   const handleSave = async () => {
     const trimmedName = name.trim();
     if (!trimmedName) {
       setError("Name is required");
       return;
     }
+    if (phone.trim() && !isValidMobile(phone)) {
+      setError(MOBILE_ERROR);
+      return;
+    }
 
     setIsLoading(true);
     setError(null);
     try {
-      await onSave(initial.id, { name: trimmedName, phone: phone.trim() });
+      await onSave(initial.id, { name: trimmedName, phone: mobileDigits(phone) });
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update");
@@ -67,7 +76,7 @@ export function EditSalespersonModal({
           <Button variant="secondary" onClick={onClose} disabled={isLoading}>
             Cancel
           </Button>
-          <Button onClick={handleSave} disabled={isLoading}>
+          <Button onClick={handleSave} disabled={isLoading || !changed} title={changed ? undefined : "Nothing changed yet"}>
             {isLoading ? "Saving..." : "Save"}
           </Button>
         </>
@@ -86,13 +95,7 @@ export function EditSalespersonModal({
           onChange={(e) => setName(e.target.value)}
           disabled={isLoading}
         />
-        <Input
-          id="edit-salesperson-phone"
-          label="Phone"
-          value={phone}
-          onChange={(e) => setPhone(e.target.value)}
-          disabled={isLoading}
-        />
+        <PhoneInput id="edit-salesperson-phone" label="Mobile number" value={phone} onChange={setPhone} disabled={isLoading} />
       </div>
     </Modal>
   );

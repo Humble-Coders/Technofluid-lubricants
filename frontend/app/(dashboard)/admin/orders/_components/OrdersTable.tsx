@@ -3,14 +3,18 @@ import { Badge } from "@/components/ui/badge";
 import { Select } from "@/components/ui/select";
 import { Table, TableBody, TD, TH, TableHead } from "@/components/ui/table";
 
-import type { OrderRow, OrderStatus } from "../../_data/mockData";
+import { formatPaise } from "@/lib/format";
+import { ORDER_STATUSES, orderStatusKey, orderStatusLabel, orderStatusTone, type OrderStatusKey } from "@/lib/orderStatus";
+import type { OrderRow } from "../../_data/mockData";
 
 type OrdersTableProps = {
   orders: OrderRow[];
-  onStatusChange: (orderId: string, value: OrderStatus) => void;
+  onStatusChange: (orderId: string, value: OrderStatusKey) => void;
+  /** The order whose status is being saved. */
+  savingId?: string | null;
 };
 
-export function OrdersTable({ orders, onStatusChange }: OrdersTableProps) {
+export function OrdersTable({ orders, onStatusChange, savingId }: OrdersTableProps) {
   return (
     <Table>
       <TableHead>
@@ -40,9 +44,9 @@ export function OrdersTable({ orders, onStatusChange }: OrdersTableProps) {
               <TD>{order.distributorName}</TD>
               <TD>{order.itemsSummary}</TD>
               <TD>{order.totalQty}</TD>
-              <TD>${order.totalAmount.toLocaleString()}</TD>
+              <TD>{formatPaise(typeof order.totalPaise === "number" ? order.totalPaise : Math.round(order.totalAmount * 100))}</TD>
               <TD>
-                <Badge variant={order.status}>{order.status}</Badge>
+                <Badge variant={orderStatusTone(order.status)}>{orderStatusLabel(order.status)}</Badge>
               </TD>
               <TD>{order.createdAt}</TD>
               <TD>
@@ -50,14 +54,11 @@ export function OrdersTable({ orders, onStatusChange }: OrdersTableProps) {
                   id={`status-${order.id}`}
                   label=""
                   className="min-w-35"
-                  options={[
-                    { label: "Pending", value: "pending" },
-                    { label: "Processing", value: "processing" },
-                    { label: "Approved", value: "approved" },
-                  ]}
-                  value={order.status}
+                  options={ORDER_STATUSES.map((s) => ({ label: s.label, value: s.value }))}
+                  value={orderStatusKey(order.status)}
+                  disabled={savingId === order.id}
                   onChange={(event) =>
-                    onStatusChange(order.id, event.target.value as OrderStatus)
+                    onStatusChange(order.id, event.target.value as OrderStatusKey)
                   }
                 />
               </TD>

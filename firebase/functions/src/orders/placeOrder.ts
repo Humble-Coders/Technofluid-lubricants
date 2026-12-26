@@ -96,7 +96,21 @@ export const placeOrder = onCall({region: "us-central1"}, async (request) => {
 
   // Price every line at the Distributor price from the product master (Sharnya, 26 Dec 2026).
   const products = await loadProducts(db, lines.map((l) => l.sku));
-  const priced = priceSale({products, lines: lines.map((l) => ({sku: l.sku, packs: l.packs, discountBp: 0})), tier: "Distributor", sellerStateCode: "06", placeOfSupplyStateCode: "06", freightPaise: 0});
+  const priceLines = (ls: LineIn[]) => priceSale({products, lines: ls.map((l) => ({sku: l.sku, packs: l.packs, discountBp: 0})), tier: "Distributor", sellerStateCode: "06", placeOfSupplyStateCode: "06", freightPaise: 0});
+  let priced = priceLines(lines);
+  // A preview still shows the prices it can: each line is priced on its own and the ones
+  // that can't be priced come back as `unpriced` with the reason (26 Dec 2026). Placing needs all.
+  const unpriced: {sku: string; reason: string}[] = [];
+  if (!priced.ok && data.preview === true) {
+    const good: LineIn[] = [];
+    for (const l of lines) {
+      const one = priceLines([l]);
+      if (one.ok) good.push(l);
+      else unpriced.push({sku: l.sku, reason: SALE_LINE_ERROR_TEXT[one.errors[0].code]});
+    }
+    if (good.length === 0) return {preview: true, lines: [], subtotalPaise: 0, couponCode: null, discountPaise: 0, totalPaise: 0, unpriced};
+    priced = priceLines(good);
+  }
   if (!priced.ok) {
     const first = priced.errors[0];
     const p = products[lines[first.line].sku];
@@ -126,7 +140,7 @@ export const placeOrder = onCall({region: "us-central1"}, async (request) => {
   }
   const totalPaise = subtotalPaise - discountPaise;
   const quote = {lines: orderLines, subtotalPaise, couponCode: code || null, discountPaise, totalPaise};
-  if (data.preview === true) return {preview: true, ...quote};
+  if (data.preview === true) return {preview: true, ...quote, unpriced};
 
   const requestId = typeof data.requestId === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(data.requestId) ? data.requestId : null;
   const orderRef = requestId ? db.collection(ORDERS).doc(requestId) : db.collection(ORDERS).doc();

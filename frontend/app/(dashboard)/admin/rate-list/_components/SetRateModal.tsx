@@ -55,7 +55,10 @@ export function SetRateModal({
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button onClick={handleSave} disabled={saving || !price.trim()}>
+          <Button
+            onClick={handleSave}
+            disabled={saving || !price.trim() || (existingPrice !== undefined && parseFloat(price) === existingPrice && (unit.trim() || product?.unit) === product?.unit)}
+          >
             {saving ? "Saving..." : "Save Rate"}
           </Button>
         </>
@@ -84,7 +87,7 @@ export function SetRateModal({
         <div className="rounded-xl border border-border bg-page px-4 py-3">
           <p className="text-xs text-textSecondary">Base Price</p>
           <p className="mt-0.5 text-sm font-semibold text-textPrimary">
-            ₹{product?.basePrice.toLocaleString() ?? "—"}
+            {product && product.basePrice > 0 ? `₹${product.basePrice.toLocaleString()}` : "—"}
           </p>
         </div>
 

@@ -318,6 +318,35 @@ describe("website orders: only through placeOrder (H1/H2, 26 Dec 2026)", () => {
     await rejectsWith(dist.call("placeOrder", { lines: [] }), "invalid-argument", /at least one/);
   });
 
+  test("placeOrder preview: lines with a price still show it; the ones without come back as unpriced", async () => {
+    const q = await dist.call("placeOrder", { preview: true, lines: [{ sku: OSKU, packs: 1 }, { sku: OSKU2, packs: 1 }] });
+    assert.equal(q.lines.length, 1);
+    assert.equal(q.lines[0].sku, OSKU);
+    assert.equal(q.subtotalPaise, 260_000);
+    assert.deepEqual(q.unpriced.map((u) => u.sku), [OSKU2]);
+    assert.match(q.unpriced[0].reason, /no price/i);
+    const none = await dist.call("placeOrder", { preview: true, lines: [{ sku: OSKU2, packs: 1 }] });
+    assert.equal(none.lines.length, 0);
+    assert.equal(none.totalPaise, 0);
+    // Placing still needs every line priced.
+    await rejectsWith(dist.call("placeOrder", { lines: [{ sku: OSKU, packs: 1 }, { sku: OSKU2, packs: 1 }] }), "invalid-argument", /no price/);
+  });
+
+  test("an Admin changes an order's status; nobody else can", async () => {
+    await adminDb.doc("orders/t-status-order").set({ ...order(), createdAt: new Date() });
+    const admin = await as("admin");
+    await updateDoc(doc(admin.db, "orders/t-status-order"), { status: "in_production" });
+    await denied(updateDoc(doc(dist.db, "orders/t-status-order"), { status: "delivered" }));
+    await denied(updateDoc(doc(sp.db, "orders/t-status-order"), { status: "accepted" }));
+  });
+
+  test("an Admin adds a distributor only as pending (approval creates the login)", async () => {
+    const admin = await as("admin");
+    const base = { name: "Admin Added Dist", phone: "9876500011", email: "aad@technofluid.test", isActive: true, deleted: false, createdBy: admin.auth.currentUser.uid, authCreated: false, approvedBy: null, approvedAt: null };
+    await setDoc(doc(admin.db, "distributors/t-admin-added"), { ...base, status: "pending" });
+    await denied(setDoc(doc(admin.db, "distributors/t-admin-approved"), { ...base, status: "approved" }));
+  });
+
   test("placeOrder: a coupon is checked and counted on the server, and can't be used past its limit", async () => {
     const r = await dist.call("placeOrder", { couponCode: "test10", lines: [{ sku: OSKU, packs: 1 }] });
     const o = (await adminDb.doc(`orders/${r.orderId}`).get()).data();

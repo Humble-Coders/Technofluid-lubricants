@@ -5,13 +5,18 @@ import { useMemo, useState } from "react";
 
 import { Card } from "@/components/ui/card";
 
-import { type OrderStatus } from "../_data/mockData";
+import { orderStatusKey, orderStatusLabel, type OrderStatusKey } from "@/lib/orderStatus";
+import { updateOrderStatus } from "@/lib/services/orderService";
+import { useAuth } from "@/lib/useAuth";
 import { useOrders } from "@/lib/useOrders";
 import { OrdersFilters } from "./_components/OrdersFilters";
 import { OrdersTable } from "./_components/OrdersTable";
 
 export default function OrdersPage() {
   const { orders } = useOrders();
+  const { userData } = useAuth();
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [dateRangeFilter, setDateRangeFilter] = useState("all");
@@ -32,14 +37,14 @@ export default function OrdersPage() {
     }
 
     if (statusFilter !== "all") {
-      rows = rows.filter((order) => order.status === statusFilter);
+      rows = rows.filter((order) => orderStatusKey(order.status) === statusFilter);
     }
 
     if (dateRangeFilter !== "all") {
       const dayWindow = Number(dateRangeFilter);
       rows = rows.filter((order) => {
         const createdAt = new Date(order.createdAt).getTime();
-        const now = new Date("2026-03-27").getTime();
+        const now = Date.now();
         const diffDays = (now - createdAt) / (1000 * 60 * 60 * 24);
         return diffDays <= dayWindow;
       });
@@ -48,9 +53,17 @@ export default function OrdersPage() {
     return rows;
   }, [orders, searchQuery, statusFilter, dateRangeFilter]);
 
-  const handleStatusUpdate = (orderId: string, value: OrderStatus) => {
-    // TODO: Update order status in Firestore
-    console.log(`Update order ${orderId} status to ${value}`);
+  const handleStatusUpdate = async (orderId: string, value: OrderStatusKey) => {
+    if (!userData?.uid) return;
+    setSavingId(orderId);
+    setStatusError(null);
+    try {
+      await updateOrderStatus(orderId, value, { uid: userData.uid, name: userData.name ?? "" });
+    } catch {
+      setStatusError(`Couldn't change the status to "${orderStatusLabel(value)}". Please try again.`);
+    } finally {
+      setSavingId(null);
+    }
   };
 
   return (
@@ -66,9 +79,16 @@ export default function OrdersPage() {
         />
       </Card>
 
+      {statusError ? (
+        <p className="rounded-xl border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger" role="alert">
+          {statusError}
+        </p>
+      ) : null}
+
       <OrdersTable
         orders={filteredOrders}
-        onStatusChange={handleStatusUpdate}
+        onStatusChange={(id, v) => void handleStatusUpdate(id, v)}
+        savingId={savingId}
       />
     </section>
   );

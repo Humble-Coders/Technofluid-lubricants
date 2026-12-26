@@ -1,6 +1,7 @@
 // File: frontend/app/(dashboard)/salesperson/distributors/create/page.tsx
 "use client";
 
+import { EMAIL_ERROR, GSTIN_ERROR, MOBILE_ERROR, PINCODE_ERROR, isValidEmail, isValidGstin, isValidMobile, isValidPincode, mobileDigits } from "@/lib/validation/contact";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { State } from "country-state-city";
@@ -23,6 +24,8 @@ type FormErrors = {
   firmName?: string;
   phone?: string;
   email?: string;
+  gstNumber?: string;
+  pincode?: string;
   distributorType?: string;
   territory?: string;
   city?: string;
@@ -39,6 +42,7 @@ export default function SalespersonCreateDistributorPage() {
   const [gstNumber, setGstNumber] = useState("");
   const [firmName, setFirmName] = useState("");
   const [address, setAddress] = useState("");
+  const [pincode, setPincode] = useState("");
   const [linkedFirmId, setLinkedFirmId] = useState<string | null>(null);
 
   const [phone, setPhone] = useState("");
@@ -83,19 +87,14 @@ export default function SalespersonCreateDistributorPage() {
 
     if (!firmName.trim()) next.firmName = "Firm name is required.";
 
-    const phoneClean = phone.trim();
-    if (!phoneClean) {
-      next.phone = "Phone is required.";
-    } else if (!/^[+\d\s\-()]{7,15}$/.test(phoneClean)) {
-      next.phone = "Enter a valid phone number.";
-    }
+    if (!phone.trim()) next.phone = "Mobile number is required.";
+    else if (!isValidMobile(phone)) next.phone = MOBILE_ERROR;
 
-    const emailClean = email.trim();
-    if (!emailClean) {
-      next.email = "Email is required.";
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailClean)) {
-      next.email = "Enter a valid email address.";
-    }
+    if (!email.trim()) next.email = "Email is required.";
+    else if (!isValidEmail(email)) next.email = EMAIL_ERROR;
+
+    if (gstNumber.trim() && !isValidGstin(gstNumber)) next.gstNumber = GSTIN_ERROR;
+    if (pincode.trim() && !isValidPincode(pincode)) next.pincode = PINCODE_ERROR;
 
     if (!distributorType) {
       next.distributorType = "Select a distributor type.";
@@ -127,10 +126,11 @@ export default function SalespersonCreateDistributorPage() {
       await createDistributorInFirestore({
         name: toTitleCase(firmName.trim()),
         email: email.trim(),
-        phone: phone.trim(),
+        phone: mobileDigits(phone),
         createdBy: userData.uid,
         gstNumber: gstNumber.trim() || undefined,
         address: address.trim() || undefined,
+        pincode: pincode.trim() || undefined,
         assignedProducts,
         distributorType: distributorType || undefined,
         territory,
@@ -170,7 +170,15 @@ export default function SalespersonCreateDistributorPage() {
           gstNumber={gstNumber}
           firmName={firmName}
           address={address}
-          onGstChange={setGstNumber}
+          pincode={pincode}
+          onPincodeChange={(v) => {
+            setPincode(v);
+            setErrors((p) => ({ ...p, pincode: undefined }));
+          }}
+          onGstChange={(v) => {
+            setGstNumber(v);
+            setErrors((p) => ({ ...p, gstNumber: undefined }));
+          }}
           onNameChange={(v) => {
             setFirmName(v);
             setErrors((p) => ({ ...p, firmName: undefined }));
@@ -179,7 +187,7 @@ export default function SalespersonCreateDistributorPage() {
           onLinkedFirmIdChange={setLinkedFirmId}
           onAutoFillState={handleAutoFillState}
           onAutoFillCity={handleAutoFillCity}
-          errors={{ firmName: errors.firmName }}
+          errors={{ firmName: errors.firmName, gstNumber: errors.gstNumber, pincode: errors.pincode }}
           disabled={isSubmitting}
         />
 

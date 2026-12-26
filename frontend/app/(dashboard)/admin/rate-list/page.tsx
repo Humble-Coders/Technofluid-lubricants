@@ -130,7 +130,7 @@ export default function AdminRateListPage() {
                       {entry?.unit ?? product.unit}
                     </TD>
                     <TD className="text-textSecondary">
-                      ₹{product.basePrice.toLocaleString()}
+                      {product.basePrice > 0 ? `₹${product.basePrice.toLocaleString()}` : "—"}
                     </TD>
                     <TD className="font-semibold">
                       {entry ? `₹${entry.price.toLocaleString()}` : "—"}

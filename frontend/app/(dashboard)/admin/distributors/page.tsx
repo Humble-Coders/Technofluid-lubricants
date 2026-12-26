@@ -157,6 +157,7 @@ export default function DistributorsPage() {
             phone: editTarget.phone ?? "",
             gstNumber: editTarget.gstNumber ?? "",
             address: editTarget.address ?? "",
+            pincode: editTarget.pincode ?? "",
             distributorType: editTarget.distributorType as DistributorType | undefined,
             assignedProducts: editTarget.assignedProducts ?? [],
           }}

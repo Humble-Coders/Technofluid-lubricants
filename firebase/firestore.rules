@@ -130,9 +130,10 @@ service cloud.firestore {
       allow read: if isStaff()
                   || (isDistributor() && request.auth.uid == distributorId);
 
-      // Salesperson creates on behalf of a distributor; distributor creates own doc
-      // during signup. Either way it starts pending — only admin approves.
-      allow create: if (isSalesperson() || (isSignedIn() && request.auth.uid == distributorId))
+      // An Admin or salesperson creates on behalf of a distributor; a distributor creates
+      // their own doc during signup. Either way it starts pending: approving (approveAccount)
+      // creates the login with the password the Admin sets (26 Dec 2026).
+      allow create: if (isAdmin() || isSalesperson() || (isSignedIn() && request.auth.uid == distributorId))
                     && isUnapprovedOnCreate();
 
       // A salesperson edits the distributors they onboarded, but never approves,

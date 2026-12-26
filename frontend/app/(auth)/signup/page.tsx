@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 
 import { Button } from "@/app/(auth)/_components/button";
 import { Input } from "@/app/(auth)/_components/input";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import {
   signupSchema,
   type SignupFormInput,
@@ -174,10 +175,9 @@ export default function SignupPage() {
           error={errors.email}
         />
 
-        <Input
+        <PasswordInput
           id="password"
           name="password"
-          type="password"
           label="Password"
           placeholder="Create a password"
           autoComplete="new-password"

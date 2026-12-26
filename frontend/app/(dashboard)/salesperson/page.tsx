@@ -1,6 +1,7 @@
 // File: frontend/app/(dashboard)/salesperson/page.tsx
 "use client";
 
+import { orderStatusLabel, orderStatusTone } from "@/lib/orderStatus";
 import { Timestamp } from "firebase/firestore";
 
 import { useAuth } from "@/lib/useAuth";
@@ -155,17 +156,7 @@ export default function SalespersonDashboardPage() {
                     <span className="text-sm font-semibold text-textPrimary">
                       ₹{order.totalAmount.toLocaleString()}
                     </span>
-                    <Badge
-                      variant={
-                        order.status === "approved"
-                          ? "approved"
-                          : order.status === "processing"
-                            ? "processing"
-                            : "pending"
-                      }
-                    >
-                      {order.status}
-                    </Badge>
+                    <Badge variant={orderStatusTone(order.status)}>{orderStatusLabel(order.status)}</Badge>
                   </div>
                 </div>
               ))

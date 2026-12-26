@@ -1,6 +1,6 @@
 // File: frontend/app/(dashboard)/admin/_data/mockData.ts
 export type ApprovalStatus = "pending" | "approved";
-export type OrderStatus = "pending" | "processing" | "approved";
+export type OrderStatus = string;
 export type CouponType = "global" | "targeted";
 export type CouponStatus = "active" | "inactive";
 export type CouponTargetRole = "salesperson" | "distributor";
@@ -32,6 +32,7 @@ export type DistributorRow = {
   phone?: string;
   email?: string;
   address?: string;
+  pincode?: string;
   gstNumber?: string;
   distributorType?: string;
   territory?: { states: string[]; districts: string[]; cities: string[] };
@@ -48,6 +49,8 @@ export type OrderRow = {
   itemsSummary: string;
   totalQty: number;
   totalAmount: number;
+  /** Orders placed through placeOrder carry their total in paise. */
+  totalPaise?: number;
   status: OrderStatus;
   createdAt: string;
 };

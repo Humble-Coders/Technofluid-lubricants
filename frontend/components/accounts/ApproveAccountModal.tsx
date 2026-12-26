@@ -1,5 +1,6 @@
 "use client";
 
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -109,18 +110,11 @@ export function ApproveAccountModal({ kind, id, name, phone, onClose }: Props) {
             This creates {name}&apos;s login. Their login ID is their email. A strong password is suggested; you can change it.
           </p>
           <div>
-            <label htmlFor="approve-password" className="mb-1.5 block text-sm font-medium text-textPrimary">
-              Password
-            </label>
-            <div className="flex gap-2">
-              <input
-                id="approve-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="off"
-                className="w-full rounded-xl border border-border bg-surface px-3 py-2 font-mono text-sm text-textPrimary outline-none focus:border-accent"
-              />
-              <Button variant="secondary" size="sm" onClick={() => setPassword(suggestPassword())}>
+            <div className="flex items-end gap-2">
+              <div className="min-w-0 flex-1">
+                <PasswordInput id="approve-password" label="Password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" defaultShown className="font-mono" />
+              </div>
+              <Button variant="secondary" size="sm" className="mb-1" onClick={() => setPassword(suggestPassword())}>
                 New
               </Button>
             </div>

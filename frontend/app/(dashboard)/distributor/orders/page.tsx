@@ -1,6 +1,7 @@
 // File: frontend/app/(dashboard)/distributor/orders/page.tsx
 "use client";
 
+import { ORDER_STATUSES, orderStatusKey, type OrderStatusKey } from "@/lib/orderStatus";
 import { formatPaise } from "@/lib/format";
 import { useMemo, useState } from "react";
 
@@ -13,13 +14,7 @@ import { useAuth } from "@/lib/useAuth";
 import { useDistributorOrders } from "@/lib/useDistributorOrders";
 import { DistributorOrdersTable } from "./_components/DistributorOrdersTable";
 
-type StatusFilter =
-  | "all"
-  | "pending"
-  | "approved"
-  | "rejected"
-  | "dispatched"
-  | "delivered";
+type StatusFilter = "all" | OrderStatusKey;
 
 export default function DistributorOrdersPage() {
   const { userData } = useAuth();
@@ -46,7 +41,7 @@ export default function DistributorOrdersPage() {
     }
 
     if (statusFilter !== "all") {
-      filtered = filtered.filter((order) => order.status === statusFilter);
+      filtered = filtered.filter((order) => orderStatusKey(order.status) === statusFilter);
     }
 
     if (dateFilter) {
@@ -96,7 +91,7 @@ export default function DistributorOrdersPage() {
           <div>
             <p className="text-sm font-medium text-textSecondary">Pending</p>
             <p className="mt-1 text-2xl font-bold text-textPrimary">
-              {orders.filter((o) => o.status === "pending").length}
+              {orders.filter((o) => orderStatusKey(o.status) === "pending").length}
             </p>
           </div>
         </Card>
@@ -104,7 +99,7 @@ export default function DistributorOrdersPage() {
           <div>
             <p className="text-sm font-medium text-textSecondary">Dispatched</p>
             <p className="mt-1 text-2xl font-bold text-textPrimary">
-              {orders.filter((o) => o.status === "dispatched").length}
+              {orders.filter((o) => ["part_dispatched", "dispatched"].includes(orderStatusKey(o.status))).length}
             </p>
           </div>
         </Card>
@@ -135,11 +130,7 @@ export default function DistributorOrdersPage() {
             label="Filter by Status"
             options={[
               { label: "All", value: "all" },
-              { label: "Pending", value: "pending" },
-              { label: "Approved", value: "approved" },
-              { label: "Rejected", value: "rejected" },
-              { label: "Dispatched", value: "dispatched" },
-              { label: "Delivered", value: "delivered" },
+              ...ORDER_STATUSES.map((s) => ({ label: s.label, value: s.value })),
             ]}
             value={statusFilter}
             onChange={(e) => {

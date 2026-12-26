@@ -1,6 +1,7 @@
 // File: frontend/app/(dashboard)/distributor/page.tsx
 "use client";
 
+import { orderStatusKey, orderStatusLabel, orderStatusTone } from "@/lib/orderStatus";
 import Link from "next/link";
 import { useAuth } from "@/lib/useAuth";
 import { useDistributorOrders } from "@/lib/useDistributorOrders";
@@ -29,27 +30,13 @@ function formatDate(value: Order["createdAt"]): string {
   });
 }
 
-function getStatusVariant(status: string) {
-  switch (status) {
-    case "pending":
-      return "pending" as const;
-    case "approved":
-      return "approved" as const;
-    case "dispatched":
-      return "info" as const;
-    case "delivered":
-      return "success" as const;
-    default:
-      return "secondary" as const;
-  }
-}
 
 export default function DistributorDashboardPage() {
   const { userData } = useAuth();
   const { orders, loading } = useDistributorOrders(userData?.uid ?? null);
 
-  const pendingOrders = orders.filter((o) => o.status === "pending");
-  const deliveredOrders = orders.filter((o) => o.status === "delivered");
+  const pendingOrders = orders.filter((o) => orderStatusKey(o.status) === "pending");
+  const deliveredOrders = orders.filter((o) => orderStatusKey(o.status) === "delivered");
   const totalValue = orders.reduce((sum, o) => sum + o.totalAmount, 0);
 
   const recentOrders = [...orders]
@@ -149,9 +136,7 @@ export default function DistributorDashboardPage() {
                     <span className="text-sm font-semibold text-textPrimary">
                       ₹{order.totalAmount.toLocaleString()}
                     </span>
-                    <Badge variant={getStatusVariant(order.status)}>
-                      {order.status}
-                    </Badge>
+                    <Badge variant={orderStatusTone(order.status)}>{orderStatusLabel(order.status)}</Badge>
                   </div>
                 </div>
               ))

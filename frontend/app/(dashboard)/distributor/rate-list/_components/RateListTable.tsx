@@ -78,7 +78,7 @@ export function RateListTable({
             <TD className="text-sm text-textSecondary">{row.category}</TD>
             <TD className="text-sm text-textSecondary">{row.unit}</TD>
             <TD className="font-semibold text-textPrimary">
-              ${row.price.toLocaleString()}
+              {row.price > 0 ? `₹${row.price.toLocaleString()}` : "—"}
             </TD>
             <TD>
               {row.isCustom ? (
