@@ -2,18 +2,31 @@
 
 :root {
   color-scheme: light;
+  /*
+   * Colours match the Technofluid office app (office/desktop/src/renderer/src/styles.css)
+   * and the logo used on the product pages (content/brand.ts).
+   *  - accent = deep Technofluid orange: the logo orange is too light under white text,
+   *    so buttons, links and "where you are" use the deeper shade.
+   *  - success / warning / danger / info are text-safe shades.
+   */
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: #1a1f2b;
   --surface: #ffffff;
-  --page: #f4f7fb;
-  --text-primary: #131a24;
-  --text-secondary: #5a677c;
-  --border: #d9e1ec;
-  --accent: #005cb9;
+  --page: #f4f4f5;
+  --text-primary: #1a1f2b;
+  --text-secondary: #5a6172;
+  --border: #e4e7ec;
+  --accent: #b8460f;
+  --accent-hover: #9c3a0b;
   --accent-contrast: #ffffff;
-  --danger: #b42318;
-  --success: #15803d;
-  --warning: #b45309;
+  --brand-orange: #f26f21;
+  --brand-red: #e5342b;
+  --sidebar: #2b2b2b;
+  --sidebar-active: #3a3a3a;
+  --danger: #b83232;
+  --success: #1e7a4e;
+  --warning: #8a5a12;
+  --info: #3b5b9a;
 }
 
 @theme inline {
@@ -25,10 +38,16 @@
   --color-textSecondary: var(--text-secondary);
   --color-border: var(--border);
   --color-accent: var(--accent);
+  --color-accentHover: var(--accent-hover);
   --color-accentContrast: var(--accent-contrast);
+  --color-brandOrange: var(--brand-orange);
+  --color-brandRed: var(--brand-red);
+  --color-sidebar: var(--sidebar);
+  --color-sidebarActive: var(--sidebar-active);
   --color-danger: var(--danger);
   --color-success: var(--success);
   --color-warning: var(--warning);
+  --color-info: var(--info);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
@@ -37,6 +56,14 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+:focus-visible {
+  outline-color: var(--brand-orange);
+}
+
+::selection {
+  background: rgb(242 111 33 / 0.22);
 }
 
 @keyframes marquee {

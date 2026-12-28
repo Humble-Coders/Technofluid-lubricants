@@ -24,7 +24,7 @@ export function PasswordInput({ id, label, error, defaultShown = false, classNam
         <input
           id={id}
           type={shown ? "text" : "password"}
-          className={`w-full rounded-xl border border-border bg-surface py-2.5 pl-4 pr-11 text-sm text-textPrimary shadow-sm outline-none transition placeholder:text-textSecondary/70 focus:border-accent focus:ring-4 focus:ring-accent/20 ${className}`}
+          className={`w-full rounded-lg border border-border bg-surface py-2.5 pl-4 pr-11 text-sm text-textPrimary shadow-sm outline-none transition placeholder:text-textSecondary/70 focus:border-accent focus:ring-4 focus:ring-brandOrange/20 ${className}`}
           {...props}
         />
         <button

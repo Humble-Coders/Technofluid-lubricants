@@ -25,7 +25,7 @@ export function PhoneInput({ id, label, value, onChange, error, disabled, requir
         {label}
         {required ? <span className="text-danger"> *</span> : null}
       </label>
-      <div className={`flex w-full overflow-hidden rounded-xl border bg-surface shadow-sm transition focus-within:ring-4 ${shown ? "border-danger focus-within:ring-danger/20" : "border-border focus-within:border-accent focus-within:ring-accent/20"}`}>
+      <div className={`flex w-full overflow-hidden rounded-lg border bg-surface shadow-sm transition focus-within:ring-4 ${shown ? "border-danger focus-within:ring-danger/20" : "border-border focus-within:border-accent focus-within:ring-brandOrange/20"}`}>
         <span className="flex items-center border-r border-border bg-page px-3 text-sm text-textSecondary" aria-hidden>
           +91
         </span>

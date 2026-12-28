@@ -71,13 +71,13 @@ export function Topbar({
   }, [open]);
 
   return (
-    <header className="sticky top-0 z-20 border-b border-border bg-page/95 px-4 py-3 backdrop-blur sm:px-6">
+    <header className="sticky top-0 z-20 bg-gradient-to-r from-brandOrange to-[#f39a5f] px-4 py-2 text-white sm:px-6">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={onToggleSidebar}
-            className="inline-flex items-center justify-center rounded-xl border border-border bg-surface p-2.5 text-textSecondary transition hover:bg-page hover:text-textPrimary focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent/20"
+            className="inline-flex items-center justify-center rounded-lg bg-white/15 p-2 text-white transition hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
             aria-label={
               isSidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"
             }
@@ -99,7 +99,7 @@ export function Topbar({
             </svg>
           </button>
 
-          <h1 className="text-xl font-semibold tracking-tight text-textPrimary">
+          <h1 className="text-base font-semibold tracking-tight text-white">
             {title}
           </h1>
         </div>
@@ -108,9 +108,9 @@ export function Topbar({
           <button
             type="button"
             onClick={() => setOpen((prev) => !prev)}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-surface text-textSecondary transition hover:bg-page hover:text-textPrimary focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent/20"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
             aria-label="Open profile menu"
-            title="Admin profile"
+            title="Your profile"
             aria-expanded={open}
             aria-haspopup="menu"
           >
@@ -131,7 +131,7 @@ export function Topbar({
 
           {open ? (
             <div
-              className="absolute right-0 mt-2 w-56 rounded-xl border border-border bg-surface p-2 shadow-md"
+              className="absolute right-0 mt-2 w-56 rounded-xl border border-border bg-surface p-2 text-textPrimary shadow-md"
               role="menu"
             >
               <div className="rounded-lg px-2 py-1.5">

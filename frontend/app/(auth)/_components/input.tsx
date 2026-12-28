@@ -24,7 +24,7 @@ export function Input({
       </label>
       <input
         id={id}
-        className={`w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm text-textPrimary shadow-sm outline-none transition placeholder:text-textSecondary/70 focus:border-accent focus:ring-4 focus:ring-accent/20 ${className}`}
+        className={`w-full rounded-lg border border-border bg-surface px-4 py-2.5 text-sm text-textPrimary shadow-sm outline-none transition placeholder:text-textSecondary/70 focus:border-accent focus:ring-4 focus:ring-brandOrange/20 ${className}`}
         {...props}
       />
       {error ? (

@@ -139,7 +139,8 @@ export default function SignupPage() {
   };
 
   return (
-    <section className="rounded-xl border border-border bg-surface p-6 shadow-md sm:p-8">
+    <section className="relative overflow-hidden rounded-2xl border border-border bg-surface p-6 shadow-xl sm:p-8">
+      <span aria-hidden className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-brandRed via-brandOrange to-[#f4c9a0]" />
       <div className="mb-6 space-y-1 text-center">
         <h1 className="text-2xl font-semibold tracking-tight text-textPrimary">
           Create account
@@ -193,7 +194,7 @@ export default function SignupPage() {
             Role
           </label>
           <select
-            className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm"
+            className="w-full rounded-lg border border-border bg-surface px-4 py-2.5 text-sm text-textPrimary shadow-sm outline-none transition focus:border-accent focus:ring-4 focus:ring-brandOrange/20"
             value={form.role}
             onChange={(e) => updateField("role", e.target.value as UserRole)}
           >

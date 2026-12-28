@@ -107,7 +107,8 @@ export default function LoginPage() {
   };
 
   return (
-    <section className="rounded-xl border border-border bg-surface p-6 shadow-md sm:p-8">
+    <section className="relative overflow-hidden rounded-2xl border border-border bg-surface p-6 shadow-xl sm:p-8">
+      <span aria-hidden className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-brandRed via-brandOrange to-[#f4c9a0]" />
       <div className="mb-6 space-y-1 text-center">
         <h1 className="text-2xl font-semibold tracking-tight text-textPrimary">
           Welcome back

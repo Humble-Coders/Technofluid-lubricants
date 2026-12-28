@@ -12,7 +12,7 @@ type ButtonProps = {
 
 const variantClasses: Record<ButtonVariant, string> = {
   primary:
-    "bg-accent text-accentContrast hover:brightness-95 focus-visible:ring-accent/30",
+    "bg-accent text-accentContrast hover:bg-accentHover focus-visible:ring-brandOrange/40",
   secondary:
     "bg-surface text-textPrimary border border-border hover:bg-page focus-visible:ring-border",
   danger:
@@ -36,7 +36,7 @@ export function Button({
   return (
     <button
       disabled={disabled || isLoading}
-      className={`inline-flex items-center justify-center rounded-xl font-semibold shadow-sm transition focus-visible:outline-none focus-visible:ring-4 disabled:cursor-not-allowed disabled:opacity-60 ${sizeClasses[size]} ${variantClasses[variant]} ${className}`}
+      className={`inline-flex items-center justify-center rounded-lg font-semibold shadow-sm transition focus-visible:outline-none focus-visible:ring-4 disabled:cursor-not-allowed disabled:opacity-60 ${sizeClasses[size]} ${variantClasses[variant]} ${className}`}
       {...props}
     >
       {isLoading ? "Please wait..." : children}
