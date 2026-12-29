@@ -45,8 +45,18 @@ export function DispatchSection({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const requestId = useRef(newDispatchRequestId());
-  /** Just marked ready: what was made, to log in the Daily journal (marking ready doesn't change stock). */
-  const [made, setMade] = useState<{ productKey: string; name: string; qtyMilli: number; baseUnit: string }[] | null>(null);
+  // Packs marked ready that nobody has answered "Log production" / "No, from stock" for yet.
+  // Built from the order's own ready history, so leaving the screen doesn't lose the question
+  // (Sharnya, 29 Dec 2026). Answers are remembered on this computer.
+  const [answered, setAnswered] = useState<Set<string>>(readAnswered);
+  const pending = canLogProduction && open ? pendingReady(order, answered) : { keys: [], made: [] };
+  const made = pending.made.length ? pending.made : null;
+  const answer = () => {
+    const next = new Set(answered);
+    for (const k of pending.keys) next.add(k);
+    saveAnswered(next);
+    setAnswered(next);
+  };
 
   const left = (l: OrderLine) => l.packs - l.sentPacks;
   const readyNowSaved = (l: OrderLine) => Math.max(0, l.readyPacks - l.sentPacks);
@@ -83,15 +93,7 @@ export function DispatchSection({
     try {
       // The server keeps a total per product: what's sent plus what's ready now.
       await markOrderReady(order.id, Object.fromEntries(order.lines.map((l) => [l.sku, l.sentPacks + readyNow(l)])));
-      // Packs newly marked ready, per product stock (litres / kg), for the production reminder.
-      const byKey = new Map<string, { productKey: string; name: string; qtyMilli: number; baseUnit: string }>();
-      for (const l of order.lines) {
-        const more = readyNow(l) - readyNowSaved(l);
-        if (more <= 0 || !l.productKey || l.packQtyMilli <= 0) continue;
-        const prev = byKey.get(l.productKey);
-        byKey.set(l.productKey, { productKey: l.productKey, name: l.productName, baseUnit: l.baseUnit, qtyMilli: (prev?.qtyMilli ?? 0) + more * l.packQtyMilli });
-      }
-      setMade(byKey.size ? [...byKey.values()] : null);
+      // The production question shows from the ready history once it's saved (pendingReady).
       setReadyEdit({});
       setSendEdit({});
       setDone("Saved what's ready.");
@@ -253,13 +255,14 @@ export function DispatchSection({
                 size="sm"
                 variant="primary"
                 icon={<Factory />}
-                onClick={() =>
-                  navigate(`/stock?tab=journal&make=${made.map((m) => `${encodeURIComponent(m.productKey)}:${Math.round(m.qtyMilli)}`).join(",")}&note=${encodeURIComponent(`Made for order ${order.id.slice(0, 8)}`)}`)
-                }
+                onClick={() => {
+                  answer();
+                  navigate(`/stock?tab=journal&make=${made.map((m) => `${encodeURIComponent(m.productKey)}:${Math.round(m.qtyMilli)}`).join(",")}&note=${encodeURIComponent(`Made for order ${order.id.slice(0, 8)}`)}`);
+                }}
               >
                 Log production
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => setMade(null)}>
+              <Button size="sm" variant="ghost" onClick={answer}>
                 No, from stock
               </Button>
             </div>
@@ -320,4 +323,50 @@ export function DispatchSection({
       ) : null}
     </Section>
   );
+}
+
+/* ── The production question, kept until answered ─────────────────────────────────────── */
+
+const ANSWERED_KEY = "tf.orders.readyAnswered";
+/** Only recent ready marks ask (older ones were from before this question was kept). */
+const ASK_DAYS = 7;
+
+function readAnswered(): Set<string> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(ANSWERED_KEY) ?? "[]");
+    return new Set(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+function saveAnswered(keys: Set<string>) {
+  try {
+    // Keep the newest few hundred: enough for any open order.
+    localStorage.setItem(ANSWERED_KEY, JSON.stringify([...keys].slice(-500)));
+  } catch {
+    /* storage full or blocked: the question just shows again */
+  }
+}
+
+/** Packs newly marked ready (ready went up) in recent unanswered ready marks, per product pool. */
+function pendingReady(order: WebsiteOrder, answered: Set<string>) {
+  const since = Date.now() - ASK_DAYS * 86_400_000;
+  const keys: string[] = [];
+  const byKey = new Map<string, { productKey: string; name: string; qtyMilli: number; baseUnit: string }>();
+  for (const e of order.readyLog ?? []) {
+    const at = e.at?.getTime() ?? 0;
+    const key = `${order.id}@${at}`;
+    if (at < since || answered.has(key)) continue;
+    let any = false;
+    for (const c of e.changes) {
+      const more = c.to - c.from;
+      const l = order.lines.find((x) => x.sku === c.sku);
+      if (more <= 0 || !l || !l.productKey || l.packQtyMilli <= 0) continue;
+      any = true;
+      const prev = byKey.get(l.productKey);
+      byKey.set(l.productKey, { productKey: l.productKey, name: l.productName, baseUnit: l.baseUnit, qtyMilli: (prev?.qtyMilli ?? 0) + more * l.packQtyMilli });
+    }
+    if (any) keys.push(key);
+  }
+  return { keys, made: [...byKey.values()] };
 }
