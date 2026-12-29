@@ -1,7 +1,7 @@
 import { Plus, Store, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
-import { Badge, Button, EmptyState, ErrorState, LoadingState, Page, PageHeader, SearchInput, StatTile, StatTiles, Table, TableFooter, Tabs, Td, Th, Tr } from "@/components/ui";
+import { Badge, Banner, Button, EmptyState, ErrorState, LoadingState, Page, PageHeader, SearchInput, Segmented, Table, TableFooter, Tabs, Td, Th, Tr } from "@/components/ui";
 import { useDealers, useDistributors, useSalespeople } from "@/hooks/useWebsiteAccounts";
 import type { Salesperson, WebsiteDealer, WebsiteDistributor } from "@/services/websiteAccountService";
 import type { LoadState } from "@/hooks/useProducts";
@@ -66,7 +66,6 @@ export function WebsiteAccountsScreen() {
   const ordered = [...shown].sort((a, b) => (stateOf(a) === "pending" ? 0 : 1) - (stateOf(b) === "pending" ? 0 : 1));
 
   const noun = tab === "distributors" ? "distributor" : tab === "dealers" ? "dealer" : "salesperson";
-  const pendingCount = (list: { status: string }[]) => list.filter((x) => x.status === "pending").length;
 
   return (
     <Page>
@@ -78,28 +77,46 @@ export function WebsiteAccountsScreen() {
             Add {noun}
           </Button>
         }
-        toolbar={<SearchInput value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch("")} placeholder="Name, mobile, email or PIN code" aria-label="Search" />}
       />
 
+      {/* Which list: the tabs. How to narrow it: one row under them (search + a single switch). */}
       <Tabs
-        className="mb-6"
         value={tab}
         onChange={setTab}
         options={[
-          ["distributors", "Distributors", pendingCount(dists) || undefined],
-          ["dealers", "Dealers", pendingCount(dlrs) || undefined],
-          ["salespeople", "Salespeople"],
+          ["distributors", "Distributors", dists.length || undefined],
+          ["dealers", "Dealers", dlrs.length || undefined],
+          ["salespeople", "Salespeople", sps.length || undefined],
         ]}
       />
 
-      <StatTiles>
-        {tab !== "salespeople" ? (
-          <StatTile label="Waiting for approval" value={count("pending")} tone={count("pending") > 0 ? "warning" : undefined} active={show === "pending"} onClick={() => setShow(show === "pending" ? "all" : "pending")} loading={current.status === "loading"} />
-        ) : null}
-        <StatTile label="Active" value={count("active")} active={show === "active"} onClick={() => setShow(show === "active" ? "all" : "active")} loading={current.status === "loading"} />
-        <StatTile label="Switched off" value={count("off")} active={show === "off"} onClick={() => setShow(show === "off" ? "all" : "off")} loading={current.status === "loading"} />
-        <StatTile label="All" value={count("all")} active={show === "all"} onClick={() => setShow("all")} loading={current.status === "loading"} />
-      </StatTiles>
+      <div className="mt-4 mb-4 flex flex-wrap items-center gap-3">
+        <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch("")} placeholder="Name, mobile, email or PIN code" aria-label="Search" />
+        <Segmented<Show>
+          value={show}
+          onChange={setShow}
+          options={[
+            ["all", `All (${count("all")})`],
+            ...(tab !== "salespeople" ? [["pending", `Waiting for approval (${count("pending")})`] as [Show, string]] : []),
+            ["active", `Active (${count("active")})`],
+            ["off", `Switched off (${count("off")})`],
+          ]}
+        />
+      </div>
+
+      {tab !== "salespeople" && count("pending") > 0 && show !== "pending" ? (
+        <Banner
+          tone="warning"
+          className="mb-4"
+          action={
+            <Button size="sm" onClick={() => setShow("pending")}>
+              Show them
+            </Button>
+          }
+        >
+          {count("pending")} {count("pending") === 1 ? noun : tab} waiting for your approval.
+        </Banner>
+      ) : null}
 
       {current.status === "loading" ? (
         <LoadingState />
