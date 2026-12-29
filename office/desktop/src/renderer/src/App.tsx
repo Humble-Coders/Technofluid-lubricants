@@ -28,6 +28,7 @@ import { ExpensesScreen } from "@/features/money/ExpensesScreen";
 import { MoneyScreen } from "@/features/money/MoneyScreen";
 import { RegisterHistory } from "@/features/money/RegisterHistory";
 import { ReportsScreen } from "@/features/reports/ReportsScreen";
+import { OrdersScreen } from "@/features/orders/OrdersScreen";
 
 /** Shows a screen only to roles allowed to open it (UX only — rules + Functions are the real gate). */
 function Guarded() {
@@ -50,6 +51,7 @@ const router = createHashRouter([
           { path: "sales/new", element: <NewSaleScreen /> },
           { path: "sales/:saleId", element: <SaleDetail /> },
           { path: "customers", element: <EntitiesScreen /> },
+          { path: "orders", element: <OrdersScreen /> },
           { path: "payments", element: <MoneyScreen /> },
           { path: "payments/registers/:registerId", element: <RegisterHistory /> },
           { path: "stock", element: <StockScreen /> },

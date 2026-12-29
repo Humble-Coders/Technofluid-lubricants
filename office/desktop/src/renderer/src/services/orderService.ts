@@ -1,0 +1,158 @@
+import { collection, doc, limit, onSnapshot, orderBy, query, serverTimestamp, updateDoc, type DocumentData, type Unsubscribe } from "firebase/firestore";
+import { httpsCallable } from "firebase/functions";
+import { mostUrgent, orderStatusOf, urgencyOf, type OrderStatus, type Urgency } from "@technofluid/core";
+import { db, functions } from "@/lib/firebase";
+import { friendlyError } from "./callErrors";
+
+/**
+ * Website orders in the office app (Sharnya, 29 Dec 2026: the website's Admin side moves here).
+ * Placed on the website by distributors and salespeople (placeOrder); read here directly
+ * (rules: "See website orders" or "Change website orders"). The status changes only through
+ * setOrderStatus; how soon each product is needed is the one thing written directly (rules
+ * allow only that map, until dispatch).
+ */
+
+export interface OrderLine {
+  sku: string;
+  productName: string;
+  packLabel: string;
+  packs: number;
+  packPricePaise: number;
+  lineTotalPaise: number;
+  /** What was asked when ordering. */
+  askedUrgency: Urgency;
+  /** How soon it is needed now. */
+  urgency: Urgency;
+}
+
+export interface OrderHistoryEntry {
+  from: OrderStatus;
+  to: OrderStatus;
+  by: string;
+  at: Date | null;
+  note: string | null;
+}
+
+export interface WebsiteOrder {
+  id: string;
+  distributorId: string;
+  distributorName: string;
+  /** Who pressed "Place order" and as what. */
+  placedBy: { name: string; role: string } | null;
+  /** Older orders (before 26 Dec 2026) have no lines, only this text. */
+  itemsSummary: string;
+  lines: OrderLine[];
+  totalQty: number;
+  subtotalPaise: number;
+  discountPaise: number;
+  totalPaise: number;
+  fromDealerLists: { id: string; dealerName: string }[];
+  status: OrderStatus;
+  urgency: Urgency;
+  cancelReason: string | null;
+  history: OrderHistoryEntry[];
+  statusUpdatedBy: string | null;
+  statusUpdatedAt: Date | null;
+  urgencyUpdatedBy: string | null;
+  placedAt: Date | null;
+}
+
+const date = (x: unknown): Date | null =>
+  x && typeof (x as { toDate?: () => Date }).toDate === "function" ? (x as { toDate: () => Date }).toDate() : null;
+const list = (x: unknown): Record<string, unknown>[] =>
+  Array.isArray(x) ? x.filter((v): v is Record<string, unknown> => typeof v === "object" && v !== null) : [];
+const int = (x: unknown): number => (typeof x === "number" && Number.isFinite(x) ? Math.round(x) : 0);
+const nameOf = (x: unknown): string | null =>
+  x && typeof (x as { name?: unknown }).name === "string" ? (x as { name: string }).name : null;
+
+export function toOrder(id: string, d: DocumentData): WebsiteOrder {
+  const now = (d.urgencyBySku ?? {}) as Record<string, unknown>;
+  const lines: OrderLine[] = list(d.lines).map((l) => {
+    const sku = String(l.sku ?? "");
+    const askedUrgency = urgencyOf(l.urgency);
+    return {
+      sku,
+      productName: String(l.productName ?? sku),
+      packLabel: String(l.packLabel ?? ""),
+      packs: int(l.packs),
+      packPricePaise: int(l.packPricePaise),
+      lineTotalPaise: int(l.lineTotalPaise),
+      askedUrgency,
+      urgency: sku in now ? urgencyOf(now[sku]) : askedUrgency,
+    };
+  });
+  // Older orders kept rupees.
+  const totalPaise = typeof d.totalPaise === "number" ? int(d.totalPaise) : Math.round(Number(d.totalAmount ?? 0) * 100);
+  const placedBy = d.placedBy && typeof d.placedBy === "object" ? { name: nameOf(d.placedBy) ?? "", role: String(d.placedBy.role ?? "") } : null;
+  return {
+    id,
+    distributorId: String(d.distributorId ?? ""),
+    distributorName: String(d.distributorName ?? "") || "Unknown distributor",
+    placedBy,
+    itemsSummary: String(d.itemsSummary ?? ""),
+    lines,
+    totalQty: lines.length ? lines.reduce((s, l) => s + l.packs, 0) : int(d.totalQty),
+    subtotalPaise: typeof d.subtotalPaise === "number" ? int(d.subtotalPaise) : totalPaise,
+    discountPaise: typeof d.discountPaise === "number" ? int(d.discountPaise) : Math.round(Number(d.discount ?? 0) * 100),
+    totalPaise,
+    fromDealerLists: list(d.fromDealerOrders).map((x) => ({ id: String(x.id ?? ""), dealerName: String(x.dealerName ?? "") })),
+    status: orderStatusOf(d.status),
+    urgency: mostUrgent(lines.map((l) => l.urgency)),
+    cancelReason: typeof d.cancelReason === "string" ? d.cancelReason : null,
+    history: list(d.statusHistory)
+      .map((h) => ({
+        from: orderStatusOf(h.from),
+        to: orderStatusOf(h.to),
+        by: nameOf(h.by) ?? "Someone",
+        at: date(h.at),
+        note: typeof h.note === "string" && h.note ? h.note : null,
+      }))
+      .sort((a, b) => (a.at?.getTime() ?? 0) - (b.at?.getTime() ?? 0)),
+    statusUpdatedBy: nameOf(d.statusUpdatedBy),
+    statusUpdatedAt: date(d.statusUpdatedAt),
+    urgencyUpdatedBy: nameOf(d.urgencyUpdatedBy),
+    placedAt: date(d.createdAt),
+  };
+}
+
+/** How many of the newest orders the screen keeps live. */
+export const ORDERS_SHOWN = 500;
+
+/** The newest orders, live. Deleted ones are left out. */
+export function watchOrders(onChange: (orders: WebsiteOrder[]) => void, onError: (e: Error) => void): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, "orders"), orderBy("createdAt", "desc"), limit(ORDERS_SHOWN)),
+    (snap) =>
+      onChange(
+        snap.docs
+          .map((d) => ({ id: d.id, data: d.data({ serverTimestamps: "estimate" }) }))
+          .filter((x) => x.data.deleted !== true)
+          .map((x) => toOrder(x.id, x.data)),
+      ),
+    onError,
+  );
+}
+
+/** Moves an order along (or cancels it: a reason is needed). The server checks the right again. */
+export async function setOrderStatus(orderId: string, status: OrderStatus, note: string): Promise<{ status: OrderStatus; unchanged: boolean }> {
+  try {
+    const trimmed = note.trim();
+    return (await httpsCallable<{ orderId: string; status: OrderStatus; note?: string }, { status: OrderStatus; unchanged: boolean }>(functions, "setOrderStatus")({ orderId, status, ...(trimmed ? { note: trimmed } : {}) })).data;
+  } catch (error) {
+    throw new Error(await friendlyError(error));
+  }
+}
+
+/** Changes how soon each product is needed (until dispatch). */
+export async function setOrderUrgency(order: WebsiteOrder, urgencyBySku: Record<string, Urgency>, by: { uid: string; name: string }): Promise<void> {
+  try {
+    await updateDoc(doc(db, "orders", order.id), {
+      urgencyBySku,
+      urgencyUpdatedAt: serverTimestamp(),
+      urgencyUpdatedBy: { uid: by.uid, name: by.name },
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    throw new Error(await friendlyError(error));
+  }
+}

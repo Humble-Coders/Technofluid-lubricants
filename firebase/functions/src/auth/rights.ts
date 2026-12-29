@@ -13,6 +13,7 @@ import {HttpsError, type CallableRequest} from "firebase-functions/v2/https";
 export const RIGHTS = [
   "sales", "salesChange", "customers", "purchases", "purchasesChange", "money", "reports",
   "stockView", "prices", "stock", "production", "recipes", "products", "costs", "approvals",
+  "orders", "ordersChange",
 ] as const;
 
 export type Right = (typeof RIGHTS)[number];

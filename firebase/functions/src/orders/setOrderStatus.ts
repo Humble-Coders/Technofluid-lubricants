@@ -1,0 +1,87 @@
+import * as admin from "firebase-admin";
+import {onCall} from "../logging/log";
+import {FieldValue, Timestamp} from "firebase-admin/firestore";
+import {HttpsError} from "firebase-functions/v2/https";
+
+import {requireRight} from "../auth/rights";
+import {ORDERS} from "./placeOrder";
+
+/**
+ * Moves a website order along, from the office app (Sharnya, 29 Dec 2026: the website's
+ * Admin side moves into the office app). Needs the "Change website orders" right; Admin has it.
+ *
+ *  - The statuses are the ones agreed with Gaurav (26 Dec 2026), the same list as
+ *    office/core/src/orders.ts and frontend/lib/orderStatus.ts.
+ *  - Cancelling needs a reason.
+ *  - A delivered or cancelled order is closed: only an Admin can open it again.
+ *  - Every change is added to the order's statusHistory (from, to, who, when, note), so the
+ *    trail of an order is never lost.
+ *
+ * Input: {orderId, status, note?}. Returns {status, unchanged}.
+ */
+
+export const ORDER_STATUSES = [
+  "pending", "accepted", "in_production", "partly_ready", "ready_to_dispatch",
+  "invoice_raised", "part_dispatched", "dispatched", "delivered", "cancelled",
+] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+const LABEL: Record<OrderStatus, string> = {
+  pending: "Order placed", accepted: "Accepted", in_production: "In production", partly_ready: "Partly ready",
+  ready_to_dispatch: "Ready to dispatch", invoice_raised: "Invoice raised", part_dispatched: "Part dispatched",
+  dispatched: "Dispatched", delivered: "Delivered", cancelled: "Cancelled",
+};
+
+/** Older orders used these words. */
+const LEGACY: Record<string, OrderStatus> = {approved: "accepted", processing: "in_production", rejected: "cancelled"};
+
+export function statusOf(raw: unknown): OrderStatus {
+  const s = typeof raw === "string" ? raw : "pending";
+  const legacy = LEGACY[s];
+  if (legacy) return legacy;
+  return (ORDER_STATUSES as readonly string[]).includes(s) ? (s as OrderStatus) : "pending";
+}
+
+const isStatus = (s: unknown): s is OrderStatus => typeof s === "string" && (ORDER_STATUSES as readonly string[]).includes(s);
+const CLOSED: readonly OrderStatus[] = ["delivered", "cancelled"];
+export const MAX_NOTE = 300;
+
+function bad(message: string, reason: string): never {
+  throw new HttpsError("invalid-argument", message, {reason});
+}
+
+export const setOrderStatus = onCall({region: "us-central1"}, async (request) => {
+  const caller = await requireRight(request, "ordersChange");
+  const data = (request.data ?? {}) as Record<string, unknown>;
+  const orderId = typeof data.orderId === "string" ? data.orderId.trim() : "";
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(orderId)) bad("Choose the order.", "NO_ORDER");
+  if (!isStatus(data.status)) bad("Choose a status from the list.", "BAD_STATUS");
+  const to = data.status;
+  const note = typeof data.note === "string" ? data.note.trim() : "";
+  if (note.length > MAX_NOTE) bad(`Keep the note under ${MAX_NOTE} characters.`, "NOTE_TOO_LONG");
+  if (to === "cancelled" && !note) bad("Say why the order is cancelled.", "NO_REASON");
+
+  const db = admin.firestore();
+  const ref = db.collection(ORDERS).doc(orderId);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const order = snap.data();
+    if (!snap.exists || !order || order.deleted === true) throw new HttpsError("not-found", "That order doesn't exist.");
+    const from = statusOf(order.status);
+    if (from === to && order.status === to) return {status: to, unchanged: true};
+    if (CLOSED.includes(from) && !caller.isAdmin) {
+      throw new HttpsError("permission-denied", `This order is ${LABEL[from].toLowerCase()}. Only an Admin can change it now.`);
+    }
+    const by = {uid: caller.uid, name: caller.name};
+    tx.update(ref, {
+      status: to,
+      statusUpdatedAt: FieldValue.serverTimestamp(),
+      statusUpdatedBy: by,
+      // A history entry can't hold a server timestamp (it sits in a list): the server's clock now.
+      statusHistory: FieldValue.arrayUnion({from, to, by, at: Timestamp.now(), note: note || null}),
+      ...(to === "cancelled" ? {cancelReason: note} : {}),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    return {status: to, unchanged: false};
+  });
+});

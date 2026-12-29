@@ -43,7 +43,7 @@ service cloud.firestore {
     // an officeRoles/{id} an Admin made — plus its own users.extraRights. Admin holds every
     // right. Mirrors office/core/src/rights.ts (its test checks these lists agree).
     function allRights() {
-      return ["sales", "salesChange", "customers", "purchases", "purchasesChange", "money", "reports", "stockView", "prices", "stock", "production", "recipes", "products", "costs", "approvals"];
+      return ["sales", "salesChange", "customers", "purchases", "purchasesChange", "money", "reports", "stockView", "prices", "stock", "production", "recipes", "products", "costs", "approvals", "orders", "ordersChange"];
     }
     function defaultRights(role) {
       return role == "accounts" ? ["sales", "salesChange", "customers", "purchases", "purchasesChange", "money", "reports", "stockView", "prices"]
@@ -241,8 +241,9 @@ service cloud.firestore {
     // ─── Orders ───────────────────────────────────────────────────────────────
 
     match /orders/{orderId} {
-      // Admin / supervisor / salesperson see all orders
-      allow read: if isStaff()
+      // Admin / supervisor / salesperson see all orders; so does an office account with
+      // "See website orders" or "Change website orders" (29 Dec 2026, office app)
+      allow read: if isStaff() || hasAnyRight(["orders", "ordersChange"])
                   // Distributor sees only their own orders
                   || (isDistributor() && resource.data.distributorId == request.auth.uid);
 
@@ -253,11 +254,13 @@ service cloud.firestore {
 
       // How soon each product is needed can change after ordering (Gaurav, 26 Dec 2026),
       // until the order is dispatched: by the distributor it is for, the salesperson who
-      // placed it, or an Admin. Only that map (and who changed it) may change.
+      // placed it, an Admin, or an office account with "Change website orders". Only that map
+      // (and who changed it) may change. The status itself changes through setOrderStatus.
       allow update: if isAdmin()
                     || (resource.data.get("status", "pending") in ["pending", "accepted", "in_production", "partly_ready", "ready_to_dispatch", "approved", "processing"]
                         && ((isDistributor() && resource.data.distributorId == request.auth.uid)
-                            || (isSalesperson() && resource.data.get("salespersonId", "") == request.auth.uid))
+                            || (isSalesperson() && resource.data.get("salespersonId", "") == request.auth.uid)
+                            || hasRight("ordersChange"))
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["urgencyBySku", "urgencyUpdatedAt", "urgencyUpdatedBy", "updatedAt"])
                         && request.resource.data.urgencyBySku is map
                         && request.resource.data.urgencyBySku.size() <= 60

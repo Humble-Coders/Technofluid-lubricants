@@ -29,6 +29,8 @@ export const RIGHTS = [
   "products",
   "costs",
   "approvals",
+  "orders",
+  "ordersChange",
 ] as const;
 
 export type Right = (typeof RIGHTS)[number];
@@ -56,6 +58,8 @@ export const RIGHT_INFO: Record<Right, RightInfo> = {
   products: { label: "Change products and selling prices", help: "Add and edit products, prices, GST, To fill in." },
   costs: { label: "See and set cost prices", help: "Cost of raw materials and packing, cost to make products." },
   approvals: { label: "Approve requests", help: "Recipe changes and production requests." },
+  orders: { label: "See website orders", help: "Orders from distributors and salespeople on the website." },
+  ordersChange: { label: "Change website orders", help: "Move an order along (accepted, in production, ready…) or cancel it, and change how soon products are needed." },
 };
 
 /** The rights by what they cover, in the order the screens show them. */
@@ -65,6 +69,7 @@ export const RIGHT_GROUPS: readonly { label: string; rights: readonly Right[] }[
   { label: "Money", rights: ["money", "reports"] },
   { label: "Stock", rights: ["stockView", "prices", "stock", "production", "recipes"] },
   { label: "Products & approvals", rights: ["products", "costs", "approvals"] },
+  { label: "Website orders", rights: ["orders", "ordersChange"] },
 ];
 
 export const ADMIN_ROLE_ID = "admin";

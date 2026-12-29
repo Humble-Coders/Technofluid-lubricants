@@ -11,6 +11,7 @@ import {
   Package,
   ReceiptIndianRupee,
   Settings,
+  ShoppingBag,
   ShoppingCart,
   Truck,
   Users,
@@ -53,6 +54,7 @@ export const NAV: readonly NavItem[] = [
 
   { path: "/sales", label: "Sales & invoices", icon: ReceiptIndianRupee, rights: ["sales", "salesChange"], group: "Sales", shortcut: "2" },
   { path: "/customers", label: "Customers & suppliers", icon: Users, rights: ["customers"], group: "Sales", shortcut: "3" },
+  { path: "/orders", label: "Website orders", icon: ShoppingBag, rights: ["orders", "ordersChange"], group: "Sales" },
 
   { path: "/products", label: "Products", icon: Package, rights: ["stockView", "products", "costs"], group: "Stock", shortcut: "4" },
   { path: "/stock", label: "Stock", icon: Boxes, rights: ["stockView", "stock"], group: "Stock", shortcut: "5" },
