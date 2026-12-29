@@ -101,6 +101,7 @@ describe("approveAccount", () => {
   test("approving a dealer makes their login with the same id; they read only their own record", async () => {
     const r = await admin.call("approveAccount", { kind: "dealer", id: "t-dealer-a", password: PW });
     assert.equal(r.loginId, "dealer-a@technofluid.test");
+    assert.equal(r.customer, null, "a dealer is never a customer in accounts");
     const u = (await adminDb.doc("users/t-dealer-a").get()).data();
     assert.equal(u.role, "dealer");
     assert.equal(u.distributorId, "t-dist");

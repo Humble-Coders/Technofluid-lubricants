@@ -393,8 +393,14 @@ export async function updateSalesperson(id: string, v: { name: string; phone: st
   }
 }
 
-/** Approves a distributor or dealer and makes the login (a self-signed-up distributor needs no password). */
-export function approveWebsiteAccount(kind: "distributor" | "dealer", id: string, password: string | null): Promise<{ loginId: string; name: string; ownPassword: boolean }> {
+/** What happened to an approved distributor's customer in accounts (linked automatically). */
+export type ApprovedCustomer = { how: "already" | "linked" | "created"; entityId: string; name: string; notes: string[] } | { how: "failed"; reason: string };
+
+/**
+ * Approves a distributor or dealer and makes the login (a self-signed-up distributor needs no
+ * password). A distributor is linked to its customer in accounts at once (`customer`).
+ */
+export function approveWebsiteAccount(kind: "distributor" | "dealer", id: string, password: string | null): Promise<{ loginId: string; name: string; ownPassword: boolean; customer?: ApprovedCustomer | null }> {
   return call("approveAccount", { kind, id, ...(password ? { password } : {}) });
 }
 

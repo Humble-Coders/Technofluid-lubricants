@@ -2,7 +2,7 @@ import { Copy, Dices, MessageCircle } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { MIN_LOGIN_PASSWORD, loginMessage, whatsAppChatUrl, type AccountDetails, type DetailErrors } from "@technofluid/core";
 import { Badge, Banner, Button, Dialog, Field, FormError, IconButton, Input } from "@/components/ui";
-import { WEBSITE_LOGIN_URL, approveWebsiteAccount, removeWebsiteAccount, setWebsiteLoginActive } from "@/services/websiteAccountService";
+import { WEBSITE_LOGIN_URL, approveWebsiteAccount, removeWebsiteAccount, setWebsiteLoginActive, type ApprovedCustomer } from "@/services/websiteAccountService";
 
 export const EMPTY_DETAILS: AccountDetails = { name: "", phone: "", email: "", gstNumber: "", address: "", pincode: "" };
 
@@ -136,14 +136,14 @@ export function ApproveDialog({
   const [password, setPassword] = useState(suggestPassword);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ loginId: string; password: string | null } | null>(null);
+  const [done, setDone] = useState<{ loginId: string; password: string | null; customer: ApprovedCustomer | null } | null>(null);
 
   const approve = async () => {
     setBusy(true);
     setError(null);
     try {
       const r = await approveWebsiteAccount(kind, id, ownLogin ? null : password);
-      setDone({ loginId: r.loginId, password: r.ownPassword ? null : password });
+      setDone({ loginId: r.loginId, password: r.ownPassword ? null : password, customer: r.customer ?? null });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -176,7 +176,10 @@ export function ApproveDialog({
       }
     >
       {done ? (
-        <LoginMessage name={name} phone={phone} loginId={done.loginId} password={done.password} />
+        <div className="space-y-3">
+          <LoginMessage name={name} phone={phone} loginId={done.loginId} password={done.password} />
+          <CustomerNote customer={done.customer} />
+        </div>
       ) : (
         <>
           {blocked ? <Banner tone="warning">{blocked}</Banner> : null}
@@ -240,5 +243,23 @@ export function ConfirmRemove({ name, what, busy, error, onConfirm, onClose }: {
       <p className="text-body text-ink">Their login is deleted and they can&apos;t sign in. Their old orders keep the name. This can&apos;t be undone; add them again if needed.</p>
       {error ? <FormError>{error}</FormError> : null}
     </Dialog>
+  );
+}
+
+/** After approving a distributor: which customer in accounts their orders are billed to. */
+function CustomerNote({ customer }: { customer: ApprovedCustomer | null }) {
+  if (!customer) return null;
+  if (customer.how === "failed")
+    return (
+      <Banner tone="warning" title="Not linked to a customer in accounts yet">
+        {customer.reason} Fix it, then use Customers & suppliers → ⋯ → Import website distributors.
+      </Banner>
+    );
+  const said = customer.how === "created" ? `Added to accounts as customer “${customer.name}”.` : `Linked to the customer “${customer.name}” in accounts.`;
+  return (
+    <Banner tone="success" title={said}>
+      Invoices for their website orders go to this customer.
+      {customer.notes.length ? <span className="mt-1 block">To check: {customer.notes.join("; ")}.</span> : null}
+    </Banner>
   );
 }

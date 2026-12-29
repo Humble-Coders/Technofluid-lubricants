@@ -34,7 +34,8 @@ describe("website accounts from the office app", () => {
     await adminDb.doc(`users/${self.uid}`).set({ email: "t-wa-self@technofluid.test", name: "Self Signup", role: "distributor", status: "pending", isActive: false, deleted: false });
     await rejectsWith(accounts.call("approveAccount", { kind: "distributor", id: self.uid }), "permission-denied");
     const r = await admin.call("approveAccount", { kind: "distributor", id: self.uid });
-    assert.deepEqual(r, { loginId: "t-wa-self@technofluid.test", name: "Self Signup", ownPassword: true });
+    assert.deepEqual({ ...r, customer: undefined }, { loginId: "t-wa-self@technofluid.test", name: "Self Signup", ownPassword: true, customer: undefined });
+    assert.equal(r.customer.how, "created");
     const u = (await adminDb.doc(`users/${self.uid}`).get()).data();
     assert.equal(u.status, "approved");
     assert.equal(u.isActive, true);
@@ -114,5 +115,36 @@ describe("creating a salesperson (29 Dec 2026)", () => {
     assert.ok(u.createdAt, "createdAt saved");
     await signInWith(email, "Abcdefgh23");
     await rejectsWith(admin.call("createUserByAdminCallable", { name: "Again", email, phone: "9876500009", password: "Abcdefgh23", role: "salesperson" }), "already-exists");
+  });
+});
+
+describe("approving a distributor links its customer in accounts (29 Dec 2026)", () => {
+  const entitiesOf = async (id) => (await adminDb.collection("entities").where("distributorId", "==", id).get()).docs.filter((d) => d.data().deleted !== true);
+
+  test("no customer yet: one is made from the distributor (state from the territory, Distributor prices)", async () => {
+    await adminDb.doc("distributors/t-wa-link1").set(record({ name: "Rohtak Oil House", email: "t-wa-link1@technofluid.test", phone: "9812345601", pincode: "124001", territory: { states: ["Haryana"], districts: [], cities: ["Rohtak"] } }));
+    const r = await admin.call("approveAccount", { kind: "distributor", id: "t-wa-link1", password: "Abcdefgh23" });
+    assert.equal(r.customer.how, "created");
+    const [e] = await entitiesOf("t-wa-link1");
+    assert.ok(e, "a customer is linked");
+    const c = e.data();
+    assert.equal(r.customer.entityId, e.id);
+    assert.deepEqual(c.kinds, ["customer"]);
+    assert.equal(c.name, "Rohtak Oil House");
+    assert.equal(c.address.stateCode, "06");
+    assert.equal(c.address.pincode, "124001");
+    assert.equal(c.priceTier, "Distributor");
+    assert.equal(c.deleted, false);
+  });
+
+  test("a customer with the same GSTIN that isn't linked is linked, not duplicated", async () => {
+    const gstin = "06AAACL1234M1ZO";
+    await adminDb.doc("entities/t-wa-existing").set({ name: "Jind Lubes (accounts)", nameLower: "jind lubes (accounts)", kinds: ["customer"], gstin, distributorId: null, isActive: true, deleted: false, address: { stateCode: "06" } });
+    await adminDb.doc("distributors/t-wa-link2").set(record({ name: "Jind Lubes", email: "t-wa-link2@technofluid.test", phone: "9812345602", gstNumber: gstin }));
+    const r = await admin.call("approveAccount", { kind: "distributor", id: "t-wa-link2", password: "Abcdefgh23" });
+    assert.equal(r.customer.how, "linked");
+    assert.equal(r.customer.entityId, "t-wa-existing");
+    const linked = await entitiesOf("t-wa-link2");
+    assert.deepEqual(linked.map((d) => d.id), ["t-wa-existing"]);
   });
 });

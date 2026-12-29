@@ -4,6 +4,7 @@ import {FieldValue} from "firebase-admin/firestore";
 import {HttpsError} from "firebase-functions/v2/https";
 
 import {requireRole} from "../auth/requireRole";
+import {ensureDistributorCustomer} from "../entities/distributorCustomer";
 
 /**
  * Admin approves a distributor or a dealer and sets their password (26 Dec 2026: the Admin
@@ -15,6 +16,10 @@ import {requireRole} from "../auth/requireRole";
  *
  * A distributor who signed up on the website already chose a password (their login exists):
  * they are approved without one (29 Dec 2026, office app), and the answer says so.
+ *
+ * An approved distributor is linked to its customer in accounts at once (29 Dec 2026): the
+ * one already linked, else a customer with the same GSTIN, else a new one. If that fails the
+ * approval still stands and the answer says why (Import website distributors can retry).
  */
 
 export const MIN_PASSWORD_LENGTH = 8;
@@ -50,7 +55,8 @@ export const approveAccount = onCall({region: "us-central1"}, async (request) =>
     batch.set(ref, approval, {merge: true});
     batch.set(db.collection("users").doc(id), {...approval, role: "distributor", deleted: false}, {merge: true});
     await batch.commit();
-    return {loginId: login.email ?? String(rec.email ?? ""), name: String(rec.name ?? ""), ownPassword: true};
+    const customer = await ensureDistributorCustomer(id, {uid: caller.uid, name: caller.name});
+    return {loginId: login.email ?? String(rec.email ?? ""), name: String(rec.name ?? ""), ownPassword: true, customer};
   }
   if (password.length < MIN_PASSWORD_LENGTH || /\s/.test(password)) bad(`The password needs at least ${MIN_PASSWORD_LENGTH} characters and no spaces.`, "BAD_PASSWORD");
   const email = typeof rec.email === "string" ? rec.email.trim().toLowerCase() : "";
@@ -93,5 +99,6 @@ export const approveAccount = onCall({region: "us-central1"}, async (request) =>
     createdAt: rec.createdAt ?? now, updatedAt: now,
   }, {merge: true});
   await batch.commit();
-  return {loginId: email, name, ownPassword: false};
+  const customer = kind === "distributor" ? await ensureDistributorCustomer(id, {uid: caller.uid, name: caller.name}) : null;
+  return {loginId: email, name, ownPassword: false, customer};
 });
