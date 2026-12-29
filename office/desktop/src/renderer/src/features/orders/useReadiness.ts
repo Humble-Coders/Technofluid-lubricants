@@ -19,6 +19,18 @@ export function useReadiness(orders: WebsiteOrder[]): OrderReadiness {
   return useMemo(() => {
     const pools = items.status === "ready" ? items.data.filter((i) => i.kind === "product_pool" && i.productKey) : [];
     const onHand = new Map(pools.map((p) => [p.productKey!, p.onHandMilli]));
+    // Packs already sent but not invoiced yet have left the factory, though stock only goes
+    // down with the invoice: take them off what's in stock so To make stays right.
+    for (const o of orders) {
+      for (const d of o.dispatches) {
+        if (d.invoiced) continue;
+        for (const dl of d.lines) {
+          const line = o.lines.find((l) => l.sku === dl.sku);
+          if (!line?.productKey || line.packQtyMilli <= 0) continue;
+          onHand.set(line.productKey, (onHand.get(line.productKey) ?? 0) - dl.packs * line.packQtyMilli);
+        }
+      }
+    }
     const poolName = new Map(pools.map((p) => [p.productKey!, p.printName ?? p.name]));
     const r = stockReadiness(
       // Only packs not yet sent still need stock.

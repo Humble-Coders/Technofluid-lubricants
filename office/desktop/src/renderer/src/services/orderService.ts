@@ -47,6 +47,8 @@ export interface OrderDispatch {
   by: string;
   at: Date | null;
   note: string | null;
+  /** Set once its invoice is made (the invoice takes the stock out). */
+  invoiced: boolean;
 }
 
 export interface WebsiteOrder {
@@ -131,6 +133,7 @@ export function toOrder(id: string, d: DocumentData): WebsiteOrder {
         by: nameOf(x.by) ?? "Someone",
         at: date(x.at),
         note: typeof x.note === "string" && x.note ? x.note : null,
+        invoiced: Boolean(x.invoice),
       }))
       .sort((a, b) => a.no - b.no),
     status: orderStatusOf(d.status),

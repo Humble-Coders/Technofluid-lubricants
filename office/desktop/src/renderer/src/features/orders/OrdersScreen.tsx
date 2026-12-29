@@ -16,7 +16,8 @@ type View = "open" | "very_urgent" | "ready" | "all";
 
 const VIEWS: Record<View, (o: WebsiteOrder) => boolean> = {
   open: (o) => !isClosedOrder(o.status),
-  very_urgent: (o) => !isClosedOrder(o.status) && o.urgency === "very_urgent",
+  // Urgency matters until everything has gone.
+  very_urgent: (o) => !isClosedOrder(o.status) && o.status !== "dispatched" && o.urgency === "very_urgent",
   // Packs ready and not sent yet (a whole order or part of one).
   ready: (o) => !isClosedOrder(o.status) && (o.status === "ready_to_dispatch" || o.lines.some((l) => l.readyPacks > l.sentPacks)),
   all: () => true,
@@ -163,7 +164,7 @@ export function OrdersScreen() {
                         <Td muted={closed} className="max-w-72">
                           <span className="line-clamp-2">{orderItemsText(o)}</span>
                         </Td>
-                        <Td>{closed ? null : <Badge tone={URGENCY_INFO[o.urgency].tone}>{URGENCY_INFO[o.urgency].label}</Badge>}</Td>
+                        <Td>{closed || o.status === "dispatched" ? null : <Badge tone={URGENCY_INFO[o.urgency].tone}>{URGENCY_INFO[o.urgency].label}</Badge>}</Td>
                         <Td>{ready && readiness.known ? <Badge tone={READINESS_INFO[ready].tone}>{READINESS_INFO[ready].label}</Badge> : null}</Td>
                         {showMoney ? (
                           <Td muted={closed} num>
@@ -263,7 +264,7 @@ function ToMake({ readiness, orders }: { readiness: OrderReadiness; orders: Webs
             </tbody>
           </Table>
           <p className="mt-3 text-caption text-ink-subtle">
-            Stock goes first to orders already ready to dispatch, then the most urgent, then the oldest. After you make and log a batch, these figures update by themselves.
+            In stock leaves out packs already sent but not invoiced yet. Stock goes first to orders already ready to dispatch, then the most urgent, then the oldest. After you make and log a batch, these figures update by themselves.
             {notAccepted ? ` ${notAccepted} order${notAccepted === 1 ? " is" : "s are"} not accepted yet and not counted.` : ""}
           </p>
         </>
