@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Page, PageHeader, Tabs } from "@/components/ui";
 import { useStaff } from "@/features/auth/session";
@@ -18,7 +19,9 @@ type Tab = "live" | "journal" | "history";
 export function StockScreen() {
   const { role, access } = useStaff();
   const canEdit = canEditStock(access);
-  const [tab, setTab] = useState<Tab>("live");
+  // ?tab=journal opens the daily journal straight away ("Log production" on Orders & production).
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(() => (params.get("tab") === "journal" ? "journal" : params.get("tab") === "history" ? "history" : "live"));
   const items = useStockItems();
   const products = useProducts({ withPrices: false });
   const productList = useMemo(() => (products.status === "ready" ? products.data : []), [products]);

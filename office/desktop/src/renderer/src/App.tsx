@@ -1,4 +1,4 @@
-import { createHashRouter, Outlet, RouterProvider, useLocation } from "react-router";
+import { createHashRouter, Navigate, Outlet, RouterProvider, useLocation } from "react-router";
 import { AppShell } from "@/components/layout/AppShell";
 import { Spinner } from "@/components/ui";
 import { canOpen } from "@/lib/access";
@@ -43,6 +43,9 @@ const router = createHashRouter([
   {
     element: <AppShell />,
     children: [
+      // Production is now the "To make" tab of Orders & production (29 Dec 2026); the old
+      // address still works (outside the guard, which knows only the menu's addresses).
+      { path: "production", element: <Navigate to="/orders?tab=make" replace /> },
       {
         element: <Guarded />,
         children: [
@@ -57,7 +60,6 @@ const router = createHashRouter([
           { path: "payments", element: <MoneyScreen /> },
           { path: "payments/registers/:registerId", element: <RegisterHistory /> },
           { path: "stock", element: <StockScreen /> },
-          { path: "production", element: <ComingNext title="Production" description="Log a batch: stock of the finished product goes up, raw materials go down by the recipe." /> },
           { path: "purchases", element: <PurchasesScreen /> },
           { path: "purchases/new", element: <NewPurchaseScreen /> },
           { path: "purchases/:purchaseId", element: <PurchaseDetail /> },

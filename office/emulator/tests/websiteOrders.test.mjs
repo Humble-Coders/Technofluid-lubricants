@@ -11,13 +11,16 @@ import { doc, getDoc, updateDoc, serverTimestamp } from "firebase/firestore";
 import { adminDb, as, closeClients, denied, rejectsWith, seedStaff, STAFF } from "./helpers.mjs";
 
 const ORDER = "t-web-order-1";
-let admin, accounts, dist;
+let admin, accounts, dist, stock;
 
 const giveAccounts = (extraRights) => adminDb.doc(`users/${STAFF.accounts.uid}`).update({ extraRights });
 
 before(async () => {
   await seedStaff();
-  await adminDb.doc("officeRoles/accounts").delete();
+  // Accounts gets the order rights by default (29 Dec 2026); here its role has none, so each
+  // test gives exactly the right it is about.
+  await adminDb.doc("officeRoles/accounts").set({ name: "Accounts", rights: ["sales"], saleChangeDays: 3, purchaseChangeDays: 2, deleted: false });
+  await adminDb.doc("officeRoles/supervisor").delete();
   await adminDb.doc(`orders/${ORDER}`).set({
     distributorId: STAFF.distributor.uid,
     distributorName: STAFF.distributor.name,
@@ -36,10 +39,12 @@ before(async () => {
   admin = await as("admin");
   accounts = await as("accounts");
   dist = await as("distributor");
+  stock = await as("stock");
 });
 
 after(async () => {
   await giveAccounts([]);
+  await adminDb.doc("officeRoles/accounts").delete();
   await closeClients();
 });
 
@@ -87,5 +92,20 @@ describe("website orders in the office app", () => {
     await rejectsWith(accounts.call("setOrderStatus", { orderId: ORDER, status: "accepted" }), "permission-denied", /only an admin/);
     await admin.call("setOrderStatus", { orderId: ORDER, status: "accepted", note: "Opened again" });
     assert.equal((await adminDb.doc(`orders/${ORDER}`).get()).data().status, "accepted");
+  });
+
+  test("Stock & Production moves accepted orders only through the factory steps", async () => {
+    const F = "t-web-order-factory";
+    await adminDb.doc(`orders/${F}`).set({ distributorId: "t-dist", distributorName: "Karnal Auto Spares", lines: [], status: "pending", deleted: false, createdAt: new Date() });
+    assert.equal((await getDoc(doc(stock.db, "orders", F))).exists(), true);
+    await rejectsWith(stock.call("setOrderStatus", { orderId: F, status: "in_production" }), "permission-denied", /hasn't|office/);
+    await admin.call("setOrderStatus", { orderId: F, status: "accepted" });
+    await rejectsWith(stock.call("setOrderStatus", { orderId: F, status: "cancelled", note: "no" }), "permission-denied", /In production or Ready to dispatch/);
+    await stock.call("setOrderStatus", { orderId: F, status: "in_production" });
+    await stock.call("setOrderStatus", { orderId: F, status: "ready_to_dispatch" });
+    await rejectsWith(stock.call("setOrderStatus", { orderId: F, status: "dispatched" }), "permission-denied");
+    await rejectsWith(stock.call("setOrderStatus", { orderId: F, status: "in_production" }), "permission-denied", /office/);
+    await rejectsWith(admin.call("setOrderStatus", { orderId: F, status: "partly_ready" }), "invalid-argument", /worked out from stock/);
+    await denied(updateDoc(doc(stock.db, "orders", F), { urgencyBySku: {}, urgencyUpdatedBy: { uid: "t-stock", name: "x" }, urgencyUpdatedAt: serverTimestamp(), updatedAt: serverTimestamp() }));
   });
 });

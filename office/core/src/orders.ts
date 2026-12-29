@@ -103,3 +103,112 @@ export function compareOrders(
   if (u !== 0) return u;
   return a.placedAtMs - b.placedAtMs;
 }
+
+/* ─── Stock readiness and what to make (29 Dec 2026) ──────────────────────────────
+ * Accepted orders draw on live stock (no reservation, decision #4/#5): stock goes to orders
+ * already further along first (Ready to dispatch, Invoice raised), then In production, then
+ * Accepted; within each, the most urgent, then the oldest. A line is ready when its product's
+ * stock left over covers it in full. "Partly ready" is worked out this way, never set by hand
+ * (Sharnya, 29 Dec 2026).
+ */
+
+/** Orders that still need their stock: accepted and not yet dispatched. */
+export const ORDER_STATUSES_NEEDING_STOCK: readonly OrderStatus[] = ["accepted", "in_production", "partly_ready", "ready_to_dispatch", "invoice_raised"];
+
+const STOCK_TURN: Partial<Record<OrderStatus, number>> = { invoice_raised: 0, ready_to_dispatch: 1, in_production: 2, partly_ready: 2, accepted: 3 };
+
+export interface StockOrderLine {
+  sku: string;
+  productKey: string | null;
+  productName: string;
+  packLabel: string;
+  packs: number;
+  /** One pack's content in milli base units (mL / g / milli-pieces). */
+  packQtyMilli: number;
+  baseUnit: string;
+  urgency: Urgency;
+}
+
+export interface StockOrder {
+  id: string;
+  status: OrderStatus;
+  urgency: Urgency;
+  placedAtMs: number;
+  lines: readonly StockOrderLine[];
+}
+
+export type Readiness = "ready" | "partly" | "waiting" | "unknown";
+
+export interface ProductDemand {
+  productKey: string;
+  productName: string;
+  baseUnit: string;
+  needMilli: number;
+  onHandMilli: number;
+  /** What's missing: need minus stock (never below 0). */
+  shortMilli: number;
+  urgency: Urgency;
+  orderIds: string[];
+  /** The packs asked for, by pack size. */
+  packs: { packLabel: string; packs: number }[];
+}
+
+const lineKey = (orderId: string, sku: string) => `${orderId}|${sku}`;
+export const readinessLineKey = lineKey;
+
+export function stockReadiness(
+  orders: readonly StockOrder[],
+  onHandByProductKey: ReadonlyMap<string, number>,
+): { byOrder: Map<string, Readiness>; byLine: Map<string, boolean | null>; demand: ProductDemand[] } {
+  const working = orders
+    .filter((o) => ORDER_STATUSES_NEEDING_STOCK.includes(o.status))
+    .sort((a, b) => (STOCK_TURN[a.status] ?? 9) - (STOCK_TURN[b.status] ?? 9) || compareOrders(a, b));
+  const left = new Map(onHandByProductKey);
+  const byLine = new Map<string, boolean | null>();
+  const byOrder = new Map<string, Readiness>();
+  const demand = new Map<string, ProductDemand>();
+
+  for (const o of working) {
+    let ready = 0;
+    let known = 0;
+    for (const l of o.lines) {
+      const need = l.packs * l.packQtyMilli;
+      if (!l.productKey || need <= 0) {
+        byLine.set(lineKey(o.id, l.sku), null);
+        continue;
+      }
+      known++;
+      const stock = left.get(l.productKey) ?? 0;
+      const ok = stock >= need;
+      if (ok) {
+        left.set(l.productKey, stock - need);
+        ready++;
+      }
+      byLine.set(lineKey(o.id, l.sku), ok);
+      const d = demand.get(l.productKey) ?? {
+        productKey: l.productKey,
+        productName: l.productName,
+        baseUnit: l.baseUnit,
+        needMilli: 0,
+        onHandMilli: onHandByProductKey.get(l.productKey) ?? 0,
+        shortMilli: 0,
+        urgency: "regular" as Urgency,
+        orderIds: [],
+        packs: [],
+      };
+      d.needMilli += need;
+      d.urgency = mostUrgent([d.urgency, l.urgency]);
+      if (!d.orderIds.includes(o.id)) d.orderIds.push(o.id);
+      const p = d.packs.find((x) => x.packLabel === l.packLabel);
+      if (p) p.packs += l.packs;
+      else d.packs.push({ packLabel: l.packLabel, packs: l.packs });
+      demand.set(l.productKey, d);
+    }
+    byOrder.set(o.id, known === 0 ? "unknown" : ready === o.lines.length ? "ready" : ready === 0 ? "waiting" : "partly");
+  }
+
+  // Stock below zero (more taken out than recorded in) counts as none, not as more to make.
+  const list = [...demand.values()].map((d) => ({ ...d, shortMilli: Math.max(0, d.needMilli - Math.max(0, d.onHandMilli)) }));
+  list.sort((a, b) => (b.shortMilli > 0 ? 1 : 0) - (a.shortMilli > 0 ? 1 : 0) || URGENCY_RANK[a.urgency] - URGENCY_RANK[b.urgency] || a.productName.localeCompare(b.productName));
+  return { byOrder, byLine, demand: list };
+}

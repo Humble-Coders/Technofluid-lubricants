@@ -9,6 +9,9 @@ import {ORDERS} from "./placeOrder";
 /**
  * Moves a website order along, from the office app (Sharnya, 29 Dec 2026: the website's
  * Admin side moves into the office app). Needs the "Change website orders" right; Admin has it.
+ * "Move orders through production" (Stock & Production, 29 Dec 2026) allows only the factory
+ * steps: an accepted order → In production → Ready to dispatch.
+ *  - "Partly ready" is never set by hand: the office app works it out from stock.
  *
  *  - The statuses are the ones agreed with Gaurav (26 Dec 2026), the same list as
  *    office/core/src/orders.ts and frontend/lib/orderStatus.ts.
@@ -44,6 +47,9 @@ export function statusOf(raw: unknown): OrderStatus {
 
 const isStatus = (s: unknown): s is OrderStatus => typeof s === "string" && (ORDER_STATUSES as readonly string[]).includes(s);
 const CLOSED: readonly OrderStatus[] = ["delivered", "cancelled"];
+/** The factory's steps (Move orders through production): from these, to these. */
+const FACTORY_FROM: readonly OrderStatus[] = ["accepted", "in_production", "partly_ready"];
+const FACTORY_TO: readonly OrderStatus[] = ["in_production", "ready_to_dispatch"];
 export const MAX_NOTE = 300;
 
 function bad(message: string, reason: string): never {
@@ -51,7 +57,8 @@ function bad(message: string, reason: string): never {
 }
 
 export const setOrderStatus = onCall({region: "us-central1"}, async (request) => {
-  const caller = await requireRight(request, "ordersChange");
+  const caller = await requireRight(request, "ordersChange", "ordersProduction");
+  const factoryOnly = !caller.rights.has("ordersChange");
   const data = (request.data ?? {}) as Record<string, unknown>;
   const orderId = typeof data.orderId === "string" ? data.orderId.trim() : "";
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(orderId)) bad("Choose the order.", "NO_ORDER");
@@ -60,6 +67,8 @@ export const setOrderStatus = onCall({region: "us-central1"}, async (request) =>
   const note = typeof data.note === "string" ? data.note.trim() : "";
   if (note.length > MAX_NOTE) bad(`Keep the note under ${MAX_NOTE} characters.`, "NOTE_TOO_LONG");
   if (to === "cancelled" && !note) bad("Say why the order is cancelled.", "NO_REASON");
+  if (to === "partly_ready") bad("Partly ready is worked out from stock. Choose In production or Ready to dispatch.", "AUTO_STATUS");
+  if (factoryOnly && !FACTORY_TO.includes(to)) throw new HttpsError("permission-denied", "You can mark orders In production or Ready to dispatch only.");
 
   const db = admin.firestore();
   const ref = db.collection(ORDERS).doc(orderId);
@@ -69,6 +78,9 @@ export const setOrderStatus = onCall({region: "us-central1"}, async (request) =>
     if (!snap.exists || !order || order.deleted === true) throw new HttpsError("not-found", "That order doesn't exist.");
     const from = statusOf(order.status);
     if (from === to && order.status === to) return {status: to, unchanged: true};
+    if (factoryOnly && !FACTORY_FROM.includes(from)) {
+      throw new HttpsError("permission-denied", `This order is ${LABEL[from].toLowerCase()}. Only the office can change it now.`);
+    }
     if (CLOSED.includes(from) && !caller.isAdmin) {
       throw new HttpsError("permission-denied", `This order is ${LABEL[from].toLowerCase()}. Only an Admin can change it now.`);
     }

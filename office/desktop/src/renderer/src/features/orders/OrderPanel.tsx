@@ -7,6 +7,7 @@ import {
   URGENCIES,
   URGENCY_INFO,
   canChangeOrderUrgency,
+  readinessLineKey,
   formatINR,
   isClosedOrder,
   type OrderStatus,
@@ -14,18 +15,26 @@ import {
 } from "@technofluid/core";
 import { Badge, Banner, Button, Detail, Details, Field, FormError, IconButton, Input, Section, Select, SidePanel, Table, Td, Th, Tr } from "@/components/ui";
 import { useStaff } from "@/features/auth/session";
-import { canSeePrices } from "@/lib/access";
 import { setOrderStatus, setOrderUrgency, type WebsiteOrder } from "@/services/orderService";
+import { shownStatus, useOrderAccess } from "./orderAccess";
 import { orderNo, orderTime, placedByText } from "./orderText";
+import { READINESS_INFO, type OrderReadiness } from "./useReadiness";
 
 const MAX_NOTE = 300;
 
-/** One website order: its products, moving it along, changing how soon things are needed, and its history. */
-export function OrderPanel({ order, onClose }: { order: WebsiteOrder; onClose: () => void }) {
+/**
+ * One website order: its products and their stock, moving it along, changing how soon things
+ * are needed, and its history. The factory (Move orders through production) sees products only
+ * and moves the order only through In production → Ready to dispatch.
+ */
+export function OrderPanel({ order, readiness, onClose }: { order: WebsiteOrder; readiness: OrderReadiness; onClose: () => void }) {
   const { access } = useStaff();
-  const showMoney = canSeePrices(access);
+  const { office, showMoney } = useOrderAccess();
   const canChange = access.rights.has("ordersChange");
+  const factory = !canChange && access.rights.has("ordersProduction");
   const closed = isClosedOrder(order.status);
+  const status = shownStatus(order, readiness);
+  const ready = readiness.byOrder.get(order.id);
 
   return (
     <SidePanel size="lg" label={`Order ${orderNo(order)}`} onClose={onClose}>
@@ -35,11 +44,12 @@ export function OrderPanel({ order, onClose }: { order: WebsiteOrder; onClose: (
             Order <span className="selectable num">{orderNo(order)}</span>
           </h2>
           <p className="mt-0.5 text-label text-ink-muted">
-            {order.distributorName} · placed {orderTime(order.placedAt)}
+            {office ? `${order.distributorName} · ` : ""}placed {orderTime(order.placedAt)}
           </p>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
-            <Badge tone={ORDER_STATUS_INFO[order.status].tone}>{ORDER_STATUS_INFO[order.status].label}</Badge>
+            <Badge tone={ORDER_STATUS_INFO[status].tone}>{ORDER_STATUS_INFO[status].label}</Badge>
             {closed ? null : <Badge tone={URGENCY_INFO[order.urgency].tone}>{URGENCY_INFO[order.urgency].label}</Badge>}
+            {ready && readiness.known ? <Badge tone={READINESS_INFO[ready].tone}>{READINESS_INFO[ready].label}</Badge> : null}
           </div>
         </div>
         <IconButton label="Close order" size="sm" onClick={onClose}>
@@ -50,6 +60,7 @@ export function OrderPanel({ order, onClose }: { order: WebsiteOrder; onClose: (
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 pb-6">
         {order.status === "cancelled" && order.cancelReason ? <Banner tone="danger" title="Cancelled">{order.cancelReason}</Banner> : null}
 
+        {office ? (
         <Details columns={2}>
           <Detail label="Distributor">{order.distributorName}</Detail>
           <Detail label="Placed">{placedByText(order) || "—"}</Detail>
@@ -60,26 +71,43 @@ export function OrderPanel({ order, onClose }: { order: WebsiteOrder; onClose: (
           ) : null}
           {order.urgencyUpdatedBy ? <Detail label="Needed last changed by">{order.urgencyUpdatedBy}</Detail> : null}
         </Details>
+        ) : null}
 
-        {canChange ? <StatusChange order={order} isAdmin={access.isAdmin} /> : null}
+        {canChange || factory ? <StatusChange order={order} isAdmin={access.isAdmin} factory={factory} notAllInStock={readiness.known && ready !== undefined && ready !== "ready"} /> : null}
 
-        <Products order={order} showMoney={showMoney} canChange={canChange} />
+        <Products order={order} showMoney={showMoney} canChange={canChange} readiness={readiness} />
 
-        <History order={order} />
+        <History order={order} office={office} />
       </div>
     </SidePanel>
   );
 }
 
-function StatusChange({ order, isAdmin }: { order: WebsiteOrder; isAdmin: boolean }) {
+/** Partly ready is worked out from stock; the factory has its own two steps. */
+const FACTORY_FROM: readonly OrderStatus[] = ["accepted", "in_production", "partly_ready"];
+const FACTORY_TO: readonly OrderStatus[] = ["in_production", "ready_to_dispatch"];
+const nextFor = (s: OrderStatus, factory: boolean): OrderStatus => {
+  const n = NEXT_ORDER_STATUS[s === "partly_ready" ? "in_production" : s] ?? s;
+  return factory && !FACTORY_TO.includes(n) ? "ready_to_dispatch" : n;
+};
+
+function StatusChange({ order, isAdmin, factory, notAllInStock }: { order: WebsiteOrder; isAdmin: boolean; factory: boolean; notAllInStock: boolean }) {
   const id = useId();
   const closed = isClosedOrder(order.status);
-  const [to, setTo] = useState<OrderStatus>(NEXT_ORDER_STATUS[order.status] ?? (order.status === "pending" ? "accepted" : order.status));
+  const choices = ORDER_STATUSES.filter((s) => s !== "partly_ready" && (!factory || FACTORY_TO.includes(s)));
+  const [to, setTo] = useState<OrderStatus>(nextFor(order.status, factory));
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
+  if (factory && !FACTORY_FROM.includes(order.status)) {
+    return (
+      <Banner tone="info">
+        {order.status === "pending" ? "The office hasn't accepted this order yet." : `This order is ${ORDER_STATUS_INFO[order.status].label.toLowerCase()}. The office takes it from here.`}
+      </Banner>
+    );
+  }
   if (closed && !isAdmin) {
     return (
       <Banner tone="info">
@@ -102,8 +130,7 @@ function StatusChange({ order, isAdmin }: { order: WebsiteOrder; isAdmin: boolea
       await setOrderStatus(order.id, to, note);
       setDone(`Changed to ${ORDER_STATUS_INFO[to].label}.`);
       setNote("");
-      const next = NEXT_ORDER_STATUS[to];
-      if (next) setTo(next);
+      setTo(nextFor(to, factory));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -116,7 +143,7 @@ function StatusChange({ order, isAdmin }: { order: WebsiteOrder; isAdmin: boolea
       <div className="grid grid-cols-2 gap-3">
         <Field label="New status" htmlFor={`${id}-to`}>
           <Select id={`${id}-to`} value={to} onChange={(e) => setTo(e.target.value as OrderStatus)} disabled={busy}>
-            {ORDER_STATUSES.map((s) => (
+            {choices.map((s) => (
               <option key={s} value={s} disabled={s === order.status}>
                 {ORDER_STATUS_INFO[s].label}
                 {s === order.status ? " (now)" : ""}
@@ -142,13 +169,20 @@ function StatusChange({ order, isAdmin }: { order: WebsiteOrder; isAdmin: boolea
         </Button>
         {done ? <span className="text-label text-success">{done}</span> : null}
       </div>
+      {to === "ready_to_dispatch" && notAllInStock ? (
+        <Banner tone="warning" className="mt-3">
+          Stock records say not every product for this order is in stock yet. Mark it ready only if it really is packed and ready.
+        </Banner>
+      ) : null}
       {error ? <FormError className="mt-3">{error}</FormError> : null}
-      <p className="mt-2 text-caption text-ink-subtle">The distributor sees the new status on the website straight away.</p>
+      <p className="mt-2 text-caption text-ink-subtle">
+        {factory ? "Partly ready shows by itself when some products are in stock and others aren't." : "The distributor sees the new status on the website straight away. Partly ready shows by itself from stock."}
+      </p>
     </Section>
   );
 }
 
-function Products({ order, showMoney, canChange }: { order: WebsiteOrder; showMoney: boolean; canChange: boolean }) {
+function Products({ order, showMoney, canChange, readiness }: { order: WebsiteOrder; showMoney: boolean; canChange: boolean; readiness: OrderReadiness }) {
   const { user, profile } = useStaff();
   const editable = canChange && canChangeOrderUrgency(order.status) && order.lines.length > 0;
   const saved = useMemo(() => Object.fromEntries(order.lines.map((l) => [l.sku, l.urgency])) as Record<string, Urgency>, [order.lines]);
@@ -186,6 +220,7 @@ function Products({ order, showMoney, canChange }: { order: WebsiteOrder; showMo
             <Th>Product</Th>
             <Th align="right">Packs</Th>
             <Th>Needed</Th>
+            {readiness.byOrder.has(order.id) && readiness.known ? <Th>Stock</Th> : null}
             {showMoney ? <Th align="right">Per pack</Th> : null}
             {showMoney ? <Th align="right">Amount</Th> : null}
           </tr>
@@ -218,6 +253,14 @@ function Products({ order, showMoney, canChange }: { order: WebsiteOrder; showMo
                 )}
                 {l.urgency !== l.askedUrgency ? <span className="mt-0.5 block text-caption text-ink-subtle">Asked: {URGENCY_INFO[l.askedUrgency].label}</span> : null}
               </Td>
+              {readiness.byOrder.has(order.id) && readiness.known ? (
+                <Td>
+                  {(() => {
+                    const ok = readiness.byLine.get(readinessLineKey(order.id, l.sku));
+                    return ok === true ? <Badge tone="success">In stock</Badge> : ok === false ? <Badge tone="danger">To make</Badge> : <Badge tone="neutral">Not known</Badge>;
+                  })()}
+                </Td>
+              ) : null}
               {showMoney ? <Td num>{formatINR(l.packPricePaise)}</Td> : null}
               {showMoney ? <Td num>{formatINR(l.lineTotalPaise)}</Td> : null}
             </Tr>
@@ -262,14 +305,14 @@ function Products({ order, showMoney, canChange }: { order: WebsiteOrder; showMo
   );
 }
 
-function History({ order }: { order: WebsiteOrder }) {
+function History({ order, office }: { order: WebsiteOrder; office: boolean }) {
   return (
     <Section title="History">
       <ol className="space-y-3 border-l border-line pl-4">
         <li>
           <p className="text-body font-medium text-ink">Order placed</p>
           <p className="text-caption text-ink-subtle">
-            {[placedByText(order), orderTime(order.placedAt)].filter(Boolean).join(" · ")}
+            {[office ? placedByText(order) : "", orderTime(order.placedAt)].filter(Boolean).join(" · ")}
           </p>
         </li>
         {order.history.map((h, i) => (

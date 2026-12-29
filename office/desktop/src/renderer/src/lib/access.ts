@@ -6,7 +6,6 @@ import {
   Boxes,
   Building2,
   ClipboardCheck,
-  Factory,
   LayoutDashboard,
   Package,
   ReceiptIndianRupee,
@@ -55,12 +54,11 @@ export const NAV: readonly NavItem[] = [
 
   { path: "/sales", label: "Sales & invoices", icon: ReceiptIndianRupee, rights: ["sales", "salesChange"], group: "Sales", shortcut: "2" },
   { path: "/customers", label: "Customers & suppliers", icon: Users, rights: ["customers"], group: "Sales", shortcut: "3" },
-  { path: "/orders", label: "Website orders", icon: ShoppingBag, rights: ["orders", "ordersChange"], group: "Sales" },
+  { path: "/orders", label: "Orders & production", icon: ShoppingBag, rights: ["orders", "ordersChange", "ordersProduction"], group: "Sales" },
   { path: "/website-accounts", label: "Distributors & dealers", icon: Store, rights: "admin", group: "Sales" },
 
   { path: "/products", label: "Products", icon: Package, rights: ["stockView", "products", "costs"], group: "Stock", shortcut: "4" },
   { path: "/stock", label: "Stock", icon: Boxes, rights: ["stockView", "stock"], group: "Stock", shortcut: "5" },
-  { path: "/production", label: "Production", icon: Factory, rights: ["production"], group: "Stock" },
 
   { path: "/payments", label: "Money in & out", icon: Wallet, rights: ["money"], group: "Money" },
   { path: "/purchases", label: "Suppliers & purchases", icon: Truck, rights: ["purchases", "purchasesChange"], group: "Money" },

@@ -43,11 +43,11 @@ service cloud.firestore {
     // an officeRoles/{id} an Admin made — plus its own users.extraRights. Admin holds every
     // right. Mirrors office/core/src/rights.ts (its test checks these lists agree).
     function allRights() {
-      return ["sales", "salesChange", "customers", "purchases", "purchasesChange", "money", "reports", "stockView", "prices", "stock", "production", "recipes", "products", "costs", "approvals", "orders", "ordersChange"];
+      return ["sales", "salesChange", "customers", "purchases", "purchasesChange", "money", "reports", "stockView", "prices", "stock", "production", "recipes", "products", "costs", "approvals", "orders", "ordersChange", "ordersProduction"];
     }
     function defaultRights(role) {
-      return role == "accounts" ? ["sales", "salesChange", "customers", "purchases", "purchasesChange", "money", "reports", "stockView", "prices"]
-           : role == "supervisor" ? ["stockView", "stock", "production", "recipes"]
+      return role == "accounts" ? ["sales", "salesChange", "customers", "purchases", "purchasesChange", "money", "reports", "stockView", "prices", "orders", "ordersChange"]
+           : role == "supervisor" ? ["stockView", "stock", "production", "recipes", "ordersProduction"]
            : [];
     }
     function roleRights(role) {
@@ -244,7 +244,7 @@ service cloud.firestore {
     match /orders/{orderId} {
       // Admin / supervisor / salesperson see all orders; so does an office account with
       // "See website orders" or "Change website orders" (29 Dec 2026, office app)
-      allow read: if isStaff() || hasAnyRight(["orders", "ordersChange"])
+      allow read: if isStaff() || hasAnyRight(["orders", "ordersChange", "ordersProduction"])
                   // Distributor sees only their own orders
                   || (isDistributor() && resource.data.distributorId == request.auth.uid);
 

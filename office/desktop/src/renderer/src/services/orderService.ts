@@ -17,6 +17,10 @@ export interface OrderLine {
   productName: string;
   packLabel: string;
   packs: number;
+  /** The product's stock pool, and one pack's content in milli base units (for stock checks). */
+  productKey: string | null;
+  packQtyMilli: number;
+  baseUnit: string;
   packPricePaise: number;
   lineTotalPaise: number;
   /** What was asked when ordering. */
@@ -75,6 +79,9 @@ export function toOrder(id: string, d: DocumentData): WebsiteOrder {
       productName: String(l.productName ?? sku),
       packLabel: String(l.packLabel ?? ""),
       packs: int(l.packs),
+      productKey: typeof l.productKey === "string" && l.productKey ? l.productKey : null,
+      packQtyMilli: int(l.packQtyMilli),
+      baseUnit: String(l.baseUnit ?? "L"),
       packPricePaise: int(l.packPricePaise),
       lineTotalPaise: int(l.lineTotalPaise),
       askedUrgency,
