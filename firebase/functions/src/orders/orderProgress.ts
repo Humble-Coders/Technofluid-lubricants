@@ -119,6 +119,12 @@ export const markOrderReady = onCall({region: "us-central1"}, async (request) =>
     const sent = countMap(order.dispatchedBySku);
     const ready = readyOf(order, status, lines);
     const before = {...ready};
+    // The factory's part ends once every pack still to send is ready (Sharnya, 29 Dec 2026):
+    // after that only the office can change the counts.
+    const allLeftReady = lines.some((l) => l.packs > (sent[l.sku] ?? 0)) && lines.every((l) => (ready[l.sku] ?? 0) >= l.packs || (sent[l.sku] ?? 0) >= l.packs);
+    if (allLeftReady && !caller.rights.has("ordersChange")) {
+      throw new HttpsError("failed-precondition", "Every pack left on this order is already ready. Ask the office to change it.");
+    }
     for (const l of lines) {
       if (!(l.sku in input)) continue;
       const want = input[l.sku];

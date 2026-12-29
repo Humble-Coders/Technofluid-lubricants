@@ -133,6 +133,8 @@ describe("website orders in the office app", () => {
     assert.equal((await admin.call("createDispatch", { orderId: P, requestId: "req-dispatch-2", send: { "TEST-B": 6 } })).status, "part_dispatched");
     await rejectsWith(admin.call("setOrderStatus", { orderId: P, status: "dispatched" }), "invalid-argument", /Make a dispatch/);
     await stock.call("markOrderReady", { orderId: P, ready: { "TEST-B": 10 } });
+    // Everything left is ready: the factory's part is done; only the office can change it now.
+    await rejectsWith(stock.call("markOrderReady", { orderId: P, ready: { "TEST-B": 8 } }), "failed-precondition", /Ask the office/);
     const d3 = await admin.call("createDispatch", { orderId: P, requestId: "req-dispatch-3", send: { "TEST-B": 4 } });
     assert.deepEqual(d3, { dispatchNo: 3, status: "dispatched", alreadyDone: false });
     const o = await get();

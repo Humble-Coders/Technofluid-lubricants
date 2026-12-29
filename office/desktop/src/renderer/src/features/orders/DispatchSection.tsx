@@ -61,6 +61,16 @@ export function DispatchSection({
   });
   const anyReadyToSend = order.lines.some((l) => readyNowSaved(l) > 0);
   const nextNo = order.dispatches.length + 1;
+  // The factory's part is done once every pack still to send is ready: its boxes lock.
+  const factoryOnly = canMarkReady && !canDispatch;
+  const allLeftReady = order.lines.some((l) => left(l) > 0) && order.lines.every((l) => left(l) === 0 || readyNowSaved(l) >= left(l));
+  const locked = factoryOnly && allLeftReady;
+  const editReady = canMarkReady && !locked;
+  /** Who last marked this product ready, and when (from the order's ready log). */
+  const lastReady = (sku: string) => {
+    const e = [...(order.readyLog ?? [])].reverse().find((r) => r.changes.some((c) => c.sku === sku));
+    return e ? `${e.by} · ${orderTime(e.at)}` : undefined;
+  };
 
   const saveReady = async () => {
     setBusy("ready");
@@ -158,10 +168,18 @@ export function DispatchSection({
                       )
                     }
                   />
+                  {leftNow > 0 && rSaved > 0 ? (
+                    <Row
+                      label="Of these, ready"
+                      hint={lastReady(l.sku)}
+                      value={rSaved}
+                      status={rSaved >= leftNow ? <Badge tone="success">All packed</Badge> : <Badge tone="warning">{leftNow - rSaved} still to make</Badge>}
+                    />
+                  ) : null}
                 </dl>
-                {open && leftNow > 0 && (canMarkReady || (canDispatch && rSaved > 0)) ? (
+                {open && leftNow > 0 && (editReady || (canDispatch && rSaved > 0)) ? (
                   <div className="flex flex-wrap items-end gap-4 border-t border-line-row bg-surface-alt px-4 py-3">
-                    {canMarkReady ? (
+                    {editReady ? (
                       <label className="flex flex-col gap-1">
                         <span className="text-label text-ink-muted">Ready now, of the {leftNow} left</span>
                         <span className="flex items-center gap-1.5">
@@ -200,7 +218,11 @@ export function DispatchSection({
             );
           })}
 
-          {open && canMarkReady ? (
+          {locked ? (
+            <Banner tone="success" title="Your part is done for this order">
+              Every pack left is made and marked ready. The office (Admin or Accounts) sends them as Dispatch {nextNo} and makes the invoice.
+            </Banner>
+          ) : open && editReady ? (
             <div className="flex flex-wrap items-center gap-3">
               <Button onClick={() => void saveReady()} loading={busy === "ready"} disabled={!readyChanged || readyBad || busy !== null} title={readyChanged ? undefined : "Nothing changed yet"}>
                 Save what&apos;s ready
@@ -217,7 +239,7 @@ export function DispatchSection({
             <p className="text-label text-success">{done}</p>
           ) : null}
 
-          {!canDispatch && open && anyReadyToSend ? (
+          {!canDispatch && open && anyReadyToSend && !locked ? (
             <Banner tone="info" title={`${order.lines.reduce((s, l) => s + readyNowSaved(l), 0)} packs ready to send`}>
               The office (Admin or Accounts) sends them: they make Dispatch {nextNo} on this order, then its invoice.
             </Banner>
