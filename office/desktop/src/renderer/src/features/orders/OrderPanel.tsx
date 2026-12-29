@@ -110,6 +110,8 @@ function StatusChange({ order, isAdmin, factory, notAllInStock }: { order: Websi
   const [done, setDone] = useState<string | null>(null);
 
   if (factory && !FACTORY_FROM.includes(order.status)) {
+    // Packs still to send are marked ready above; the status itself is the office's now.
+    if (order.status === "part_dispatched" || order.status === "ready_to_dispatch") return null;
     return (
       <Banner tone="info">
         {order.status === "pending" ? "The office hasn't accepted this order yet." : `This order is ${ORDER_STATUS_INFO[order.status].label.toLowerCase()}. The office takes it from here.`}

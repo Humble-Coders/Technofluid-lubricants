@@ -217,6 +217,11 @@ export function DispatchSection({
             <p className="text-label text-success">{done}</p>
           ) : null}
 
+          {!canDispatch && open && anyReadyToSend ? (
+            <Banner tone="info" title={`${order.lines.reduce((s, l) => s + readyNowSaved(l), 0)} packs ready to send`}>
+              The office (Admin or Accounts) sends them: they make Dispatch {nextNo} on this order, then its invoice.
+            </Banner>
+          ) : null}
           {canDispatch && open && anyReadyToSend ? (
             <div className="rounded-sheet border border-accent-100 bg-accent-50 p-4">
               <p className="text-title font-semibold text-ink">Dispatch {nextNo}</p>
