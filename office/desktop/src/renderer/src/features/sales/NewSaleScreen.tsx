@@ -44,6 +44,7 @@ import type { EntityRow } from "@/services/entityService";
 import type { Product } from "@/services/productService";
 import { createSale, editSale, type SaleRow } from "@/services/saleService";
 import { useOrder } from "@/hooks/useOrders";
+import { FromOrderBox } from "./FromOrderBox";
 import { newRequestId } from "@/services/stockService";
 import { ChargesEditor, chargesFromRows, rowsFromCharges, type ChargeRow } from "@/components/ChargesEditor";
 import { SearchPicker } from "./SearchPicker";
@@ -675,6 +676,10 @@ export function NewSaleScreen() {
           <Banner tone="warning" className="mt-3" title={`${srcOrder.distributorName} isn't a customer in accounts yet`}>
             Make them one first: Customers & suppliers → ⋯ → Import website distributors. Then come back to this dispatch.
           </Banner>
+        ) : null}
+
+        {!fromOrder && !changeId && customer?.distributorId && (isAdmin || access.rights.has("ordersChange")) ? (
+          <FromOrderBox key={customer.distributorId} distributorId={customer.distributorId} distributorName={customer.name} />
         ) : null}
 
         {!customer ? (

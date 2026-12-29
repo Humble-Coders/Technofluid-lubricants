@@ -191,6 +191,23 @@ export function watchOrder(orderId: string, onChange: (order: WebsiteOrder | nul
   );
 }
 
+/** One distributor's orders still being worked on (New sale → From an order), oldest first. */
+export function watchDistributorOpenOrders(distributorId: string, onChange: (orders: WebsiteOrder[]) => void, onError: (e: Error) => void): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, "orders"), where("distributorId", "==", distributorId)),
+    (snap) =>
+      onChange(
+        snap.docs
+          .map((d) => ({ id: d.id, data: d.data({ serverTimestamps: "estimate" }) }))
+          .filter((x) => x.data.deleted !== true)
+          .map((x) => toOrder(x.id, x.data))
+          .filter((o) => ["accepted", "in_production", "partly_ready", "ready_to_dispatch", "invoice_raised", "part_dispatched"].includes(o.status) && o.lines.some((l) => l.packs > l.sentPacks))
+          .sort((a, b) => (a.placedAt?.getTime() ?? 0) - (b.placedAt?.getTime() ?? 0)),
+      ),
+    onError,
+  );
+}
+
 /** Orders waiting to be accepted by the office (for Approvals). */
 export function watchPendingOrders(onChange: (orders: WebsiteOrder[]) => void, onError: (e: Error) => void): Unsubscribe {
   return onSnapshot(
