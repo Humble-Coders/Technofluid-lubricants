@@ -31,7 +31,7 @@ const MAX_NOTE = 300;
  */
 export function OrderPanel({ order, readiness, onClose }: { order: WebsiteOrder; readiness: OrderReadiness; onClose: () => void }) {
   const { access } = useStaff();
-  const { office, showMoney } = useOrderAccess();
+  const { office, showMoney, canEditStock: canLogStock } = useOrderAccess();
   const canChange = access.rights.has("ordersChange");
   const factory = !canChange && access.rights.has("ordersProduction");
   const closed = isClosedOrder(order.status);
@@ -84,7 +84,7 @@ export function OrderPanel({ order, readiness, onClose }: { order: WebsiteOrder;
         ) : null}
 
         <div id="order-ready" className="scroll-mt-4">
-        <DispatchSection order={order} readiness={readiness} canMarkReady={canChange || factory} canDispatch={canChange} canInvoice={canChange && access.rights.has("sales")} office={office} />
+        <DispatchSection order={order} readiness={readiness} canMarkReady={canChange || factory} canDispatch={canChange} canInvoice={canChange && access.rights.has("sales")} canLogProduction={canLogStock} office={office} />
         </div>
 
         {canChange || factory ? <div id="order-status" className="scroll-mt-4"><StatusChange order={order} isAdmin={access.isAdmin} factory={factory} notAllInStock={readiness.known && ready !== undefined && ready !== "ready"} /></div> : null}

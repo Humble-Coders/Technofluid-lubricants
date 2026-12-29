@@ -21,6 +21,19 @@ export function StockScreen() {
   const canEdit = canEditStock(access);
   // ?tab=journal opens the daily journal straight away ("Log production" on Orders & production).
   const [params] = useSearchParams();
+  // ?make=key:milli,key:milli&note=… — products made for an order, filled into the journal.
+  const prefill = useMemo(() => {
+    const make = params.get("make");
+    if (!make) return undefined;
+    const note = params.get("note") ?? "";
+    return make
+      .split(",")
+      .map((x) => {
+        const [productKey, milli] = x.split(":");
+        return { productKey: decodeURIComponent(productKey ?? ""), qtyMilli: Number(milli), note };
+      })
+      .filter((x) => x.productKey && Number.isFinite(x.qtyMilli) && x.qtyMilli > 0);
+  }, [params]);
   const [tab, setTab] = useState<Tab>(() => (params.get("tab") === "journal" ? "journal" : params.get("tab") === "history" ? "history" : "live"));
   const items = useStockItems();
   const products = useProducts({ withPrices: false });
@@ -60,7 +73,7 @@ export function StockScreen() {
       {tab === "live" ? (
         <LiveStock items={items} products={productList} canEdit={canEdit} />
       ) : tab === "journal" ? (
-        <DailyJournal items={itemList} products={productList} canEdit={canEdit} />
+        <DailyJournal items={itemList} products={productList} canEdit={canEdit} prefill={prefill} />
       ) : (
         <StockHistory canEdit={canEdit} />
       )}

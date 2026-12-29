@@ -1,8 +1,8 @@
 import clsx from "clsx";
-import { ReceiptIndianRupee, Truck } from "lucide-react";
+import { Factory, ReceiptIndianRupee, Truck } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { readinessLineKey } from "@technofluid/core";
+import { formatQuantity, readinessLineKey, type BaseUnit } from "@technofluid/core";
 import { Badge, Banner, Button, FormError, Input, Section } from "@/components/ui";
 import { createDispatch, markOrderReady, newDispatchRequestId, type OrderLine, type WebsiteOrder } from "@/services/orderService";
 import { orderTime } from "./orderText";
@@ -24,6 +24,7 @@ export function DispatchSection({
   canMarkReady,
   canDispatch,
   canInvoice,
+  canLogProduction,
   office,
 }: {
   order: WebsiteOrder;
@@ -31,6 +32,8 @@ export function DispatchSection({
   canMarkReady: boolean;
   canDispatch: boolean;
   canInvoice: boolean;
+  /** Can record stock (the Daily journal): offered to log what was just made. */
+  canLogProduction: boolean;
   office: boolean;
 }) {
   const navigate = useNavigate();
@@ -43,6 +46,8 @@ export function DispatchSection({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const requestId = useRef(newDispatchRequestId());
+  /** Just marked ready: what was made, to log in the Daily journal (marking ready doesn't change stock). */
+  const [made, setMade] = useState<{ productKey: string; name: string; qtyMilli: number; baseUnit: string }[] | null>(null);
 
   const left = (l: OrderLine) => l.packs - l.sentPacks;
   const readyNowSaved = (l: OrderLine) => Math.max(0, l.readyPacks - l.sentPacks);
@@ -79,6 +84,15 @@ export function DispatchSection({
     try {
       // The server keeps a total per product: what's sent plus what's ready now.
       await markOrderReady(order.id, Object.fromEntries(order.lines.map((l) => [l.sku, l.sentPacks + readyNow(l)])));
+      // Packs newly marked ready, per product stock (litres / kg), for the production reminder.
+      const byKey = new Map<string, { productKey: string; name: string; qtyMilli: number; baseUnit: string }>();
+      for (const l of order.lines) {
+        const more = readyNow(l) - readyNowSaved(l);
+        if (more <= 0 || !l.productKey || l.packQtyMilli <= 0) continue;
+        const prev = byKey.get(l.productKey);
+        byKey.set(l.productKey, { productKey: l.productKey, name: l.productName, baseUnit: l.baseUnit, qtyMilli: (prev?.qtyMilli ?? 0) + more * l.packQtyMilli });
+      }
+      setMade(byKey.size ? [...byKey.values()] : null);
       setReadyEdit({});
       setSendEdit({});
       setDone("Saved what's ready.");
@@ -218,6 +232,31 @@ export function DispatchSection({
             );
           })}
 
+          {made && canLogProduction ? (
+            <div className="rounded-sheet border border-warning-soft bg-warning-soft px-4 py-3">
+              <p className="font-semibold text-ink">Did you make these just now? Log the production</p>
+              <p className="mt-0.5 text-label text-ink-muted">
+                Marking packs ready doesn&apos;t change stock. Log what was made so stock goes up and the raw materials used come out:{" "}
+                <span className="font-medium text-ink">{made.map((m) => `${m.name} ${formatQuantity(m.qtyMilli, (m.baseUnit === "kg" || m.baseUnit === "piece" ? m.baseUnit : "L") as BaseUnit)}`).join(", ")}</span>.
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Button
+                  variant="primary"
+                  icon={<Factory />}
+                  onClick={() =>
+                    navigate(
+                      `/stock?tab=journal&make=${made.map((m) => `${encodeURIComponent(m.productKey)}:${Math.round(m.qtyMilli)}`).join(",")}&note=${encodeURIComponent(`Made for order ${order.id.slice(0, 8)}`)}`,
+                    )
+                  }
+                >
+                  Log production
+                </Button>
+                <Button variant="ghost" onClick={() => setMade(null)}>
+                  Not now (they came from stock)
+                </Button>
+              </div>
+            </div>
+          ) : null}
           {locked ? (
             <Banner tone="success" title="Your part is done for this order">
               Every pack left is made and marked ready. The office (Admin or Accounts) sends them as Dispatch {nextNo} and makes the invoice.

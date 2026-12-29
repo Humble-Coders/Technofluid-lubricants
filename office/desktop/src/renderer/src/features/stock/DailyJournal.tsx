@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { ArrowDownToLine, ArrowUpFromLine, Check, Flag, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { indiaDate, parseQuantityToMilli, type BaseUnit } from "@technofluid/core";
 import { Banner, Button, IconButton, Input, Section, Select } from "@/components/ui";
 import { useMovements } from "@/hooks/useStock";
@@ -56,7 +56,21 @@ const emptyLine = (): Draft => ({ key: nextKey++, item: null, kind: "IN", qty: "
  * it used from the recipe; the person edits, then confirms — only then is anything saved
  * (decision #20).
  */
-export function DailyJournal({ items, products, canEdit }: { items: StockItem[]; products: Product[]; canEdit: boolean }) {
+export function DailyJournal({
+  items,
+  products,
+  canEdit,
+  prefill,
+}: {
+  items: StockItem[];
+  products: Product[];
+  canEdit: boolean;
+  /**
+   * Opened from an order's "Log production" (29 Dec 2026): products made, filled in as "In"
+   * lines. The person still checks them and the raw materials before anything is saved.
+   */
+  prefill?: { productKey: string; qtyMilli: number; note: string }[];
+}) {
   const today = indiaDate();
   const [date, setDate] = useState(today);
   const [lines, setLines] = useState<Draft[]>(() => [emptyLine()]);
@@ -69,6 +83,17 @@ export function DailyJournal({ items, products, canEdit }: { items: StockItem[];
   const [review, setReview] = useState<ReviewGroup[] | null>(null);
   const [problems, setProblems] = useState<ReviewProblem[]>([]);
   const recorded = useMovements({ journalDate: date });
+  // Fill in the products made, once their stock items are known.
+  const [prefilled, setPrefilled] = useState(false);
+  useEffect(() => {
+    if (prefilled || !prefill?.length || !items.length) return;
+    const made = prefill
+      .map((p) => ({ p, item: items.find((i) => i.kind === "product_pool" && i.productKey === p.productKey) ?? null }))
+      .filter((x) => x.item && x.p.qtyMilli > 0)
+      .map(({ p, item }) => ({ key: nextKey++, item, kind: "IN" as LineKind, qty: String(Math.round(p.qtyMilli) / 1000), note: p.note.slice(0, 200) }));
+    if (made.length) setLines(made);
+    setPrefilled(true);
+  }, [prefill, items, prefilled]);
 
   const update = (key: number, patch: Partial<Draft>) => {
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
