@@ -119,6 +119,8 @@ function StatusChange({ order, isAdmin, factory, notAllInStock }: { order: Websi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  // Rarely needed (the steps above do the usual work): hidden behind a small link.
+  const [showManual, setShowManual] = useState(false);
 
   if (factory && !FACTORY_FROM.includes(order.status)) {
     // Packs still to send are marked ready above; the status itself is the office's now.
@@ -159,6 +161,14 @@ function StatusChange({ order, isAdmin, factory, notAllInStock }: { order: Websi
     }
   };
 
+  if (!showManual) {
+    return (
+      <button type="button" onClick={() => setShowManual(true)} className="text-label font-medium text-ink-muted underline-offset-2 hover:text-ink hover:underline">
+        {closed ? "Open this order again…" : "Change status by hand or cancel the order…"}
+      </button>
+    );
+  }
+
   return (
     <Section title="Change status by hand" className="mt-0!" description={closed ? "This order is closed. As an Admin you can still open it again." : undefined}>
       <div className="grid grid-cols-2 gap-3">
@@ -198,7 +208,7 @@ function StatusChange({ order, isAdmin, factory, notAllInStock }: { order: Websi
       {error ? <FormError className="mt-3">{error}</FormError> : null}
       <p className="mt-2 text-caption text-ink-subtle">
         {factory
-          ? "Ready to dispatch marks every pack ready. To mark only some, use Ready and dispatch above."
+          ? "Ready to dispatch marks every pack ready. To mark only some, use the Mark ready boxes above."
           : "The distributor sees the new status on the website straight away. Partly ready, Part dispatched and Dispatched follow the packs marked ready and the dispatches."}
       </p>
     </Section>
