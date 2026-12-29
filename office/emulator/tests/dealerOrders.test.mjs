@@ -193,3 +193,18 @@ describe("changeOrder: the placer changes or deletes an order until it's accepte
     await rejectsWith(dist.call("changeOrder", { orderId: r.orderId, action: "delete" }), "not-found");
   });
 });
+
+describe("the dealer sees their list's order progress (30 Dec 2026)", () => {
+  test("placing, accepting and marking ready copy the order's status onto the dealer list", async () => {
+    const office = await as("admin");
+    const a = doc(collection(dealerA.db, "dealerOrders"));
+    await setDoc(a, list(dealerA));
+    const r = await dist.call("placeOrder", { requestId: "t-dealer-status-0001", fromDealerOrders: [a.id], lines: [{ sku: SKU_A, packs: 2 }] });
+    const statusOf = async () => (await getDoc(doc(dealerA.db, "dealerOrders", a.id))).data().orderStatus;
+    assert.equal(await statusOf(), "pending");
+    await office.call("setOrderStatus", { orderId: r.orderId, status: "accepted" });
+    assert.equal(await statusOf(), "accepted");
+    await office.call("setOrderStatus", { orderId: r.orderId, status: "cancelled", note: "test" });
+    assert.equal(await statusOf(), "cancelled");
+  });
+});

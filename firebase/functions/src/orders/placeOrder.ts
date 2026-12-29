@@ -184,7 +184,7 @@ export const placeOrder = onCall({region: "us-central1"}, async (request) => {
       createdAt: now,
       updatedAt: now,
     });
-    fromRefs.forEach((r) => tx.update(r, {status: "accepted", orderId: orderRef.id, decidedBy: by, decidedAt: now, updatedAt: now}));
+    fromRefs.forEach((r) => tx.update(r, {status: "accepted", orderId: orderRef.id, orderStatus: "pending", orderStatusAt: now, decidedBy: by, decidedAt: now, updatedAt: now}));
     return {orderId: orderRef.id, totalPaise, alreadyDone: false};
   });
 });

@@ -19,6 +19,8 @@ export type DealerOrder = {
   note: string;
   status: "sent" | "accepted" | "declined" | "cancelled";
   orderId?: string;
+  /** The order's own status, copied by the server so the dealer sees its progress (30 Dec 2026). */
+  orderStatus?: string;
   declineReason?: string;
   createdAt?: FirestoreDateValue;
   updatedAt?: FirestoreDateValue;

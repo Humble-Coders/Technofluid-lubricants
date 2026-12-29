@@ -7,6 +7,7 @@ import {requireRight} from "../auth/rights";
 import {ORDERS} from "./placeOrder";
 import {readyChanges} from "./orderModel";
 import {requireFreeStock} from "./stockCheck";
+import {mirrorToDealerLists} from "./dealerListStatus";
 
 /**
  * Moves a website order along, from the office app (Sharnya, 29 Dec 2026: the website's
@@ -117,6 +118,7 @@ export const setOrderStatus = onCall({region: "us-central1"}, async (request) =>
       ...(to === "cancelled" ? {cancelReason: note} : {}),
       updatedAt: FieldValue.serverTimestamp(),
     });
+    mirrorToDealerLists(tx, order, to);
     return {status: to, unchanged: false};
   });
 });

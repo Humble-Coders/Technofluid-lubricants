@@ -39,6 +39,7 @@ function mapDealerOrder(d: QueryDocumentSnapshot): DealerOrder {
     note: String(x.note ?? ""),
     status: (["accepted", "declined", "cancelled"].includes(x.status) ? x.status : "sent") as DealerOrder["status"],
     orderId: x.orderId ? String(x.orderId) : undefined,
+    orderStatus: typeof x.orderStatus === "string" ? x.orderStatus : undefined,
     declineReason: x.declineReason ? String(x.declineReason) : undefined,
     createdAt: x.createdAt ?? null,
     updatedAt: x.updatedAt ?? null,

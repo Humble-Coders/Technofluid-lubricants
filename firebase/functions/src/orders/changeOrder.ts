@@ -81,7 +81,7 @@ export const changeOrder = onCall({region: "us-central1"}, async (request) => {
     });
     for (const l of listSnaps) {
       if (l.exists && l.data()?.orderId === orderId) {
-        tx.update(l.ref, {status: "sent", orderId: FieldValue.delete(), decidedBy: FieldValue.delete(), decidedAt: FieldValue.delete(), updatedAt: now});
+        tx.update(l.ref, {status: "sent", orderId: FieldValue.delete(), orderStatus: FieldValue.delete(), orderStatusAt: FieldValue.delete(), decidedBy: FieldValue.delete(), decidedAt: FieldValue.delete(), updatedAt: now});
       }
     }
     return {orderId, action, totalPaise: 0};

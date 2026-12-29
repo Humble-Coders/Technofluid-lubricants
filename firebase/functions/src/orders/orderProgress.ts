@@ -8,6 +8,7 @@ import {ORDERS} from "./placeOrder";
 import {MAX_NOTE, statusOf, type OrderStatus} from "./setOrderStatus";
 import {readyChanges} from "./orderModel";
 import {requireFreeStock} from "./stockCheck";
+import {mirrorToDealerLists} from "./dealerListStatus";
 
 /**
  * Part readiness and part dispatch of a website order (Sharnya, 29 Dec 2026: one product may be
@@ -153,6 +154,7 @@ export const markOrderReady = onCall({region: "us-central1"}, async (request) =>
       } : {}),
       updatedAt: FieldValue.serverTimestamp(),
     });
+    if (next !== status) mirrorToDealerLists(tx, order, next);
     return {status: next, readyBySku: cleanReady};
   });
 });
@@ -204,6 +206,7 @@ export const createDispatch = onCall({region: "us-central1"}, async (request) =>
       } : {}),
       updatedAt: FieldValue.serverTimestamp(),
     });
+    if (next !== status) mirrorToDealerLists(tx, order, next);
     return {dispatchNo: no, status: next, alreadyDone: false};
   });
 });
