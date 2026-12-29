@@ -103,9 +103,49 @@ describe("website orders in the office app", () => {
     await rejectsWith(stock.call("setOrderStatus", { orderId: F, status: "cancelled", note: "no" }), "permission-denied", /In production or Ready to dispatch/);
     await stock.call("setOrderStatus", { orderId: F, status: "in_production" });
     await stock.call("setOrderStatus", { orderId: F, status: "ready_to_dispatch" });
-    await rejectsWith(stock.call("setOrderStatus", { orderId: F, status: "dispatched" }), "permission-denied");
+    await rejectsWith(stock.call("setOrderStatus", { orderId: F, status: "dispatched" }), "invalid-argument", /Make a dispatch/);
+    await rejectsWith(stock.call("setOrderStatus", { orderId: F, status: "delivered" }), "permission-denied");
     await rejectsWith(stock.call("setOrderStatus", { orderId: F, status: "in_production" }), "permission-denied", /office/);
-    await rejectsWith(admin.call("setOrderStatus", { orderId: F, status: "partly_ready" }), "invalid-argument", /worked out from stock/);
+    await rejectsWith(admin.call("setOrderStatus", { orderId: F, status: "partly_ready" }), "invalid-argument", /shows by itself/);
     await denied(updateDoc(doc(stock.db, "orders", F), { urgencyBySku: {}, urgencyUpdatedBy: { uid: "t-stock", name: "x" }, urgencyUpdatedAt: serverTimestamp(), updatedAt: serverTimestamp() }));
+  });
+
+  test("part dispatch: packs ready per product, dispatches in parts, status follows", async () => {
+    const P = "t-web-order-parts";
+    await adminDb.doc(`orders/${P}`).set({
+      distributorId: "t-dist", distributorName: "Karnal Auto Spares", status: "accepted", deleted: false, createdAt: new Date(),
+      lines: [
+        { sku: "TEST-A", productName: "OIL A", packLabel: "1 L case", packs: 2, urgency: "very_urgent" },
+        { sku: "TEST-B", productName: "OIL B", packLabel: "20 L bucket", packs: 10, urgency: "regular" },
+      ],
+    });
+    const get = async () => (await adminDb.doc(`orders/${P}`).get()).data();
+    await rejectsWith(stock.call("markOrderReady", { orderId: P, ready: { "TEST-A": 3 } }), "invalid-argument", /only 2 ordered/);
+    assert.equal((await stock.call("markOrderReady", { orderId: P, ready: { "TEST-A": 2 } })).status, "partly_ready");
+    await rejectsWith(stock.call("createDispatch", { orderId: P, requestId: "req-dispatch-1", send: { "TEST-A": 2 } }), "permission-denied");
+    await rejectsWith(admin.call("createDispatch", { orderId: P, requestId: "req-dispatch-x", send: { "TEST-B": 1 } }), "invalid-argument", /only 0 ready/);
+    const d1 = await admin.call("createDispatch", { orderId: P, requestId: "req-dispatch-1", send: { "TEST-A": 2 }, note: "Very urgent part" });
+    assert.deepEqual(d1, { dispatchNo: 1, status: "part_dispatched", alreadyDone: false });
+    assert.equal((await admin.call("createDispatch", { orderId: P, requestId: "req-dispatch-1", send: { "TEST-A": 2 } })).alreadyDone, true, "a retry doesn't send twice");
+    // 6 of 10 buckets ready, then sent; the rest later.
+    await stock.call("markOrderReady", { orderId: P, ready: { "TEST-B": 6 } });
+    await rejectsWith(stock.call("markOrderReady", { orderId: P, ready: { "TEST-A": 1 } }), "invalid-argument", /already sent/);
+    assert.equal((await admin.call("createDispatch", { orderId: P, requestId: "req-dispatch-2", send: { "TEST-B": 6 } })).status, "part_dispatched");
+    await rejectsWith(admin.call("setOrderStatus", { orderId: P, status: "dispatched" }), "invalid-argument", /Make a dispatch/);
+    await stock.call("markOrderReady", { orderId: P, ready: { "TEST-B": 10 } });
+    const d3 = await admin.call("createDispatch", { orderId: P, requestId: "req-dispatch-3", send: { "TEST-B": 4 } });
+    assert.deepEqual(d3, { dispatchNo: 3, status: "dispatched", alreadyDone: false });
+    const o = await get();
+    assert.deepEqual(o.dispatchedBySku, { "TEST-A": 2, "TEST-B": 10 });
+    assert.deepEqual(o.dispatches.map((d) => [d.no, d.lines.map((l) => [l.sku, l.packs])]), [[1, [["TEST-A", 2]]], [2, [["TEST-B", 6]]], [3, [["TEST-B", 4]]]]);
+    assert.deepEqual(o.statusHistory.map((h) => h.to), ["partly_ready", "part_dispatched", "dispatched"]);
+    await rejectsWith(stock.call("markOrderReady", { orderId: P, ready: { "TEST-B": 10 } }), "failed-precondition", /closed|dispatched/);
+  });
+
+  test("Ready to dispatch marks every pack ready", async () => {
+    const R = "t-web-order-allready";
+    await adminDb.doc(`orders/${R}`).set({ distributorId: "t-dist", distributorName: "Karnal Auto Spares", status: "in_production", deleted: false, createdAt: new Date(), lines: [{ sku: "TEST-C", productName: "OIL C", packLabel: "5 L can", packs: 4, urgency: "regular" }] });
+    await stock.call("setOrderStatus", { orderId: R, status: "ready_to_dispatch" });
+    assert.deepEqual((await adminDb.doc(`orders/${R}`).get()).data().readyBySku, { "TEST-C": 4 });
   });
 });

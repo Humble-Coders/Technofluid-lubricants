@@ -11,7 +11,9 @@ import {ORDERS} from "./placeOrder";
  * Admin side moves into the office app). Needs the "Change website orders" right; Admin has it.
  * "Move orders through production" (Stock & Production, 29 Dec 2026) allows only the factory
  * steps: an accepted order → In production → Ready to dispatch.
- *  - "Partly ready" is never set by hand: the office app works it out from stock.
+ *  - Partly ready, Part dispatched and Dispatched are never set by hand: they follow the packs
+ *    marked ready and the dispatches made (orderProgress.ts). Ready to dispatch marks every pack
+ *    ready.
  *
  *  - The statuses are the ones agreed with Gaurav (26 Dec 2026), the same list as
  *    office/core/src/orders.ts and frontend/lib/orderStatus.ts.
@@ -67,7 +69,8 @@ export const setOrderStatus = onCall({region: "us-central1"}, async (request) =>
   const note = typeof data.note === "string" ? data.note.trim() : "";
   if (note.length > MAX_NOTE) bad(`Keep the note under ${MAX_NOTE} characters.`, "NOTE_TOO_LONG");
   if (to === "cancelled" && !note) bad("Say why the order is cancelled.", "NO_REASON");
-  if (to === "partly_ready") bad("Partly ready is worked out from stock. Choose In production or Ready to dispatch.", "AUTO_STATUS");
+  if (to === "partly_ready") bad("Partly ready shows by itself when some packs are marked ready.", "AUTO_STATUS");
+  if (to === "part_dispatched" || to === "dispatched") bad("Make a dispatch instead: the order shows Part dispatched or Dispatched by itself.", "AUTO_STATUS");
   if (factoryOnly && !FACTORY_TO.includes(to)) throw new HttpsError("permission-denied", "You can mark orders In production or Ready to dispatch only.");
 
   const db = admin.firestore();
@@ -85,7 +88,12 @@ export const setOrderStatus = onCall({region: "us-central1"}, async (request) =>
       throw new HttpsError("permission-denied", `This order is ${LABEL[from].toLowerCase()}. Only an Admin can change it now.`);
     }
     const by = {uid: caller.uid, name: caller.name};
+    // Ready to dispatch = every pack ready.
+    const allReady = to === "ready_to_dispatch" && Array.isArray(order.lines) ?
+      {readyBySku: Object.fromEntries(order.lines.filter((l: {sku?: unknown; packs?: unknown}) => typeof l.sku === "string" && Number.isInteger(l.packs) && (l.packs as number) > 0).map((l: {sku: string; packs: number}) => [l.sku, l.packs])), readyUpdatedAt: FieldValue.serverTimestamp(), readyUpdatedBy: by} :
+      {};
     tx.update(ref, {
+      ...allReady,
       status: to,
       statusUpdatedAt: FieldValue.serverTimestamp(),
       statusUpdatedBy: by,

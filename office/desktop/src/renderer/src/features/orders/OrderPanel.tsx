@@ -18,6 +18,7 @@ import { useStaff } from "@/features/auth/session";
 import { setOrderStatus, setOrderUrgency, type WebsiteOrder } from "@/services/orderService";
 import { shownStatus, useOrderAccess } from "./orderAccess";
 import { orderNo, orderTime, placedByText } from "./orderText";
+import { DispatchSection } from "./DispatchSection";
 import { READINESS_INFO, type OrderReadiness } from "./useReadiness";
 
 const MAX_NOTE = 300;
@@ -73,6 +74,8 @@ export function OrderPanel({ order, readiness, onClose }: { order: WebsiteOrder;
         </Details>
         ) : null}
 
+        <DispatchSection order={order} canMarkReady={canChange || factory} canDispatch={canChange} office={office} />
+
         {canChange || factory ? <StatusChange order={order} isAdmin={access.isAdmin} factory={factory} notAllInStock={readiness.known && ready !== undefined && ready !== "ready"} /> : null}
 
         <Products order={order} showMoney={showMoney} canChange={canChange} readiness={readiness} />
@@ -86,15 +89,18 @@ export function OrderPanel({ order, readiness, onClose }: { order: WebsiteOrder;
 /** Partly ready is worked out from stock; the factory has its own two steps. */
 const FACTORY_FROM: readonly OrderStatus[] = ["accepted", "in_production", "partly_ready"];
 const FACTORY_TO: readonly OrderStatus[] = ["in_production", "ready_to_dispatch"];
+const AUTO: readonly OrderStatus[] = ["partly_ready", "part_dispatched", "dispatched"];
 const nextFor = (s: OrderStatus, factory: boolean): OrderStatus => {
-  const n = NEXT_ORDER_STATUS[s === "partly_ready" ? "in_production" : s] ?? s;
+  let n = NEXT_ORDER_STATUS[s === "partly_ready" ? "in_production" : s] ?? s;
+  if (AUTO.includes(n)) n = "delivered";
   return factory && !FACTORY_TO.includes(n) ? "ready_to_dispatch" : n;
 };
 
 function StatusChange({ order, isAdmin, factory, notAllInStock }: { order: WebsiteOrder; isAdmin: boolean; factory: boolean; notAllInStock: boolean }) {
   const id = useId();
   const closed = isClosedOrder(order.status);
-  const choices = ORDER_STATUSES.filter((s) => s !== "partly_ready" && (!factory || FACTORY_TO.includes(s)));
+  // Partly ready, Part dispatched and Dispatched follow the packs marked ready and the dispatches.
+  const choices = ORDER_STATUSES.filter((s) => !AUTO.includes(s) && (!factory || FACTORY_TO.includes(s)));
   const [to, setTo] = useState<OrderStatus>(nextFor(order.status, factory));
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -176,7 +182,9 @@ function StatusChange({ order, isAdmin, factory, notAllInStock }: { order: Websi
       ) : null}
       {error ? <FormError className="mt-3">{error}</FormError> : null}
       <p className="mt-2 text-caption text-ink-subtle">
-        {factory ? "Partly ready shows by itself when some products are in stock and others aren't." : "The distributor sees the new status on the website straight away. Partly ready shows by itself from stock."}
+        {factory
+          ? "Ready to dispatch marks every pack ready. To mark only some, use Ready and dispatch above."
+          : "The distributor sees the new status on the website straight away. Partly ready, Part dispatched and Dispatched follow the packs marked ready and the dispatches."}
       </p>
     </Section>
   );
@@ -256,6 +264,7 @@ function Products({ order, showMoney, canChange, readiness }: { order: WebsiteOr
               {readiness.byOrder.has(order.id) && readiness.known ? (
                 <Td>
                   {(() => {
+                    if (l.sentPacks >= l.packs) return <Badge tone="info">Sent</Badge>;
                     const ok = readiness.byLine.get(readinessLineKey(order.id, l.sku));
                     return ok === true ? <Badge tone="success">In stock</Badge> : ok === false ? <Badge tone="danger">To make</Badge> : <Badge tone="neutral">Not known</Badge>;
                   })()}

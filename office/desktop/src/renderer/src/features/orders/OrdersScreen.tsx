@@ -17,7 +17,8 @@ type View = "open" | "very_urgent" | "ready" | "all";
 const VIEWS: Record<View, (o: WebsiteOrder) => boolean> = {
   open: (o) => !isClosedOrder(o.status),
   very_urgent: (o) => !isClosedOrder(o.status) && o.urgency === "very_urgent",
-  ready: (o) => o.status === "ready_to_dispatch",
+  // Packs ready and not sent yet (a whole order or part of one).
+  ready: (o) => !isClosedOrder(o.status) && (o.status === "ready_to_dispatch" || o.lines.some((l) => l.readyPacks > l.sentPacks)),
   all: () => true,
 };
 
@@ -109,7 +110,7 @@ export function OrdersScreen() {
               options={[
                 ["open", `Open (${count("open")})`],
                 ["very_urgent", `Very urgent (${count("very_urgent")})`],
-                ["ready", `Ready to dispatch (${count("ready")})`],
+                ["ready", `Ready to send (${count("ready")})`],
                 ["all", `All (${count("all")})`],
               ]}
             />

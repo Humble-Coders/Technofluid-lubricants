@@ -112,10 +112,10 @@ export function compareOrders(
  * (Sharnya, 29 Dec 2026).
  */
 
-/** Orders that still need their stock: accepted and not yet dispatched. */
-export const ORDER_STATUSES_NEEDING_STOCK: readonly OrderStatus[] = ["accepted", "in_production", "partly_ready", "ready_to_dispatch", "invoice_raised"];
+/** Orders that still need stock for packs not yet sent: accepted, not fully dispatched. */
+export const ORDER_STATUSES_NEEDING_STOCK: readonly OrderStatus[] = ["accepted", "in_production", "partly_ready", "ready_to_dispatch", "invoice_raised", "part_dispatched"];
 
-const STOCK_TURN: Partial<Record<OrderStatus, number>> = { invoice_raised: 0, ready_to_dispatch: 1, in_production: 2, partly_ready: 2, accepted: 3 };
+const STOCK_TURN: Partial<Record<OrderStatus, number>> = { invoice_raised: 0, ready_to_dispatch: 1, part_dispatched: 1, partly_ready: 2, in_production: 2, accepted: 3 };
 
 export interface StockOrderLine {
   sku: string;

@@ -44,6 +44,7 @@ export { saveCompanyProfile } from "./sales/company";
 export { createSale } from "./sales/createSale";
 export { placeOrder } from "./orders/placeOrder";
 export { setOrderStatus } from "./orders/setOrderStatus";
+export { markOrderReady, createDispatch } from "./orders/orderProgress";
 export { getMyPrices } from "./products/getMyPrices";
 export { editSale } from "./sales/editSale";
 export { setNextInvoiceNumber } from "./sales/invoiceNumbers";

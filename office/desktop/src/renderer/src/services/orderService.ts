@@ -23,6 +23,9 @@ export interface OrderLine {
   baseUnit: string;
   packPricePaise: number;
   lineTotalPaise: number;
+  /** Packs marked ready so far, and packs sent in dispatches (both totals, ≤ packs). */
+  readyPacks: number;
+  sentPacks: number;
   /** What was asked when ordering. */
   askedUrgency: Urgency;
   /** How soon it is needed now. */
@@ -32,6 +35,15 @@ export interface OrderLine {
 export interface OrderHistoryEntry {
   from: OrderStatus;
   to: OrderStatus;
+  by: string;
+  at: Date | null;
+  note: string | null;
+}
+
+export interface OrderDispatch {
+  id: string;
+  no: number;
+  lines: { sku: string; productName: string; packLabel: string; packs: number }[];
   by: string;
   at: Date | null;
   note: string | null;
@@ -51,6 +63,7 @@ export interface WebsiteOrder {
   discountPaise: number;
   totalPaise: number;
   fromDealerLists: { id: string; dealerName: string }[];
+  dispatches: OrderDispatch[];
   status: OrderStatus;
   urgency: Urgency;
   cancelReason: string | null;
@@ -71,6 +84,10 @@ const nameOf = (x: unknown): string | null =>
 
 export function toOrder(id: string, d: DocumentData): WebsiteOrder {
   const now = (d.urgencyBySku ?? {}) as Record<string, unknown>;
+  // Marked Ready to dispatch before packs were counted (29 Dec 2026): every pack ready.
+  const allReady = d.readyBySku === undefined && (d.status === "ready_to_dispatch" || d.status === "invoice_raised");
+  const readyBy = (d.readyBySku ?? {}) as Record<string, unknown>;
+  const sentBy = (d.dispatchedBySku ?? {}) as Record<string, unknown>;
   const lines: OrderLine[] = list(d.lines).map((l) => {
     const sku = String(l.sku ?? "");
     const askedUrgency = urgencyOf(l.urgency);
@@ -84,6 +101,9 @@ export function toOrder(id: string, d: DocumentData): WebsiteOrder {
       baseUnit: String(l.baseUnit ?? "L"),
       packPricePaise: int(l.packPricePaise),
       lineTotalPaise: int(l.lineTotalPaise),
+      // Sent packs were ready, whatever an older record says.
+      readyPacks: allReady ? int(l.packs) : Math.min(Math.max(int(readyBy[sku]), int(sentBy[sku])), int(l.packs)),
+      sentPacks: Math.min(int(sentBy[sku]), int(l.packs)),
       askedUrgency,
       urgency: sku in now ? urgencyOf(now[sku]) : askedUrgency,
     };
@@ -103,6 +123,16 @@ export function toOrder(id: string, d: DocumentData): WebsiteOrder {
     discountPaise: typeof d.discountPaise === "number" ? int(d.discountPaise) : Math.round(Number(d.discount ?? 0) * 100),
     totalPaise,
     fromDealerLists: list(d.fromDealerOrders).map((x) => ({ id: String(x.id ?? ""), dealerName: String(x.dealerName ?? "") })),
+    dispatches: list(d.dispatches)
+      .map((x) => ({
+        id: String(x.id ?? ""),
+        no: int(x.no),
+        lines: list(x.lines).map((l) => ({ sku: String(l.sku ?? ""), productName: String(l.productName ?? ""), packLabel: String(l.packLabel ?? ""), packs: int(l.packs) })),
+        by: nameOf(x.by) ?? "Someone",
+        at: date(x.at),
+        note: typeof x.note === "string" && x.note ? x.note : null,
+      }))
+      .sort((a, b) => a.no - b.no),
     status: orderStatusOf(d.status),
     urgency: mostUrgent(lines.map((l) => l.urgency)),
     cancelReason: typeof d.cancelReason === "string" ? d.cancelReason : null,
@@ -162,4 +192,25 @@ export async function setOrderUrgency(order: WebsiteOrder, urgencyBySku: Record<
   } catch (error) {
     throw new Error(await friendlyError(error));
   }
+}
+
+async function call<Req, Res>(name: string, data: Req): Promise<Res> {
+  try {
+    return (await httpsCallable<Req, Res>(functions, name)(data)).data;
+  } catch (error) {
+    throw new Error(await friendlyError(error));
+  }
+}
+
+/** How many packs of each product are ready in total (factory or office). */
+export function markOrderReady(orderId: string, ready: Record<string, number>): Promise<{ status: OrderStatus }> {
+  return call("markOrderReady", { orderId, ready });
+}
+
+export const newDispatchRequestId = () => `dsp_${crypto.randomUUID().replace(/-/g, "")}`;
+
+/** Sends ready packs now as the next numbered dispatch (office). A retry with the same id sends nothing twice. */
+export function createDispatch(orderId: string, requestId: string, send: Record<string, number>, note: string): Promise<{ dispatchNo: number; status: OrderStatus; alreadyDone: boolean }> {
+  const trimmed = note.trim();
+  return call("createDispatch", { orderId, requestId, send, ...(trimmed ? { note: trimmed } : {}) });
 }

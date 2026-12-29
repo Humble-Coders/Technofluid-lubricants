@@ -21,7 +21,14 @@ export function useReadiness(orders: WebsiteOrder[]): OrderReadiness {
     const onHand = new Map(pools.map((p) => [p.productKey!, p.onHandMilli]));
     const poolName = new Map(pools.map((p) => [p.productKey!, p.printName ?? p.name]));
     const r = stockReadiness(
-      orders.map((o) => ({ id: o.id, status: o.status, urgency: o.urgency, placedAtMs: o.placedAt?.getTime() ?? 0, lines: o.lines })),
+      // Only packs not yet sent still need stock.
+      orders.map((o) => ({
+        id: o.id,
+        status: o.status,
+        urgency: o.urgency,
+        placedAtMs: o.placedAt?.getTime() ?? 0,
+        lines: o.lines.map((l) => ({ ...l, packs: l.packs - l.sentPacks })).filter((l) => l.packs > 0),
+      })),
       onHand,
     );
     return { known: items.status === "ready", ...r, poolName };
@@ -30,7 +37,7 @@ export function useReadiness(orders: WebsiteOrder[]): OrderReadiness {
 
 export const READINESS_INFO: Record<Readiness, { label: string; tone: "success" | "warning" | "danger" | "neutral" }> = {
   ready: { label: "All in stock", tone: "success" },
-  partly: { label: "Partly ready", tone: "warning" },
+  partly: { label: "Some in stock", tone: "warning" },
   waiting: { label: "Waiting for stock", tone: "danger" },
   unknown: { label: "Stock not known", tone: "neutral" },
 };
