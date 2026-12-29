@@ -1,8 +1,6 @@
-import { X } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { Ban, RotateCcw, X } from "lucide-react";
+import { useMemo, useState } from "react";
 import {
-  NEXT_ORDER_STATUS,
-  ORDER_STATUSES,
   ORDER_STATUS_INFO,
   URGENCIES,
   URGENCY_INFO,
@@ -10,17 +8,16 @@ import {
   readinessLineKey,
   formatINR,
   isClosedOrder,
-  type OrderStatus,
   type Urgency,
 } from "@technofluid/core";
-import { Badge, Banner, Button, Detail, Details, Field, FormError, IconButton, Input, Section, Select, SidePanel, Table, Td, Th, Tr } from "@/components/ui";
+import { Badge, Banner, Button, Detail, Details, Dialog, Field, FormError, IconButton, Input, Menu, Section, Select, SidePanel, Table, Td, Th, Tr } from "@/components/ui";
 import { useStaff } from "@/features/auth/session";
 import { setOrderStatus, setOrderUrgency, type WebsiteOrder } from "@/services/orderService";
 import { shownStatus, useOrderAccess } from "./orderAccess";
 import { orderNo, orderTime, placedByText } from "./orderText";
 import { DispatchSection } from "./DispatchSection";
 import { OrderSteps } from "./OrderSteps";
-import { READINESS_INFO, type OrderReadiness } from "./useReadiness";
+import type { OrderReadiness } from "./useReadiness";
 
 const MAX_NOTE = 300;
 
@@ -36,7 +33,16 @@ export function OrderPanel({ order, readiness, onClose }: { order: WebsiteOrder;
   const factory = !canChange && access.rights.has("ordersProduction");
   const closed = isClosedOrder(order.status);
   const status = shownStatus(order, readiness);
-  const ready = readiness.byOrder.get(order.id);
+  const [cancelling, setCancelling] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const reopen = async () => {
+    setActionError(null);
+    try {
+      await setOrderStatus(order.id, "accepted", "Opened again");
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   return (
     <SidePanel size="lg" label={`Order ${orderNo(order)}`} onClose={onClose}>
@@ -51,9 +57,19 @@ export function OrderPanel({ order, readiness, onClose }: { order: WebsiteOrder;
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             <Badge tone={ORDER_STATUS_INFO[status].tone}>{ORDER_STATUS_INFO[status].label}</Badge>
             {closed ? null : <Badge tone={URGENCY_INFO[order.urgency].tone}>{URGENCY_INFO[order.urgency].label}</Badge>}
-            {ready && readiness.known ? <Badge tone={READINESS_INFO[ready].tone}>{READINESS_INFO[ready].label}</Badge> : null}
+
           </div>
         </div>
+        {!order.deletedBy && canChange && (!closed || (access.isAdmin && order.status === "cancelled")) ? (
+          <Menu
+            size="sm"
+            label="Order actions"
+            items={[
+              !closed ? { label: "Cancel order…", icon: <Ban />, danger: true, disabled: order.dispatches.length > 0, hint: order.dispatches.length ? "Packs were already sent" : undefined, onSelect: () => setCancelling(true) } : null,
+              closed && access.isAdmin && order.status === "cancelled" ? { label: "Open again", icon: <RotateCcw />, onSelect: () => void reopen() } : null,
+            ]}
+          />
+        ) : null}
         <IconButton label="Close order" size="sm" onClick={onClose}>
           <X />
         </IconButton>
@@ -69,13 +85,7 @@ export function OrderPanel({ order, readiness, onClose }: { order: WebsiteOrder;
         ) : null}
 
         {order.deletedBy ? null : (
-        <OrderSteps
-          order={order}
-          canChange={canChange}
-          canMarkReady={canChange || factory}
-          canInvoice={canChange && access.rights.has("sales")}
-          onGoTo={(part) => document.getElementById(`order-${part}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}
-        />
+        <OrderSteps order={order} canChange={canChange} />
         )}
 
         {office ? (
@@ -98,131 +108,56 @@ export function OrderPanel({ order, readiness, onClose }: { order: WebsiteOrder;
 
         )}
 
-        {!order.deletedBy && (canChange || factory) ? <div id="order-status" className="scroll-mt-4"><StatusChange order={order} isAdmin={access.isAdmin} factory={factory} notAllInStock={readiness.known && ready !== undefined && ready !== "ready"} /></div> : null}
+        {actionError ? <FormError>{actionError}</FormError> : null}
 
         <Products order={order} showMoney={showMoney} canChange={canChange} readiness={readiness} />
 
         <History order={order} office={office} />
       </div>
+      {cancelling ? <CancelDialog order={order} onClose={() => setCancelling(false)} /> : null}
     </SidePanel>
   );
 }
 
-/** Partly ready is worked out from stock; the factory has its own two steps. */
-const FACTORY_FROM: readonly OrderStatus[] = ["accepted", "in_production", "partly_ready"];
-const FACTORY_TO: readonly OrderStatus[] = ["in_production", "ready_to_dispatch"];
-const AUTO: readonly OrderStatus[] = ["partly_ready", "part_dispatched", "dispatched"];
-const nextFor = (s: OrderStatus, factory: boolean): OrderStatus => {
-  // Part dispatched: the rest goes by dispatch; nothing to suggest here.
-  if (s === "part_dispatched") return s;
-  let n = NEXT_ORDER_STATUS[s === "partly_ready" ? "in_production" : s] ?? s;
-  if (AUTO.includes(n)) n = "delivered";
-  return factory && !FACTORY_TO.includes(n) ? "ready_to_dispatch" : n;
-};
-
-function StatusChange({ order, isAdmin, factory, notAllInStock }: { order: WebsiteOrder; isAdmin: boolean; factory: boolean; notAllInStock: boolean }) {
-  const id = useId();
-  const closed = isClosedOrder(order.status);
-  // Partly ready, Part dispatched and Dispatched follow the packs marked ready and the dispatches.
-  const choices = ORDER_STATUSES.filter((s) => !AUTO.includes(s) && (!factory || FACTORY_TO.includes(s)));
-  const [to, setTo] = useState<OrderStatus>(nextFor(order.status, factory));
-  const [note, setNote] = useState("");
+/** Cancel with a reason (the distributor sees it on the website). */
+function CancelDialog({ order, onClose }: { order: WebsiteOrder; onClose: () => void }) {
+  const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
-  // Rarely needed (the steps above do the usual work): hidden behind a small link.
-  const [showManual, setShowManual] = useState(false);
-
-  if (factory && !FACTORY_FROM.includes(order.status)) {
-    // Packs still to send are marked ready above; the status itself is the office's now.
-    if (order.status === "part_dispatched" || order.status === "ready_to_dispatch") return null;
-    return (
-      <Banner tone="info">
-        {order.status === "pending" ? "The office hasn't accepted this order yet." : `This order is ${ORDER_STATUS_INFO[order.status].label.toLowerCase()}. The office takes it from here.`}
-      </Banner>
-    );
-  }
-  if (closed && !isAdmin) {
-    return (
-      <Banner tone="info">
-        This order is {ORDER_STATUS_INFO[order.status].label.toLowerCase()}. Only an Admin can change it now.
-      </Banner>
-    );
-  }
-
-  const cancelling = to === "cancelled";
-  const same = to === order.status;
   const save = async () => {
-    setError(null);
-    setDone(null);
-    if (cancelling && !note.trim()) {
-      setError("Say why the order is cancelled.");
-      return;
-    }
+    if (!reason.trim()) return setError("Say why.");
     setBusy(true);
+    setError(null);
     try {
-      await setOrderStatus(order.id, to, note);
-      setDone(`Changed to ${ORDER_STATUS_INFO[to].label}.`);
-      setNote("");
-      setTo(nextFor(to, factory));
+      await setOrderStatus(order.id, "cancelled", reason);
+      onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
-    } finally {
       setBusy(false);
     }
   };
-
-  if (!showManual) {
-    return (
-      <button type="button" onClick={() => setShowManual(true)} className="text-label font-medium text-ink-muted underline-offset-2 hover:text-ink hover:underline">
-        {closed ? "Open this order again…" : "Change status by hand or cancel the order…"}
-      </button>
-    );
-  }
-
   return (
-    <Section title="Change status by hand" className="mt-0!" description={closed ? "This order is closed. As an Admin you can still open it again." : undefined}>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="New status" htmlFor={`${id}-to`}>
-          <Select id={`${id}-to`} value={to} onChange={(e) => setTo(e.target.value as OrderStatus)} disabled={busy}>
-            {choices.map((s) => (
-              <option key={s} value={s} disabled={s === order.status}>
-                {ORDER_STATUS_INFO[s].label}
-                {s === order.status ? " (now)" : ""}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label={cancelling ? "Why is it cancelled?" : "Note"} htmlFor={`${id}-note`} optional={!cancelling}>
-          <Input
-            id={`${id}-note`}
-            value={note}
-            maxLength={MAX_NOTE}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder={cancelling ? "e.g. Distributor asked to cancel" : "e.g. Truck booked for Monday"}
-            disabled={busy}
-            invalid={cancelling && Boolean(error) && !note.trim()}
-          />
-        </Field>
-      </div>
-      <div className="mt-3 flex items-center gap-3">
-        <Button variant={cancelling ? "danger" : "primary"} onClick={save} loading={busy} disabled={same}>
-          {cancelling ? "Cancel this order" : `Change to ${ORDER_STATUS_INFO[to].label}`}
-        </Button>
-        {done ? <span className="text-label text-success">{done}</span> : null}
-      </div>
-      {to === "ready_to_dispatch" && notAllInStock ? (
-        <Banner tone="warning" className="mt-3">
-          Stock records say not every product for this order is in stock yet. Mark it ready only if it really is packed and ready.
-        </Banner>
-      ) : null}
-      {error ? <FormError className="mt-3">{error}</FormError> : null}
-      <p className="mt-2 text-caption text-ink-subtle">
-        {factory
-          ? "Ready to dispatch marks every pack ready. To mark only some, use the Mark ready boxes above."
-          : "The distributor sees the new status on the website straight away. Partly ready, Part dispatched and Dispatched follow the packs marked ready and the dispatches."}
-      </p>
-    </Section>
+    <Dialog
+      title={`Cancel order ${orderNo(order)}?`}
+      onClose={onClose}
+      busy={busy}
+      size="sm"
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>
+            Keep it
+          </Button>
+          <Button variant="danger" onClick={() => void save()} loading={busy}>
+            Cancel order
+          </Button>
+        </>
+      }
+    >
+      <Field label="Why?" htmlFor="cancel-reason">
+        <Input id="cancel-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={MAX_NOTE} placeholder="e.g. Distributor asked to cancel" autoFocus />
+      </Field>
+      {error ? <FormError>{error}</FormError> : null}
+    </Dialog>
   );
 }
 

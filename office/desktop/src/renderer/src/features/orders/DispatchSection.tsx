@@ -1,8 +1,9 @@
-import { Factory, ReceiptIndianRupee, Truck } from "lucide-react";
+import clsx from "clsx";
+import { Check, Factory, Minus, Plus, ReceiptIndianRupee, Truck } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { formatQuantity, readinessLineKey, type BaseUnit } from "@technofluid/core";
-import { Badge, Banner, Button, FormError, Input, Section, Table, Td, Th } from "@/components/ui";
+import { Badge, Button, FormError, IconButton, Input, Section } from "@/components/ui";
 import { createDispatch, markOrderReady, newDispatchRequestId, type OrderLine, type WebsiteOrder } from "@/services/orderService";
 import { orderTime } from "./orderText";
 import type { OrderReadiness } from "./useReadiness";
@@ -139,202 +140,183 @@ export function DispatchSection({
     }
   };
 
+  const readyTotal = order.lines.reduce((n, l) => n + readyNowSaved(l), 0);
+  const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
   return (
-    <Section title="Ready and dispatch" className="mt-0!" description={open ? "Mark packs ready as they're packed. Ready packs go out as a dispatch." : undefined}>
-      {order.status === "pending" ? (
-        <Banner tone="info">The office accepts the order first. Then products can be marked ready.</Banner>
-      ) : !order.lines.length ? (
-        <p className="text-body text-ink-muted">An older order without product lines.</p>
-      ) : (
-        <div className="space-y-3">
-          {/* One row per product: ordered, sent, ready of what's left, and the one box to type in. */}
-          <Table>
-            <thead>
-              <tr>
-                <Th>Product</Th>
-                <Th align="right">Ordered</Th>
-                <Th align="right">Sent</Th>
-                <Th>Ready</Th>
-                {open && editReady ? <Th align="right">Mark ready</Th> : null}
-                {open && canDispatch && anyReadyToSend ? <Th align="right">Send now</Th> : null}
-              </tr>
-            </thead>
-            <tbody>
+    <>
+      <Section title="Packs" className="mt-0!">
+        {order.status === "pending" ? (
+          <p className="text-body text-ink-muted">Accept the order first.</p>
+        ) : !order.lines.length ? (
+          <p className="text-body text-ink-muted">An older order without product lines.</p>
+        ) : (
+          <div className="space-y-3">
+            <Legend />
+            <ul className="divide-y divide-line-row rounded-sheet border border-line">
               {order.lines.map((l) => {
                 const leftNow = left(l);
                 const rSaved = readyNowSaved(l);
                 const rTyped = readyNow(l);
                 const rBad = Number.isNaN(rTyped) || rTyped < 0 || rTyped > leftNow;
-                const sTyped = sendNow(l);
-                const sBad = Number.isNaN(sTyped) || sTyped < 0 || sTyped > rSaved;
-                const stockOk = readiness.known ? readiness.byLine.get(readinessLineKey(order.id, l.sku)) : undefined;
+                // While typing, the bar shows what will be saved.
+                const shownReady = editReady && !rBad ? rTyped : rSaved;
                 return (
-                  <tr key={l.sku} className="border-b border-line-row last:border-0">
-                    <Td>
-                      <span className="font-medium text-ink">{l.productName}</span>
-                      <span className="block text-caption text-ink-muted">{l.packLabel}</span>
-                    </Td>
-                    <Td num>{l.packs}</Td>
-                    <Td num muted={l.sentPacks === 0}>
-                      {l.sentPacks || "—"}
-                    </Td>
-                    <Td>
-                      <span title={lastReady(l.sku) ? `Last marked by ${lastReady(l.sku)}` : undefined}>
-                        {leftNow === 0 ? (
-                          <Badge tone="success">All sent</Badge>
-                        ) : rSaved >= leftNow ? (
-                          <Badge tone="success">
-                            {rSaved} of {leftNow} ready
-                          </Badge>
-                        ) : rSaved > 0 ? (
-                          <Badge tone="warning">
-                            {rSaved} of {leftNow} ready
-                          </Badge>
-                        ) : (
-                          <span className="inline-flex flex-wrap gap-1.5">
-                            <Badge tone="neutral">0 of {leftNow} ready</Badge>
-                            {stockOk === true ? <Badge tone="success">In stock</Badge> : stockOk === false ? <Badge tone="danger">To make</Badge> : null}
-                          </span>
-                        )}
+                  <li key={l.sku} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-4 gap-y-2 px-4 py-3">
+                    <div className="min-w-0">
+                      <p className="font-medium text-ink">{l.productName}</p>
+                      <p className="text-caption text-ink-muted">{l.packLabel}</p>
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <PackBar total={l.packs} sent={l.sentPacks} ready={shownReady} />
+                      <span className="text-label text-ink" title={lastReady(l.sku) ? `Last marked ready by ${lastReady(l.sku)}` : undefined}>
+                        <PackCount total={l.packs} sent={l.sentPacks} ready={shownReady} />
                       </span>
-                    </Td>
-                    {open && editReady ? (
-                      <Td align="right">
-                        {leftNow > 0 ? (
-                          <Input
-                            aria-label={`Packs of ${l.productName} ${l.packLabel} ready, of ${leftNow} left`}
-                            value={l.sku in readyEdit ? readyEdit[l.sku] : String(rSaved)}
-                            onChange={(e) => setReadyEdit((x) => ({ ...x, [l.sku]: clean(e.target.value) }))}
-                            inputMode="numeric"
-                            className="num ml-auto w-20 text-right"
-                            invalid={rBad}
-                            disabled={busy !== null}
-                          />
-                        ) : null}
-                      </Td>
+                    </div>
+                    {open && editReady && leftNow > 0 ? (
+                      <Stepper
+                        label={`Packs of ${l.productName} ${l.packLabel} ready`}
+                        value={l.sku in readyEdit ? readyEdit[l.sku]! : String(rSaved)}
+                        max={leftNow}
+                        invalid={rBad}
+                        disabled={busy !== null}
+                        onChange={(v) => setReadyEdit((x) => ({ ...x, [l.sku]: v }))}
+                      />
                     ) : null}
-                    {open && canDispatch && anyReadyToSend ? (
-                      <Td align="right">
-                        {rSaved > 0 ? (
-                          <Input
-                            aria-label={`Packs of ${l.productName} ${l.packLabel} to send now`}
-                            value={l.sku in sendEdit ? sendEdit[l.sku] : String(rSaved)}
-                            onChange={(e) => setSendEdit((x) => ({ ...x, [l.sku]: clean(e.target.value) }))}
-                            inputMode="numeric"
-                            className="num ml-auto w-20 text-right"
-                            invalid={sBad}
-                            disabled={busy !== null}
-                          />
-                        ) : null}
-                      </Td>
-                    ) : null}
-                  </tr>
+                  </li>
                 );
               })}
-            </tbody>
-          </Table>
+            </ul>
 
-          {locked ? (
-            <Banner tone="success" title="Your part is done for this order">
-              Every pack left is ready. The office sends them as Dispatch {nextNo}.
-            </Banner>
-          ) : open && editReady ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="ghost"
-                onClick={() => setReadyEdit(Object.fromEntries(order.lines.filter((l) => left(l) > 0).map((l) => [l.sku, String(left(l))])))}
-                disabled={busy !== null || order.lines.every((l) => left(l) === 0 || readyNow(l) === left(l))}
-              >
-                Mark all ready
-              </Button>
-              <Button variant="primary" onClick={() => void saveReady()} loading={busy === "ready"} disabled={!readyChanged || readyBad || short.length > 0 || busy !== null} title={short.length ? "Not enough stock" : readyChanged ? undefined : "Nothing changed yet"}>
-                Save
-              </Button>
-              {Object.keys(readyEdit).length ? (
-                <Button variant="ghost" onClick={() => setReadyEdit({})} disabled={busy !== null}>
-                  Undo
+            {locked ? (
+              <p className="flex items-center gap-2 text-label font-medium text-success">
+                <Check className="size-4" aria-hidden /> All packs ready
+              </p>
+            ) : open && editReady ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="ghost"
+                  onClick={() => setReadyEdit(Object.fromEntries(order.lines.filter((l) => left(l) > 0).map((l) => [l.sku, String(left(l))])))}
+                  disabled={busy !== null || order.lines.every((l) => left(l) === 0 || readyNow(l) === left(l))}
+                >
+                  All ready
                 </Button>
-              ) : null}
-              {done ? <span className="text-label text-success">{done}</span> : null}
-              {readyBad ? <span className="text-caption text-danger">A whole number, not more than what&apos;s left.</span> : null}
-            </div>
-          ) : done ? (
-            <p className="text-label text-success">{done}</p>
-          ) : null}
+                <Button variant="primary" onClick={() => void saveReady()} loading={busy === "ready"} disabled={!readyChanged || readyBad || short.length > 0 || busy !== null}>
+                  Save
+                </Button>
+                {Object.keys(readyEdit).length ? (
+                  <Button variant="ghost" onClick={() => setReadyEdit({})} disabled={busy !== null}>
+                    Undo
+                  </Button>
+                ) : null}
+                {done ? <span className="text-label text-success">{done}</span> : null}
+              </div>
+            ) : done ? (
+              <p className="text-label text-success">{done}</p>
+            ) : null}
 
-          {!locked && open && editReady && short.length ? (
-            <div className="rounded-sheet border border-danger-soft bg-danger-soft px-4 py-3">
-              <p className="font-semibold text-danger">Not enough stock to mark these ready</p>
-              {short.map((n) => (
-                <p key={n.key} className="mt-0.5 text-label text-ink">
-                  {n.name}: {formatQuantity(n.milli, unitOf(n.unit))} needed, only {formatQuantity(n.free, unitOf(n.unit))} free in stock.
+            {!locked && open && editReady && short.length ? (
+              <div className="flex flex-wrap items-center gap-3 rounded-sheet border border-danger-soft bg-danger-soft px-4 py-2.5">
+                <p className="min-w-0 flex-1 text-label text-danger">
+                  {short.map((n) => `Not enough ${n.name}: ${formatQuantity(n.milli, unitOf(n.unit))} needed, ${formatQuantity(n.free, unitOf(n.unit))} in stock`).join(". ")}.
                 </p>
-              ))}
-              <p className="mt-1 text-label text-ink-muted">Made them just now? Log the production first, then mark them ready.</p>
-              {canLogProduction ? (
+                {canLogProduction ? (
+                  <Button
+                    size="sm"
+                    icon={<Factory />}
+                    onClick={() =>
+                      navigate(`/stock?tab=journal&make=${short.map((n) => `${encodeURIComponent(n.key)}:${Math.round(n.milli - n.free)}`).join(",")}&note=${encodeURIComponent(`Made for order ${order.id.slice(0, 8)}`)}`)
+                    }
+                  >
+                    Log production
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+
+            {made && canLogProduction ? (
+              <div className="flex flex-wrap items-center gap-3 rounded-sheet border border-warning-soft bg-warning-soft px-4 py-2.5">
+                <p className="min-w-0 flex-1 text-label text-ink">
+                  <span className="font-semibold">Made just now?</span>{" "}
+                  {made.map((m) => `${m.name} ${formatQuantity(m.qtyMilli, unitOf(m.baseUnit))}`).join(", ")}
+                </p>
                 <Button
                   size="sm"
                   variant="primary"
                   icon={<Factory />}
-                  className="mt-2"
-                  onClick={() =>
-                    navigate(`/stock?tab=journal&make=${short.map((n) => `${encodeURIComponent(n.key)}:${Math.round(n.milli - n.free)}`).join(",")}&note=${encodeURIComponent(`Made for order ${order.id.slice(0, 8)}`)}`)
-                  }
+                  onClick={() => {
+                    answer();
+                    navigate(`/stock?tab=journal&make=${made.map((m) => `${encodeURIComponent(m.productKey)}:${Math.round(m.qtyMilli)}`).join(",")}&note=${encodeURIComponent(`Made for order ${order.id.slice(0, 8)}`)}`);
+                  }}
                 >
                   Log production
                 </Button>
-              ) : null}
-            </div>
-          ) : null}
+                <Button size="sm" variant="ghost" onClick={answer}>
+                  From stock
+                </Button>
+              </div>
+            ) : null}
+            {error && busy === null && !anyReadyToSend ? <FormError>{error}</FormError> : null}
+          </div>
+        )}
+      </Section>
 
-          {made && canLogProduction ? (
-            <div className="flex flex-wrap items-center gap-3 rounded-sheet border border-warning-soft bg-warning-soft px-4 py-3">
-              <p className="min-w-0 flex-1 text-label text-ink">
-                <span className="font-semibold">Made these just now?</span> Log{" "}
-                {made.map((m) => `${m.name} ${formatQuantity(m.qtyMilli, (m.baseUnit === "kg" || m.baseUnit === "piece" ? m.baseUnit : "L") as BaseUnit)}`).join(", ")} so stock is right.
-              </p>
-              <Button
-                size="sm"
-                variant="primary"
-                icon={<Factory />}
-                onClick={() => {
-                  answer();
-                  navigate(`/stock?tab=journal&make=${made.map((m) => `${encodeURIComponent(m.productKey)}:${Math.round(m.qtyMilli)}`).join(",")}&note=${encodeURIComponent(`Made for order ${order.id.slice(0, 8)}`)}`);
-                }}
-              >
-                Log production
-              </Button>
-              <Button size="sm" variant="ghost" onClick={answer}>
-                No, from stock
-              </Button>
-            </div>
-          ) : null}
+      {order.lines.length && order.status !== "pending" ? (
+        <Section title="Dispatches">
+          <div className="space-y-2">
+            {open && anyReadyToSend ? (
+              <div className="rounded-sheet border border-accent bg-accent-50 p-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Truck className="size-4 text-accent" aria-hidden />
+                  <span className="font-semibold text-ink">Dispatch {nextNo}</span>
+                  <Badge tone="info">Ready to send · {plural(readyTotal, "pack")}</Badge>
+                </div>
+                <ul className="mt-2 space-y-1.5">
+                  {order.lines
+                    .filter((l) => readyNowSaved(l) > 0)
+                    .map((l) => {
+                      const rSaved = readyNowSaved(l);
+                      const sTyped = sendNow(l);
+                      const sBad = Number.isNaN(sTyped) || sTyped < 0 || sTyped > rSaved;
+                      return (
+                        <li key={l.sku} className="flex items-center gap-3 text-body">
+                          <span className="min-w-0 flex-1">
+                            {l.productName} <span className="text-ink-muted">· {l.packLabel}</span>
+                          </span>
+                          {canDispatch ? (
+                            <Stepper
+                              label={`Packs of ${l.productName} ${l.packLabel} to send`}
+                              value={l.sku in sendEdit ? sendEdit[l.sku]! : String(rSaved)}
+                              max={rSaved}
+                              invalid={sBad}
+                              disabled={busy !== null}
+                              onChange={(v) => setSendEdit((x) => ({ ...x, [l.sku]: v }))}
+                            />
+                          ) : (
+                            <span className="num font-medium text-ink">× {rSaved}</span>
+                          )}
+                        </li>
+                      );
+                    })}
+                </ul>
+                {canDispatch ? (
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <Input aria-label="Dispatch note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="Truck no. (optional)" className="min-w-44 flex-1" disabled={busy !== null} />
+                    <Button variant="primary" icon={<Truck />} onClick={() => void dispatch()} loading={busy === "dispatch"} disabled={sendTotal === 0 || sendBad || busy !== null}>
+                      Send {plural(sendTotal, "pack")}
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="mt-2 text-label text-ink-muted">Waiting to be sent</p>
+                )}
+                {error ? <FormError className="mt-2">{error}</FormError> : null}
+              </div>
+            ) : null}
 
-          {!canDispatch && open && anyReadyToSend && !locked ? (
-            <p className="text-label text-ink-muted">
-              {order.lines.reduce((s, l) => s + readyNowSaved(l), 0)} packs ready. The office sends them as Dispatch {nextNo}.
-            </p>
-          ) : null}
-          {canDispatch && open && anyReadyToSend ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Input aria-label="Dispatch note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="Note, e.g. truck number (optional)" className="min-w-56 flex-1" disabled={busy !== null} />
-              <Button variant="primary" icon={<Truck />} onClick={() => void dispatch()} loading={busy === "dispatch"} disabled={sendTotal === 0 || sendBad || busy !== null}>
-                Send as Dispatch {nextNo} ({sendTotal} pack{sendTotal === 1 ? "" : "s"})
-              </Button>
-              {sendBad ? <p className="w-full text-caption text-danger">Send only packs that are ready and not sent yet.</p> : null}
-            </div>
-          ) : null}
-          {error ? <FormError>{error}</FormError> : null}
-        </div>
-      )}
-
-      {order.dispatches.length ? (
-        <div className="mt-5 space-y-2">
-          <p className="text-label font-medium text-ink">Dispatches</p>
-          {order.dispatches.map((d) => (
-            <div key={d.id} className="rounded-control border border-line px-3 py-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-body font-semibold text-ink">Dispatch {d.no}</span>
+            {order.dispatches.map((d) => (
+              <div key={d.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-sheet border border-line px-4 py-2.5">
+                <Check className="size-4 text-success" aria-hidden />
+                <span className="font-semibold text-ink">Dispatch {d.no}</span>
                 <span className="text-caption text-ink-subtle">
                   {orderTime(d.at)}
                   {office ? ` · ${d.by}` : ""}
@@ -349,21 +331,107 @@ export function DispatchSection({
                       <Badge tone="success">Invoice {d.invoice.invoiceNo}</Badge>
                     )
                   ) : canInvoice ? (
-                    <Button size="sm" icon={<ReceiptIndianRupee />} onClick={() => navigate(`/sales/new?order=${encodeURIComponent(order.id)}&dispatch=${encodeURIComponent(d.id)}`)}>
+                    <Button size="sm" variant="primary" icon={<ReceiptIndianRupee />} onClick={() => navigate(`/sales/new?order=${encodeURIComponent(order.id)}&dispatch=${encodeURIComponent(d.id)}`)}>
                       Make invoice
                     </Button>
                   ) : (
-                    <Badge tone="neutral">Invoice not made yet</Badge>
+                    <Badge tone="neutral">No invoice yet</Badge>
                   )}
                 </span>
+                <p className="w-full text-label text-ink">{d.lines.map((x) => `${x.productName} · ${x.packLabel} × ${x.packs}`).join(", ")}</p>
+                {d.note ? <p className="selectable w-full text-caption text-ink-muted">“{d.note}”</p> : null}
               </div>
-              <p className="mt-1 text-label text-ink">{d.lines.map((x) => `${x.productName} ${x.packLabel} × ${x.packs}`).join(", ")}</p>
-              {d.note ? <p className="selectable mt-0.5 text-caption text-ink-muted">“{d.note}”</p> : null}
-            </div>
-          ))}
-        </div>
+            ))}
+
+            {!anyReadyToSend && order.dispatches.length === 0 ? <p className="text-label text-ink-muted">Nothing ready to send yet.</p> : null}
+          </div>
+        </Section>
       ) : null}
-    </Section>
+    </>
+  );
+}
+
+/* ── Small pieces ─────────────────────────────────────────────────────────────────────── */
+
+/** Sent · Ready · To make, as the bars colour them. */
+function Legend() {
+  return (
+    <div className="flex flex-wrap items-center gap-4 text-caption text-ink-muted">
+      <span className="inline-flex items-center gap-1.5">
+        <span className="size-2.5 rounded-sm bg-success-fill" /> Sent
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <span className="size-2.5 rounded-sm bg-info" /> Ready
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <span className="size-2.5 rounded-sm border border-line-strong bg-surface" /> To make
+      </span>
+    </div>
+  );
+}
+
+/** One block per pack (up to 24; a long order shows the same as a bar). */
+function PackBar({ total, sent, ready }: { total: number; sent: number; ready: number }) {
+  const s = Math.min(sent, total);
+  const r = Math.min(Math.max(ready, 0), total - s);
+  if (total <= 24) {
+    return (
+      <span className="flex gap-0.5" aria-hidden>
+        {Array.from({ length: total }, (_, i) => (
+          <span key={i} className={clsx("h-3 w-3 rounded-sm", i < s ? "bg-success-fill" : i < s + r ? "bg-info" : "border border-line-strong bg-surface")} />
+        ))}
+      </span>
+    );
+  }
+  return (
+    <span className="flex h-3 w-52 overflow-hidden rounded-sm border border-line-strong bg-surface" aria-hidden>
+      <span className="bg-success-fill" style={{ width: `${(s / total) * 100}%` }} />
+      <span className="bg-info" style={{ width: `${(r / total) * 100}%` }} />
+    </span>
+  );
+}
+
+/** "All 2 ready", "1 ready · 1 to make", "2 sent", in as few words as possible. */
+function PackCount({ total, sent, ready }: { total: number; sent: number; ready: number }) {
+  const s = Math.min(sent, total);
+  const r = Math.min(Math.max(ready, 0), total - s);
+  const make = total - s - r;
+  if (s >= total) return <span className="font-medium text-success">All {total} sent</span>;
+  const parts: React.ReactNode[] = [];
+  if (s) parts.push(<span key="s" className="text-success">{s} sent</span>);
+  if (make === 0) parts.push(<span key="r" className="font-medium text-info">{s ? `rest ready (${r})` : `All ${r} ready`}</span>);
+  else {
+    if (r) parts.push(<span key="r" className="text-info">{r} ready</span>);
+    parts.push(<span key="m" className="text-ink-muted">{make} to make</span>);
+  }
+  return (
+    <>
+      {parts.map((p, i) => (
+        <span key={i}>
+          {i ? <span className="text-ink-faint"> · </span> : null}
+          {p}
+        </span>
+      ))}
+      <span className="text-ink-faint"> of {total}</span>
+    </>
+  );
+}
+
+/** − [n] + for a pack count, 0…max. */
+function Stepper({ label, value, max, invalid, disabled, onChange }: { label: string; value: string; max: number; invalid?: boolean; disabled?: boolean; onChange: (v: string) => void }) {
+  const n = toInt(value);
+  const set = (v: number) => onChange(String(Math.min(max, Math.max(0, v))));
+  return (
+    <span className="inline-flex items-center gap-1">
+      <IconButton label={`Fewer: ${label}`} size="sm" variant="secondary" onClick={() => set((Number.isNaN(n) ? 0 : n) - 1)} disabled={disabled || !(n > 0)}>
+        <Minus />
+      </IconButton>
+      <Input aria-label={label} value={value} onChange={(e) => onChange(clean(e.target.value))} inputMode="numeric" className="num w-14 text-center" invalid={invalid} disabled={disabled} />
+      <IconButton label={`More: ${label}`} size="sm" variant="secondary" onClick={() => set((Number.isNaN(n) ? 0 : n) + 1)} disabled={disabled || n >= max}>
+        <Plus />
+      </IconButton>
+      <span className="text-caption text-ink-subtle">/ {max}</span>
+    </span>
   );
 }
 
