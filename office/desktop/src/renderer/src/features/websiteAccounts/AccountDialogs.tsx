@@ -260,10 +260,11 @@ export function SalespersonDialog({ person, distributorCount, onClose }: { perso
   const [name, setName] = useState(person?.name ?? "");
   const [phone, setPhone] = useState(person?.phone ?? "");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState(suggestPassword);
   const [errors, setErrors] = useState<DetailErrors>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [created, setCreated] = useState<string | null>(null);
+  const [created, setCreated] = useState<{ name: string; phone: string; email: string; password: string } | null>(null);
   const [removing, setRemoving] = useState(false);
   const actions = useAccountActions("salesperson", person?.id ?? null, onClose);
   const changed = creating || name.trim() !== person.name || (mobileOf(phone) ?? phone) !== person.phone;
@@ -275,13 +276,14 @@ export function SalespersonDialog({ person, distributorCount, onClose }: { perso
     if (!name.trim()) errs.name = "Name is required.";
     if (!phone.trim()) errs.phone = "Mobile number is required.";
     if (Object.keys(errs).length || !r.ok) return setErrors(errs);
+    if (creating && !passwordOk(password)) return setError("Choose a password of at least 8 characters, no spaces.");
     setErrors({});
     setBusy(true);
     setError(null);
     try {
       if (creating) {
-        await addSalesperson({ name: r.value.name, email: r.value.email, phone: r.value.phone });
-        setCreated(r.value.email);
+        await addSalesperson({ name: r.value.name, email: r.value.email, phone: r.value.phone, password });
+        setCreated({ name: r.value.name, phone: r.value.phone, email: r.value.email, password });
         setBusy(false);
       } else {
         await updateSalesperson(person.id, { name: r.value.name, phone: r.value.phone });
@@ -296,10 +298,8 @@ export function SalespersonDialog({ person, distributorCount, onClose }: { perso
 
   if (created) {
     return (
-      <Dialog title="Salesperson created" onClose={onClose} size="md" footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
-        <Banner tone="success" title="Their login is ready">
-          A link to set their password has been emailed to {created}. They sign in on the website with this email.
-        </Banner>
+      <Dialog title="Salesperson created" subtitle="Send the login on WhatsApp" onClose={onClose} size="md" footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
+        <LoginMessage name={created.name} phone={created.phone} loginId={created.email} password={created.password} />
       </Dialog>
     );
   }
@@ -310,7 +310,7 @@ export function SalespersonDialog({ person, distributorCount, onClose }: { perso
   return (
     <Dialog
       title={creating ? "Create Salesperson" : person.name}
-      subtitle={creating ? "They get an email to set their own password." : `${person.email} · ${distributorCount} distributor${distributorCount === 1 ? "" : "s"} added`}
+      subtitle={creating ? "Set their password here; you get a message to send them on WhatsApp." : `${person.email} · ${distributorCount} distributor${distributorCount === 1 ? "" : "s"} added`}
       onClose={onClose}
       busy={busy || actions.busy}
       size="md"
@@ -338,6 +338,7 @@ export function SalespersonDialog({ person, distributorCount, onClose }: { perso
           <Input id="sp-email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@company.com" type="email" autoComplete="off" spellCheck={false} invalid={Boolean(errors.email)} />
         </Field>
       ) : null}
+      {creating ? <PasswordField id="sp-password" value={password} onChange={setPassword} help="A strong password is suggested; you can type your own. They sign in on the website with their email and this password." /> : null}
       {error || actions.error ? <FormError>{error ?? actions.error}</FormError> : null}
     </Dialog>
   );

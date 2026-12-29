@@ -2,8 +2,7 @@ import { FirebaseError } from "firebase/app";
 import { collection, doc, getDoc, getDocs, limit, onSnapshot, query, serverTimestamp, setDoc, where, writeBatch, type DocumentData, type Unsubscribe } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { mobileOf, segmentOf, type AccountDetails, type DistributorSegment } from "@technofluid/core";
-import { sendPasswordResetEmail } from "firebase/auth";
-import { auth, db, functions } from "@/lib/firebase";
+import { db, functions } from "@/lib/firebase";
 import { logError } from "@/lib/log";
 import { friendlyError } from "./callErrors";
 
@@ -373,11 +372,10 @@ export async function updateDealer(d: WebsiteDealer, v: AccountDetails): Promise
  * A salesperson's login, as on the website: made with a random password nobody sees, then a link
  * to set their own password is emailed to them.
  */
-export async function addSalesperson(v: { name: string; email: string; phone: string }): Promise<string> {
+/** Makes a salesperson's login with the password the Admin chose (sent to them on WhatsApp). */
+export async function addSalesperson(v: { name: string; email: string; phone: string; password: string }): Promise<string> {
   try {
-    const password = `${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}A1!`;
-    const { data } = await httpsCallable<Record<string, string>, { uid: string }>(functions, "createUserByAdminCallable")({ ...v, password, role: "salesperson" });
-    await sendPasswordResetEmail(auth, v.email);
+    const { data } = await httpsCallable<Record<string, string>, { uid: string }>(functions, "createUserByAdminCallable")({ ...v, role: "salesperson" });
     return data.uid;
   } catch (e) {
     if (e instanceof FirebaseError && e.code === "functions/already-exists") throw new Error("That email already has a login. Use another email.");

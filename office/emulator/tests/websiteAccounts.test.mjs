@@ -100,3 +100,19 @@ describe("GST lookup keys (29 Dec 2026)", () => {
     await adminDb.doc("admin_settings_private/gst").delete();
   });
 });
+
+describe("creating a salesperson (29 Dec 2026)", () => {
+  test("an Admin makes the login with the password they chose; it signs in", async () => {
+    const email = "t-wa-newsales@technofluid.test";
+    await rejectsWith(accounts.call("createUserByAdminCallable", { name: "No Right", email, phone: "9876500009", password: "Abcdefgh23", role: "salesperson" }), "permission-denied");
+    const r = await admin.call("createUserByAdminCallable", { name: "New Sales", email, phone: "9876500009", password: "Abcdefgh23", role: "salesperson" });
+    const u = (await adminDb.doc(`users/${r.uid}`).get()).data();
+    assert.equal(u.role, "salesperson");
+    assert.equal(u.status, "approved");
+    assert.equal(u.isActive, true);
+    assert.equal(u.deleted, false);
+    assert.ok(u.createdAt, "createdAt saved");
+    await signInWith(email, "Abcdefgh23");
+    await rejectsWith(admin.call("createUserByAdminCallable", { name: "Again", email, phone: "9876500009", password: "Abcdefgh23", role: "salesperson" }), "already-exists");
+  });
+});

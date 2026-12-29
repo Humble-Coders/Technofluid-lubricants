@@ -1,4 +1,5 @@
 import * as admin from "firebase-admin";
+import {FieldValue} from "firebase-admin/firestore";
 import {onCall} from "../logging/log";
 import {HttpsError} from "firebase-functions/v2/https";
 import { defineSecret } from "firebase-functions/params";
@@ -80,7 +81,7 @@ async function writeToCache(
     .doc(gstNumber)
     .set({
       ...data,
-      cachedAt: admin.firestore.FieldValue.serverTimestamp(),
+      cachedAt: FieldValue.serverTimestamp(),
     });
 }
 
