@@ -1,5 +1,6 @@
 import { createHashRouter, Navigate, Outlet, RouterProvider, useLocation } from "react-router";
 import { AppShell } from "@/components/layout/AppShell";
+import { ScreenError } from "@/components/ScreenError";
 import { Spinner } from "@/components/ui";
 import { canOpen } from "@/lib/access";
 import { BlockedScreen } from "@/features/auth/BlockedScreen";
@@ -49,6 +50,8 @@ const router = createHashRouter([
       { path: "production", element: <Navigate to="/orders?tab=make" replace /> },
       {
         element: <Guarded />,
+        // A crash in one screen keeps the menu and shows a plain message (never the raw error page).
+        errorElement: <ScreenError />,
         children: [
           { index: true, element: <DashboardScreen /> },
           { path: "products", element: <ProductsScreen /> },

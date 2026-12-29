@@ -325,10 +325,11 @@ type HistoryItem =
  */
 function History({ order, office }: { order: WebsiteOrder; office: boolean }) {
   const items: HistoryItem[] = [];
-  for (const h of order.history) {
+  // Older data (or a screen opened before an update) may lack these lists: treat as empty.
+  for (const h of order.history ?? []) {
     items.push({ kind: "status", at: h.at?.getTime() ?? 0, title: `${ORDER_STATUS_INFO[h.from].label} → ${ORDER_STATUS_INFO[h.to].label}`, who: h.by, when: h.at, note: h.note && !/^Dispatch \d+$|^Packs marked ready$/.test(h.note) ? h.note : null });
   }
-  for (const r of order.readyLog) {
+  for (const r of order.readyLog ?? []) {
     items.push({
       kind: "ready",
       at: (r.at?.getTime() ?? 0) - 1,
@@ -338,7 +339,7 @@ function History({ order, office }: { order: WebsiteOrder; office: boolean }) {
     });
   }
   const sentSoFar = new Map<string, number>();
-  for (const d of order.dispatches) {
+  for (const d of order.dispatches ?? []) {
     for (const l of d.lines) sentSoFar.set(l.sku, (sentSoFar.get(l.sku) ?? 0) + l.packs);
     const left = order.lines.map((l) => ({ l, left: l.packs - (sentSoFar.get(l.sku) ?? 0) })).filter((x) => x.left > 0);
     items.push({
