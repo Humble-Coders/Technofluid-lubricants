@@ -60,8 +60,15 @@ export function OrderPanel({ order, readiness, onClose }: { order: WebsiteOrder;
       </div>
 
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 pb-6">
-        {order.status === "cancelled" && order.cancelReason ? <Banner tone="danger" title="Cancelled">{order.cancelReason}</Banner> : null}
+        {order.deletedBy ? (
+          <Banner tone="warning" title={`Deleted by ${order.deletedBy}`}>
+            They deleted it before it was accepted. It isn&apos;t made or sent; it&apos;s kept here for the record only.
+          </Banner>
+        ) : order.status === "cancelled" && order.cancelReason ? (
+          <Banner tone="danger" title="Cancelled">{order.cancelReason}</Banner>
+        ) : null}
 
+        {order.deletedBy ? null : (
         <OrderSteps
           order={order}
           canChange={canChange}
@@ -69,6 +76,7 @@ export function OrderPanel({ order, readiness, onClose }: { order: WebsiteOrder;
           canInvoice={canChange && access.rights.has("sales")}
           onGoTo={(part) => document.getElementById(`order-${part}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}
         />
+        )}
 
         {office ? (
         <Details columns={2}>
@@ -83,11 +91,14 @@ export function OrderPanel({ order, readiness, onClose }: { order: WebsiteOrder;
         </Details>
         ) : null}
 
+        {order.deletedBy ? null : (
         <div id="order-ready" className="scroll-mt-4">
         <DispatchSection order={order} readiness={readiness} canMarkReady={canChange || factory} canDispatch={canChange} canInvoice={canChange && access.rights.has("sales")} canLogProduction={canLogStock} office={office} />
         </div>
 
-        {canChange || factory ? <div id="order-status" className="scroll-mt-4"><StatusChange order={order} isAdmin={access.isAdmin} factory={factory} notAllInStock={readiness.known && ready !== undefined && ready !== "ready"} /></div> : null}
+        )}
+
+        {!order.deletedBy && (canChange || factory) ? <div id="order-status" className="scroll-mt-4"><StatusChange order={order} isAdmin={access.isAdmin} factory={factory} notAllInStock={readiness.known && ready !== undefined && ready !== "ready"} /></div> : null}
 
         <Products order={order} showMoney={showMoney} canChange={canChange} readiness={readiness} />
 
@@ -338,6 +349,7 @@ function Products({ order, showMoney, canChange, readiness }: { order: WebsiteOr
 
 type HistoryItem =
   | { kind: "status"; at: number; title: string; who: string; when: Date | null; note: string | null }
+  | { kind: "changed"; at: number; title: string; who: string; when: Date | null; lines: string[]; note?: null }
   | { kind: "ready"; at: number; who: string; when: Date | null; lines: string[]; note?: null }
   | { kind: "dispatch"; at: number; title: string; who: string; when: Date | null; lines: string[]; note: string | null };
 
@@ -350,6 +362,9 @@ function History({ order, office }: { order: WebsiteOrder; office: boolean }) {
   // Older data (or a screen opened before an update) may lack these lists: treat as empty.
   for (const h of order.history ?? []) {
     items.push({ kind: "status", at: h.at?.getTime() ?? 0, title: `${ORDER_STATUS_INFO[h.from].label} → ${ORDER_STATUS_INFO[h.to].label}`, who: h.by, when: h.at, note: h.note && !/^Dispatch \d+$|^Packs marked ready$/.test(h.note) ? h.note : null });
+  }
+  for (const c of order.changes ?? []) {
+    items.push({ kind: "changed", at: c.at?.getTime() ?? 0, title: "Order changed by whoever placed it", who: c.by, when: c.at, lines: [`Now: ${c.after}`] });
   }
   for (const r of order.readyLog ?? []) {
     items.push({

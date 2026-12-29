@@ -81,6 +81,10 @@ export interface WebsiteOrder {
   urgency: Urgency;
   cancelReason: string | null;
   history: OrderHistoryEntry[];
+  /** Deleted by whoever placed it before it was accepted (kept, cancelled; 29 Dec 2026). */
+  deletedBy: string | null;
+  /** The placer's changes before it was accepted: who, when, and the products after. */
+  changes: { by: string; at: Date | null; after: string }[];
   statusUpdatedBy: string | null;
   statusUpdatedAt: Date | null;
   urgencyUpdatedBy: string | null;
@@ -169,6 +173,10 @@ export function toOrder(id: string, d: DocumentData): WebsiteOrder {
         note: typeof h.note === "string" && h.note ? h.note : null,
       }))
       .sort((a, b) => (a.at?.getTime() ?? 0) - (b.at?.getTime() ?? 0)),
+    deletedBy: d.deleted === true ? (nameOf(d.deletedBy) ?? "whoever placed it") : null,
+    changes: list(d.changeLog)
+      .filter((c) => c.action === "changed")
+      .map((c) => ({ by: nameOf(c.by) ?? "Someone", at: date(c.at), after: typeof c.after === "string" ? c.after : "" })),
     statusUpdatedBy: nameOf(d.statusUpdatedBy),
     statusUpdatedAt: date(d.statusUpdatedAt),
     urgencyUpdatedBy: nameOf(d.urgencyUpdatedBy),
@@ -185,7 +193,8 @@ export function watchOrder(orderId: string, onChange: (order: WebsiteOrder | nul
     doc(db, "orders", orderId),
     (snap) => {
       const d = snap.data({ serverTimestamps: "estimate" });
-      onChange(snap.exists() && d && d.deleted !== true ? toOrder(snap.id, d) : null);
+      // A deleted order still opens (marked deleted): the office keeps the record.
+      onChange(snap.exists() && d ? toOrder(snap.id, d) : null);
     },
     onError,
   );
@@ -224,7 +233,7 @@ export function watchPendingOrders(onChange: (orders: WebsiteOrder[]) => void, o
   );
 }
 
-/** The newest orders, live. Deleted ones are left out. */
+/** The newest orders, live. Ones deleted before acceptance are kept, marked (status Cancelled). */
 export function watchOrders(onChange: (orders: WebsiteOrder[]) => void, onError: (e: Error) => void): Unsubscribe {
   return onSnapshot(
     query(collection(db, "orders"), orderBy("createdAt", "desc"), limit(ORDERS_SHOWN)),
@@ -232,7 +241,6 @@ export function watchOrders(onChange: (orders: WebsiteOrder[]) => void, onError:
       onChange(
         snap.docs
           .map((d) => ({ id: d.id, data: d.data({ serverTimestamps: "estimate" }) }))
-          .filter((x) => x.data.deleted !== true)
           .map((x) => toOrder(x.id, x.data)),
       ),
     onError,

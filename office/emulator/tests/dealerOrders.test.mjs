@@ -151,3 +151,45 @@ describe("dealer order lists", () => {
     assert.equal(x.status, "sent");
   });
 });
+
+describe("changeOrder: the placer changes or deletes an order until it's accepted (29 Dec 2026)", () => {
+  test("the placer changes products and packs; re-priced; kept in changeLog; others can't", async () => {
+    const r = await dist.call("placeOrder", { requestId: "t-change-order-0001", lines: [{ sku: SKU_A, packs: 1, urgency: "regular" }] });
+    await rejectsWith(sp.call("changeOrder", { orderId: r.orderId, action: "edit", lines: [{ sku: SKU_A, packs: 9 }] }), "permission-denied");
+    const c = await dist.call("changeOrder", { orderId: r.orderId, action: "edit", lines: [{ sku: SKU_A, packs: 2, urgency: "urgent" }, { sku: SKU_B, packs: 1 }] });
+    // ₹2,600 × 2 + ₹550 × 1 = ₹5,750
+    assert.equal(c.totalPaise, 575_000);
+    const o = (await adminDb.doc(`orders/${r.orderId}`).get()).data();
+    assert.equal(o.totalPaise, 575_000);
+    assert.equal(o.totalQty, 3);
+    assert.equal(o.urgencyBySku[SKU_A], "urgent");
+    assert.equal(o.status, "pending");
+    assert.equal(o.changeLog.length, 1);
+    assert.equal(o.changeLog[0].action, "changed");
+    assert.match(o.changeLog[0].after, /x2/);
+  });
+
+  test("once accepted it can't be changed or deleted by the placer", async () => {
+    const r = await dist.call("placeOrder", { requestId: "t-change-order-0002", lines: [{ sku: SKU_A, packs: 1 }] });
+    await adminDb.doc(`orders/${r.orderId}`).update({ status: "accepted" });
+    await rejectsWith(dist.call("changeOrder", { orderId: r.orderId, action: "edit", lines: [{ sku: SKU_A, packs: 2 }] }), "failed-precondition", /accepted/);
+    await rejectsWith(dist.call("changeOrder", { orderId: r.orderId, action: "delete" }), "failed-precondition");
+  });
+
+  test("delete hides the order (kept, cancelled) and the dealer lists wait again", async () => {
+    const a = doc(collection(dealerA.db, "dealerOrders"));
+    await setDoc(a, list(dealerA));
+    const r = await dist.call("placeOrder", { requestId: "t-change-order-0003", fromDealerOrders: [a.id], lines: [{ sku: SKU_A, packs: 2 }] });
+    assert.equal((await adminDb.doc(`dealerOrders/${a.id}`).get()).data().status, "accepted");
+    await dist.call("changeOrder", { orderId: r.orderId, action: "delete" });
+    const o = (await adminDb.doc(`orders/${r.orderId}`).get()).data();
+    assert.equal(o.deleted, true);
+    assert.equal(o.status, "cancelled");
+    assert.match(o.cancelReason, /Deleted by/);
+    const l = (await adminDb.doc(`dealerOrders/${a.id}`).get()).data();
+    assert.equal(l.status, "sent");
+    assert.equal(l.orderId, undefined);
+    // Gone for good from the placer's point of view.
+    await rejectsWith(dist.call("changeOrder", { orderId: r.orderId, action: "delete" }), "not-found");
+  });
+});

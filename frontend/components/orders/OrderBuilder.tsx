@@ -24,6 +24,10 @@ type OrderBuilderProps = {
   initialLines?: StartLine[];
   /** The dealer lists the starting lines came from: placing the order accepts them. */
   fromDealerOrders?: string[];
+  /** Changing an existing order instead of placing one: saves the lines this way. */
+  onSave?: (lines: OrderLineInput[]) => Promise<void>;
+  /** With onSave: leaves without saving. */
+  onCancel?: () => void;
 };
 
 const MAX_RESULTS = 30;
@@ -32,7 +36,7 @@ const MAX_RESULTS = 30;
  * Builds an order from the product master: pick products, set packs, see the prices the
  * server works out (the browser never decides a price), place it.
  */
-export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced, initialLines, fromDealerOrders }: OrderBuilderProps) {
+export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced, initialLines, fromDealerOrders, onSave, onCancel }: OrderBuilderProps) {
   const { products, isLoading: productsLoading, error: productsError } = useOrderableProducts();
   const [lines, setLines] = useState<Line[]>(() => (initialLines ?? []).map((l) => ({ sku: l.sku, packs: String(l.packs), urgency: l.urgency })));
   const [search, setSearch] = useState("");
@@ -72,6 +76,10 @@ export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced
     setPlaceError(null);
     try {
       const withUrgency = lineInputs.map((l, i) => ({ ...l, urgency: lines[i].urgency }));
+      if (onSave) {
+        await onSave(withUrgency);
+        return;
+      }
       const r = await placeOrder(
         { lines: withUrgency, ...(distributorId ? { distributorId } : {}), ...(fromDealerOrders?.length ? { fromDealerOrders } : {}) },
         requestId.current,
@@ -80,7 +88,7 @@ export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced
       setLines([]);
       onPlaced(r.orderId);
     } catch (e) {
-      setPlaceError(e instanceof Error ? e.message : "Couldn't place the order. Please try again.");
+      setPlaceError(e instanceof Error ? e.message : onSave ? "Couldn't save the changes. Please try again." : "Couldn't place the order. Please try again.");
     } finally {
       setPlacing(false);
     }
@@ -237,9 +245,14 @@ export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced
         </p>
       ) : null}
 
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-3">
+        {onCancel ? (
+          <Button variant="secondary" onClick={onCancel} disabled={placing}>
+            Cancel
+          </Button>
+        ) : null}
         <Button onClick={() => void submit()} isLoading={placing} disabled={!canPlace}>
-          {quote ? `Place order · ${formatPaise(quote.totalPaise)}` : "Place order"}
+          {onSave ? (quote ? `Save changes · ${formatPaise(quote.totalPaise)}` : "Save changes") : quote ? `Place order · ${formatPaise(quote.totalPaise)}` : "Place order"}
         </Button>
       </div>
     </div>

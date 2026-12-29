@@ -34,9 +34,9 @@ const bad = (message: string, code?: string): never => {
   throw new HttpsError("invalid-argument", message, code ? {code} : undefined);
 };
 
-interface LineIn {sku: string; packs: number; urgency: Urgency}
+export interface LineIn {sku: string; packs: number; urgency: Urgency}
 
-function parseLines(raw: unknown): LineIn[] {
+export function parseLines(raw: unknown): LineIn[] {
   if (!Array.isArray(raw) || raw.length === 0) bad("Add at least one product.", "NO_LINES");
   const lines = raw as unknown[];
   if (lines.length > MAX_SALE_LINES) bad(`At most ${MAX_SALE_LINES} products on one order.`, "TOO_MANY_LINES");
@@ -66,6 +66,38 @@ async function orderFor(db: admin.firestore.Firestore, caller: Caller, data: Rec
   if (d.createdBy !== caller.uid) throw new HttpsError("permission-denied", "You can only order for distributors you onboarded.");
   if (d.status !== "approved") throw new HttpsError("failed-precondition", `${String(d.name ?? "This distributor")} isn't approved yet.`);
   return {distributorId, distributorName: String(d.name ?? ""), salespersonId: caller.uid};
+}
+
+/** An order's priced lines at the Distributor price (every line must have a price). Shared with changeOrder. */
+export async function priceOrderLines(db: admin.firestore.Firestore, lines: LineIn[]) {
+  const products = await loadProducts(db, lines.map((l) => l.sku));
+  const priced = priceSale({products, lines: lines.map((l) => ({sku: l.sku, packs: l.packs, discountBp: 0})), tier: "Distributor", sellerStateCode: "06", placeOfSupplyStateCode: "06", freightPaise: 0});
+  if (!priced.ok) {
+    const first = priced.errors[0];
+    const p = products[lines[first.line].sku];
+    const name = p ? [p.name, p.grade, p.packLabel].filter(Boolean).join(" ") : lines[first.line].sku;
+    bad(`${name}: ${SALE_LINE_ERROR_TEXT[first.code]}`, first.code);
+  }
+  const ok = priced as Extract<typeof priced, {ok: true}>;
+  const urgencyOf = new Map(lines.map((l) => [l.sku, l.urgency]));
+  const orderLines = ok.lines.map((l) => ({
+    urgency: urgencyOf.get(l.sku) ?? "regular",
+    sku: l.sku, productName: l.productName, packLabel: l.packLabel, productKey: l.productKey, baseUnit: l.baseUnit,
+    packQtyMilli: l.packQtyMilli, packs: l.packs, pricePer: l.pricePer, listPricePaise: l.listPricePaise,
+    packPricePaise: l.packPricePaise, lineTotalPaise: l.grossPaise, gstRateBp: l.gstRateBp, hsnCode: l.hsnCode,
+  }));
+  const subtotalPaise = orderLines.reduce((s, l) => s + l.lineTotalPaise, 0);
+  return {lines: orderLines, subtotalPaise, totalPaise: subtotalPaise};
+}
+
+/** The fields every list reads, worked out from an order's lines. */
+export function orderSummaryFields(q: {lines: {sku: string; productName: string; packLabel: string; packs: number; urgency: string}[]; totalPaise: number}) {
+  return {
+    urgencyBySku: Object.fromEntries(q.lines.map((l) => [l.sku, l.urgency])),
+    itemsSummary: q.lines.map((l) => `${l.productName} ${l.packLabel} x${l.packs}`).join(", "),
+    totalQty: q.lines.reduce((s, l) => s + l.packs, 0),
+    totalAmount: q.totalPaise / 100,
+  };
 }
 
 export const placeOrder = onCall({region: "us-central1"}, async (request) => {

@@ -54,5 +54,19 @@ export async function placeOrder(payload: PlaceOrderPayload, requestId: string):
   }
 }
 
+/**
+ * The person who placed an order changes its lines (priced again on the server) or deletes
+ * it, while it waits to be accepted (29 Dec 2026).
+ */
+export async function changeOrder(orderId: string, change: { action: "edit"; lines: OrderLineInput[] } | { action: "delete" }): Promise<{ totalPaise: number }> {
+  try {
+    const callable = httpsCallable<Record<string, unknown>, { totalPaise: number }>(functions, "changeOrder");
+    const { data } = await callable({ orderId, ...change });
+    return data;
+  } catch (error) {
+    throw orderError(error);
+  }
+}
+
 /** A fresh id for one attempt to place an order. */
 export const newOrderRequestId = () => `ord_${crypto.randomUUID().replace(/-/g, "")}`;

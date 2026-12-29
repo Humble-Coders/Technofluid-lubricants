@@ -173,8 +173,16 @@ export function OrdersScreen() {
                           </Td>
                         ) : null}
                         <Td>
-                          <Badge tone={ORDER_STATUS_INFO[st].tone}>{ORDER_STATUS_INFO[st].label}</Badge>
-                          <StepBar order={o} />
+                          {o.deletedBy ? (
+                            <Badge tone="neutral" title={`Deleted by ${o.deletedBy} before it was accepted`}>
+                              Deleted
+                            </Badge>
+                          ) : (
+                            <>
+                              <Badge tone={ORDER_STATUS_INFO[st].tone}>{ORDER_STATUS_INFO[st].label}</Badge>
+                              <StepBar order={o} />
+                            </>
+                          )}
                         </Td>
                       </Tr>
                     );

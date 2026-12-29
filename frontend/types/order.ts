@@ -57,4 +57,8 @@ export type Order = {
   totalPaise?: number;
   /** How soon each product is needed now (by SKU); can change until dispatch. */
   urgencyBySku?: Record<string, string>;
+  /** Who pressed "Place order": only they can change or delete it, until it's accepted. */
+  placedBy?: { uid: string; name: string; role: string } | null;
+  /** What happened to the order, oldest first: status changes and the placer's changes. */
+  history?: { at: Date | null; by: string; text: string; note?: string }[];
 };
