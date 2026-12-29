@@ -8,6 +8,7 @@ import type { LoadState } from "@/hooks/useProducts";
 import { DealerDialog, DistributorDialog, SalespersonDialog } from "./AccountDialogs";
 import { ListButtons } from "@/components/ListButtons";
 import { AccountStatusBadge } from "./parts";
+import { AccountsChart } from "./AccountsChart";
 
 type Tab = "distributors" | "dealers" | "salespeople";
 type Show = "all" | "pending" | "active" | "off";
@@ -33,8 +34,11 @@ export function WebsiteAccountsScreen() {
   const tab = (["distributors", "dealers", "salespeople"].includes(params.get("tab") ?? "") ? params.get("tab") : "distributors") as Tab;
   const [show, setShow] = useState<Show>("all");
   const [search, setSearch] = useState("");
-  // null = closed; "new" = adding; otherwise the id being changed.
-  const [open, setOpen] = useState<string | null>(null);
+  // null = closed; id "new" = adding; otherwise the account being changed (any kind: the chart
+  // opens a dealer from the Salespeople tab, for example).
+  const [open, setOpenTarget] = useState<{ kind: Tab; id: string } | null>(null);
+  const setOpen = (id: string | null) => setOpenTarget(id ? { kind: tab, id } : null);
+  const [view, setView] = useState<"list" | "chart">("list");
 
   const dists = useMemo(() => (distributors.status === "ready" ? distributors.data : []), [distributors]);
   const dlrs = useMemo(() => (dealers.status === "ready" ? dealers.data : []), [dealers]);
@@ -94,6 +98,15 @@ export function WebsiteAccountsScreen() {
 
       <div className="mt-6 mb-4 flex flex-wrap items-center gap-3">
         <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch("")} placeholder="Name, mobile, email or PIN code" aria-label="Search" />
+        <Segmented<"list" | "chart">
+          value={view}
+          onChange={setView}
+          options={[
+            ["list", "List"],
+            ["chart", "Chart"],
+          ]}
+        />
+        {view === "list" ? (
         <Segmented<Show>
           value={show}
           onChange={setShow}
@@ -104,6 +117,9 @@ export function WebsiteAccountsScreen() {
             ["off", `Switched off (${count("off")})`],
           ]}
         />
+        ) : (
+          <span className="text-label text-ink-muted">{tab === "salespeople" ? "Salesperson → their distributors → each distributor's dealers" : "Distributor → their dealers"}. Click a box to open it.</span>
+        )}
       </div>
 
       {tab !== "salespeople" && count("pending") > 0 && show !== "pending" ? (
@@ -120,7 +136,13 @@ export function WebsiteAccountsScreen() {
         </Banner>
       ) : null}
 
-      {current.status === "loading" ? (
+      {view === "chart" ? (
+        distributors.status === "loading" || dealers.status === "loading" || salespeople.status === "loading" ? (
+          <LoadingState />
+        ) : (
+          <AccountsChart top={tab === "salespeople" ? "salespeople" : "distributors"} salespeople={sps} distributors={dists} dealers={dlrs} words={words} onOpen={(t) => setOpenTarget(t)} />
+        )
+      ) : current.status === "loading" ? (
         <LoadingState />
       ) : current.status === "error" ? (
         <ErrorState>{current.message}</ErrorState>
@@ -162,12 +184,12 @@ export function WebsiteAccountsScreen() {
         </>
       )}
 
-      {open && open !== "new" && !rows.some((r) => r.id === open) ? null : open && tab === "distributors" ? (
-        <DistributorDialog key={open} distributor={open === "new" ? null : dists.find((d) => d.id === open) ?? null} all={dists} addedBy={addedBy} onClose={() => setOpen(null)} />
-      ) : open && tab === "dealers" ? (
-        <DealerDialog key={open} dealer={open === "new" ? null : dlrs.find((d) => d.id === open) ?? null} distributors={dists} addedBy={addedBy} onClose={() => setOpen(null)} />
-      ) : open && tab === "salespeople" ? (
-        <SalespersonDialog key={open} person={open === "new" ? null : sps.find((s) => s.id === open) ?? null} distributorCount={dists.filter((d) => d.createdBy === open).length} onClose={() => setOpen(null)} />
+      {open && open.id !== "new" && ![...dists, ...dlrs, ...sps].some((x) => x.id === open.id) ? null : open?.kind === "distributors" ? (
+        <DistributorDialog key={open.id} distributor={open.id === "new" ? null : dists.find((d) => d.id === open.id) ?? null} all={dists} addedBy={addedBy} onClose={() => setOpen(null)} />
+      ) : open?.kind === "dealers" ? (
+        <DealerDialog key={open.id} dealer={open.id === "new" ? null : dlrs.find((d) => d.id === open.id) ?? null} distributors={dists} addedBy={addedBy} onClose={() => setOpen(null)} />
+      ) : open?.kind === "salespeople" ? (
+        <SalespersonDialog key={open.id} person={open.id === "new" ? null : sps.find((x) => x.id === open.id) ?? null} distributorCount={dists.filter((d) => d.createdBy === open.id).length} onClose={() => setOpen(null)} />
       ) : null}
     </Page>
   );
