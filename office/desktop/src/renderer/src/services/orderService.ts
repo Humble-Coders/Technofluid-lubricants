@@ -21,6 +21,9 @@ export interface OrderLine {
   productKey: string | null;
   packQtyMilli: number;
   baseUnit: string;
+  /** The price when ordered (invoices use it): basis, list price, one pack. */
+  pricePer: string;
+  listPricePaise: number;
   packPricePaise: number;
   lineTotalPaise: number;
   /** Packs marked ready so far, and packs sent in dispatches (both totals, ≤ packs). */
@@ -47,8 +50,8 @@ export interface OrderDispatch {
   by: string;
   at: Date | null;
   note: string | null;
-  /** Set once its invoice is made (the invoice takes the stock out). */
-  invoiced: boolean;
+  /** Its invoice, once made (the invoice takes the stock out). */
+  invoice: { saleId: string; invoiceNo: string } | null;
 }
 
 export interface WebsiteOrder {
@@ -101,6 +104,8 @@ export function toOrder(id: string, d: DocumentData): WebsiteOrder {
       productKey: typeof l.productKey === "string" && l.productKey ? l.productKey : null,
       packQtyMilli: int(l.packQtyMilli),
       baseUnit: String(l.baseUnit ?? "L"),
+      pricePer: String(l.pricePer ?? "per pack"),
+      listPricePaise: typeof l.listPricePaise === "number" ? int(l.listPricePaise) : int(l.packPricePaise),
       packPricePaise: int(l.packPricePaise),
       lineTotalPaise: int(l.lineTotalPaise),
       // Sent packs were ready, whatever an older record says.
@@ -133,7 +138,10 @@ export function toOrder(id: string, d: DocumentData): WebsiteOrder {
         by: nameOf(x.by) ?? "Someone",
         at: date(x.at),
         note: typeof x.note === "string" && x.note ? x.note : null,
-        invoiced: Boolean(x.invoice),
+        invoice:
+          x.invoice && typeof x.invoice === "object" && typeof (x.invoice as Record<string, unknown>).saleId === "string"
+            ? { saleId: String((x.invoice as Record<string, unknown>).saleId), invoiceNo: String((x.invoice as Record<string, unknown>).invoiceNo ?? "") }
+            : null,
       }))
       .sort((a, b) => a.no - b.no),
     status: orderStatusOf(d.status),
@@ -157,6 +165,18 @@ export function toOrder(id: string, d: DocumentData): WebsiteOrder {
 
 /** How many of the newest orders the screen keeps live. */
 export const ORDERS_SHOWN = 500;
+
+/** One order, live (null when it doesn't exist). */
+export function watchOrder(orderId: string, onChange: (order: WebsiteOrder | null) => void, onError: (e: Error) => void): Unsubscribe {
+  return onSnapshot(
+    doc(db, "orders", orderId),
+    (snap) => {
+      const d = snap.data({ serverTimestamps: "estimate" });
+      onChange(snap.exists() && d && d.deleted !== true ? toOrder(snap.id, d) : null);
+    },
+    onError,
+  );
+}
 
 /** The newest orders, live. Deleted ones are left out. */
 export function watchOrders(onChange: (orders: WebsiteOrder[]) => void, onError: (e: Error) => void): Unsubscribe {

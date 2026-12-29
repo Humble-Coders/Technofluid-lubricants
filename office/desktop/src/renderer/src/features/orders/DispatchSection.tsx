@@ -1,4 +1,5 @@
-import { Truck } from "lucide-react";
+import { ReceiptIndianRupee, Truck } from "lucide-react";
+import { Link, useNavigate } from "react-router";
 import { useId, useMemo, useRef, useState } from "react";
 import { Badge, Banner, Button, FormError, Input, Section, Table, Td, Th, Tr } from "@/components/ui";
 import { createDispatch, markOrderReady, newDispatchRequestId, type WebsiteOrder } from "@/services/orderService";
@@ -12,8 +13,9 @@ const toInt = (s: string) => (/^\d+$/.test(s) ? Number(s) : NaN);
  * of each product are ready (a product can be split, "6 of 10"); the office sends ready packs now
  * as a numbered dispatch, the rest later. The order's status follows by itself.
  */
-export function DispatchSection({ order, canMarkReady, canDispatch, office }: { order: WebsiteOrder; canMarkReady: boolean; canDispatch: boolean; office: boolean }) {
+export function DispatchSection({ order, canMarkReady, canDispatch, canInvoice, office }: { order: WebsiteOrder; canMarkReady: boolean; canDispatch: boolean; canInvoice: boolean; office: boolean }) {
   const id = useId();
+  const navigate = useNavigate();
   const open = CAN_PROGRESS.includes(order.status) && order.lines.length > 0;
   const savedReady = useMemo(() => Object.fromEntries(order.lines.map((l) => [l.sku, String(l.readyPacks)])), [order.lines]);
   const [ready, setReady] = useState<Record<string, string>>(savedReady);
@@ -176,7 +178,7 @@ export function DispatchSection({ order, canMarkReady, canDispatch, office }: { 
           {canDispatch && open && anyFree ? (
             <div className="mt-4 rounded-sheet border border-line bg-surface-alt p-4">
               <p className="text-title font-semibold text-ink">Dispatch {nextNo}</p>
-              <p className="mt-0.5 text-label text-ink-muted">Sends the packs in “Send now”. Each dispatch gets its own invoice.</p>
+              <p className="mt-0.5 text-label text-ink-muted">Sends the packs in “Send now”. Then make its invoice from the dispatch below.</p>
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 <Input id={`${id}-note`} aria-label="Dispatch note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="Note, e.g. truck number (optional)" className="min-w-64 flex-1" disabled={busy !== null} />
                 <Button variant="primary" icon={<Truck />} onClick={() => void dispatch()} loading={busy === "dispatch"} disabled={sendTotal === 0 || sendBad || busy !== null}>
@@ -201,9 +203,23 @@ export function DispatchSection({ order, canMarkReady, canDispatch, office }: { 
                   {orderTime(d.at)}
                   {office ? ` · ${d.by}` : ""}
                 </span>
-                <Badge tone="neutral" className="ml-auto" title="Making the invoice from a dispatch comes next">
-                  Invoice not made yet
-                </Badge>
+                <span className="ml-auto">
+                  {d.invoice ? (
+                    canInvoice ? (
+                      <Link to={`/sales/${d.invoice.saleId}`} className="text-label font-medium text-accent hover:underline">
+                        Invoice {d.invoice.invoiceNo}
+                      </Link>
+                    ) : (
+                      <Badge tone="success">Invoice {d.invoice.invoiceNo}</Badge>
+                    )
+                  ) : canInvoice ? (
+                    <Button size="sm" icon={<ReceiptIndianRupee />} onClick={() => navigate(`/sales/new?order=${encodeURIComponent(order.id)}&dispatch=${encodeURIComponent(d.id)}`)}>
+                      Make invoice
+                    </Button>
+                  ) : (
+                    <Badge tone="neutral">Invoice not made yet</Badge>
+                  )}
+                </span>
               </div>
               <p className="mt-1 text-label text-ink">{d.lines.map((l) => `${l.productName} ${l.packLabel} × ${l.packs}`).join(", ")}</p>
               {d.note ? <p className="selectable mt-0.5 text-caption text-ink-muted">“{d.note}”</p> : null}

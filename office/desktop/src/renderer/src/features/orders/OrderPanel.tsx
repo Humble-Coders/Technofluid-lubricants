@@ -74,7 +74,7 @@ export function OrderPanel({ order, readiness, onClose }: { order: WebsiteOrder;
         </Details>
         ) : null}
 
-        <DispatchSection order={order} canMarkReady={canChange || factory} canDispatch={canChange} office={office} />
+        <DispatchSection order={order} canMarkReady={canChange || factory} canDispatch={canChange} canInvoice={canChange && access.rights.has("sales")} office={office} />
 
         {canChange || factory ? <StatusChange order={order} isAdmin={access.isAdmin} factory={factory} notAllInStock={readiness.known && ready !== undefined && ready !== "ready"} /> : null}
 

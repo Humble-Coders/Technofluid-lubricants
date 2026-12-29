@@ -823,3 +823,36 @@ describe("choosing invoice numbers (forward only, every skip logged)", () => {
     await libDb.doc("officeSettings/company").update({ invoiceFormat: fnRequire("firebase-admin/firestore").FieldValue.delete() });
   });
 });
+
+describe("an invoice from a website order's dispatch (29 Dec 2026)", () => {
+  test("exactly the dispatch's packs, the distributor's customer, the order's price; linked both ways; cancelling frees the dispatch", async () => {
+    const ORDER = "t-sal-order-1";
+    await adminDb.doc(`entities/${punjab}`).update({ distributorId: "t-dist" });
+    await adminDb.doc(`orders/${ORDER}`).set({
+      distributorId: "t-dist", distributorName: "Karnal Auto Spares", status: "part_dispatched", deleted: false, createdAt: new Date(),
+      // Ordered when one case was ₹5,000 (today's list price is ₹6,000).
+      lines: [{ sku: "TEST-SAL-4T-CASE", productName: "TEST SAL 4T 20W-40", packLabel: "20x1 liter case", packs: 5, pricePer: "per piece", listPricePaise: 25000, packPricePaise: 500000, urgency: "regular" }],
+      readyBySku: { "TEST-SAL-4T-CASE": 2 }, dispatchedBySku: { "TEST-SAL-4T-CASE": 2 },
+      dispatches: [{ id: "dsp_test1", no: 1, lines: [{ sku: "TEST-SAL-4T-CASE", productName: "TEST SAL 4T 20W-40", packLabel: "20x1 liter case", packs: 2 }], by: { uid: "t-admin", name: "Gaurav" }, at: new Date(), note: null, invoice: null }],
+    });
+    const from = { orderId: ORDER, dispatchId: "dsp_test1" };
+    const lines = [{ sku: "TEST-SAL-4T-CASE", packs: 2, discountBp: 0 }];
+    await rejectsWith(sell(accounts, punjab, [{ ...lines[0], packs: 3 }], { fromOrder: from }), "invalid-argument", /exactly Dispatch 1/);
+    await rejectsWith(sell(accounts, haryana, lines, { fromOrder: from }), "invalid-argument", /Bill their customer/);
+    await rejectsWith(sell(stock, punjab, lines, { fromOrder: from }), "permission-denied");
+
+    const r = await sell(accounts, punjab, lines, { fromOrder: from });
+    const sale = await get("sales", r.saleId);
+    assert.equal(sale.lines[0].packPricePaise, 500000, "the order's price, not today's");
+    assert.deepEqual(sale.fromOrder, { orderId: ORDER, dispatchId: "dsp_test1", dispatchNo: 1 });
+    assert.deepEqual((await get("orders", ORDER)).dispatches[0].invoice, { saleId: r.saleId, invoiceNo: r.invoiceNo });
+    await rejectsWith(sell(accounts, punjab, lines, { fromOrder: from }), "failed-precondition", /already has invoice/);
+
+    await accounts.call("cancelSale", { requestId: rid(), saleId: r.saleId, reason: "Wrong date" });
+    assert.equal((await get("orders", ORDER)).dispatches[0].invoice, null, "the dispatch can be invoiced again");
+    const again = await sell(accounts, punjab, lines, { fromOrder: from });
+    assert.equal((await get("orders", ORDER)).dispatches[0].invoice.saleId, again.saleId);
+    await adminDb.doc(`orders/${ORDER}`).delete();
+    await adminDb.doc(`entities/${punjab}`).update({ distributorId: null });
+  });
+});

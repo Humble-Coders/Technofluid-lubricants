@@ -60,6 +60,11 @@ export interface SaleLineInput {
    * product has no price for the customer's price list. Never saved on the product.
    */
   manualPackPricePaise?: number | null;
+  /**
+   * Invoicing a website order's dispatch (29 Dec 2026): the price captured when the order was
+   * placed, set by the server from the order (never typed). Used instead of today's list price.
+   */
+  orderPrice?: { pricePer: string; listPricePaise: number; packPricePaise: number } | null;
 }
 
 /** One billed line, everything worked out and frozen at the time of sale. */
@@ -167,7 +172,10 @@ function preLine(p: SaleProduct | undefined, line: SaleLineInput, tier: PriceTie
   const hasList = list !== null && Number.isInteger(list) && list >= 0;
   // An Admin may type a pack price for this one sale, only when there is no list price.
   const manual = line.manualPackPricePaise ?? null;
-  if (manual !== null) {
+  const fixed = line.orderPrice ?? null;
+  if (fixed !== null) {
+    if (!Number.isInteger(fixed.packPricePaise) || fixed.packPricePaise < 0 || !Number.isInteger(fixed.listPricePaise)) return { ok: false, code: "NO_PRICE" };
+  } else if (manual !== null) {
     if (hasList) return { ok: false, code: "MANUAL_PRICE_NOT_ALLOWED" };
     if (!Number.isInteger(manual) || manual < 1 || manual > MAX_MANUAL_PACK_PRICE_PAISE) return { ok: false, code: "BAD_MANUAL_PRICE" };
   } else {
@@ -181,7 +189,11 @@ function preLine(p: SaleProduct | undefined, line: SaleLineInput, tier: PriceTie
   let packPrice: number;
   let pricePer: string;
   let listPrice: number;
-  if (manual !== null) {
+  if (fixed !== null) {
+    packPrice = fixed.packPricePaise;
+    pricePer = fixed.pricePer || "per pack";
+    listPrice = fixed.listPricePaise;
+  } else if (manual !== null) {
     packPrice = manual;
     pricePer = "per pack";
     listPrice = manual;

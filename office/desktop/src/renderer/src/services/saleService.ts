@@ -365,6 +365,8 @@ export interface CreateSaleInput {
   reuseConfirmed?: boolean;
   numberReason?: string;
   skipKind?: "OUTSIDE" | "UNUSED" | null;
+  /** Invoicing a website order's dispatch (priced at the order's prices; linked both ways). */
+  fromOrder?: { orderId: string; dispatchId: string } | null;
 }
 
 export interface CreateSaleResult {

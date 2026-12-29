@@ -43,6 +43,7 @@ import { useStockItems } from "@/hooks/useStock";
 import type { EntityRow } from "@/services/entityService";
 import type { Product } from "@/services/productService";
 import { createSale, editSale, type SaleRow } from "@/services/saleService";
+import { useOrder } from "@/hooks/useOrders";
 import { newRequestId } from "@/services/stockService";
 import { ChargesEditor, chargesFromRows, rowsFromCharges, type ChargeRow } from "@/components/ChargesEditor";
 import { SearchPicker } from "./SearchPicker";
@@ -138,6 +139,14 @@ export function NewSaleScreen() {
   // Changing an invoice (22 Dec 2026): the form starts as the old invoice; saving cancels it
   // and a new invoice with the next number takes its place (with the stock and the money).
   const changeId = params.get("change");
+  // Invoicing a website order's dispatch (29 Dec 2026): its products and packs, at the order's
+  // prices, billed to the distributor's customer. The server checks all of it again.
+  const fromOrderId = changeId ? null : params.get("order");
+  const fromDispatchId = changeId ? null : params.get("dispatch");
+  const fromOrder = Boolean(fromOrderId && fromDispatchId);
+  const source = useOrder(fromOrder ? fromOrderId : null);
+  const srcOrder = fromOrder && source.status === "ready" ? source.data : null;
+  const srcDispatch = srcOrder?.dispatches.find((d) => d.id === fromDispatchId) ?? null;
   const original = useSale(changeId ?? undefined);
   const orig = changeId && original.status === "ready" ? original.data : null;
   const origList = useMemo(() => (orig ? [orig] : []), [orig]);
@@ -194,6 +203,19 @@ export function NewSaleScreen() {
   const [error, setError] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [prefilled, setPrefilled] = useState(false);
+
+  // From a dispatch: the distributor's customer and exactly the dispatch's packs (once).
+  useEffect(() => {
+    if (!srcOrder || !srcDispatch || prefilled || products.status !== "ready" || entities.status !== "ready") return;
+    const bySku = new Map(products.data.map((p) => [p.sku, p]));
+    const cust = entities.data.find((e) => e.isActive && e.distributorId === srcOrder.distributorId);
+    if (cust) setCustomerId(cust.id);
+    const ls = srcDispatch.lines.map((l, i) => ({ key: i, product: bySku.get(l.sku) ?? null, packs: String(l.packs), discount: "", manualPrice: "" }));
+    setLines(ls.length ? ls : [{ key: 0, ...EMPTY_LINE }]);
+    setNextKey(ls.length + 1);
+    setNote(`Order ${srcOrder.id.slice(0, 8)}, Dispatch ${srcDispatch.no}${srcDispatch.note ? `: ${srcDispatch.note}` : ""}`.slice(0, 300));
+    setPrefilled(true);
+  }, [srcOrder, srcDispatch, prefilled, products, entities]);
 
   // A product changed while billing (e.g. its HSN code filled in below): the lines show the latest.
   useEffect(() => {
@@ -263,14 +285,23 @@ export function NewSaleScreen() {
 
   /** True when this line's product has no price for the customer's price list. */
   const noListPrice = (p: Product) => (tier ? tierPrice(toSaleProduct(p), tier) === null : false);
+  /** From a dispatch: the price the order was placed at (the server sets the same itself). */
+  const orderPriceOf = (sku: string) => {
+    const ol = srcOrder?.lines.find((x) => x.sku === sku);
+    return ol ? { pricePer: ol.pricePer, listPricePaise: ol.listPricePaise, packPricePaise: ol.packPricePaise } : null;
+  };
   /** The lines as the sale sends them; an Admin's typed price only where there is no list price. */
   const lineInputs = (): SaleLineInput[] =>
-    filled.map((l) => ({
-      sku: l.product!.sku,
-      packs: packsOf(l.packs),
-      discountBp: percentToBp(l.discount),
-      manualPackPricePaise: isAdmin && noListPrice(l.product!) && l.manualPrice.trim() ? paiseOf(l.manualPrice) : null,
-    }));
+    filled.map((l) => {
+      const orderPrice = fromOrder ? orderPriceOf(l.product!.sku) : null;
+      return {
+        sku: l.product!.sku,
+        packs: packsOf(l.packs),
+        discountBp: percentToBp(l.discount),
+        manualPackPricePaise: !orderPrice && isAdmin && noListPrice(l.product!) && l.manualPrice.trim() ? paiseOf(l.manualPrice) : null,
+        orderPrice,
+      };
+    });
 
   const priced = useMemo(() => {
     if (!tier || !placeOfSupply || !seller || !GST_STATES[placeOfSupply] || filled.length === 0 || !Number.isInteger(freightPaise) || freightPaise < 0) return null;
@@ -286,7 +317,7 @@ export function NewSaleScreen() {
       freightPaise,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- lineInputs reads only what is listed here.
-  }, [filled, tier, placeOfSupply, seller, freightPaise, isAdmin, printNames]);
+  }, [filled, tier, placeOfSupply, seller, freightPaise, isAdmin, printNames, srcOrder]);
 
   const lineError = (l: Line): string | null => {
     if (!l.product || !priced || priced.ok) return null;
@@ -320,6 +351,13 @@ export function NewSaleScreen() {
   const missingTax = filled.map((l) => l.product!).filter((p) => !hasFullHsn(p));
 
   const problem = (() => {
+    if (fromOrder) {
+      if (!srcOrder) return source.status === "loading" ? "Loading the order…" : "That order doesn't exist, or you can't see website orders.";
+      if (!srcDispatch) return "That dispatch isn't on the order.";
+      if (srcDispatch.invoice) return `Dispatch ${srcDispatch.no} already has invoice ${srcDispatch.invoice.invoiceNo}.`;
+      if (!prefilled) return "Loading the order…";
+      if (customer && customer.distributorId !== srcOrder.distributorId) return `Bill ${srcOrder.distributorName}'s customer: the dispatch is theirs.`;
+    }
     if (changeBlocked) return changeBlocked;
     if (changing && !prefilled) return "Loading the invoice…";
     if (company.status === "ready" && !seller) return "The company details aren't set up yet. An Admin must fill them in under Settings.";
@@ -377,6 +415,7 @@ export function NewSaleScreen() {
         walkInBuyer: buyer,
         dispatch,
         shipTo,
+        ...(srcOrder && srcDispatch ? { fromOrder: { orderId: srcOrder.id, dispatchId: srcDispatch.id } } : {}),
       };
       const r = changing && orig ? await editSale(requestId, orig.id, reason.trim(), input) : await createSale(requestId, input);
       navigate(`/sales/${r.saleId}`, { state: { justCreated: r } });
@@ -602,7 +641,7 @@ export function NewSaleScreen() {
       <div className="@container px-8 pt-6 pb-10">
         <PageHeader
           back={{ to: "/sales", label: "Sales" }}
-          title={changing ? `Change ${orig?.invoiceNo ?? "invoice"}` : "New sale"}
+          title={changing ? `Change ${orig?.invoiceNo ?? "invoice"}` : srcDispatch ? `Invoice for Dispatch ${srcDispatch.no}` : "New sale"}
           badge={loading ? <Spinner /> : null}
           subtitle={
             nextInvoiceNo ? (
@@ -626,6 +665,17 @@ export function NewSaleScreen() {
           </div>
         ) : null}
         {outsideSeq !== null && series ? <OutsideBillPanel series={series} seq={outsideSeq} options={toRecord} onChange={setOutsideSeq} /> : null}
+
+        {srcOrder && srcDispatch ? (
+          <Banner tone="info" className="mt-3" title={`Order ${srcOrder.id.slice(0, 8)} · Dispatch ${srcDispatch.no} · ${srcOrder.distributorName}`}>
+            The products and packs come from the dispatch and can&apos;t change here. Prices are the ones the order was placed at.
+          </Banner>
+        ) : null}
+        {srcOrder && srcDispatch && prefilled && entities.status === "ready" && !entities.data.some((e) => e.isActive && e.distributorId === srcOrder.distributorId) ? (
+          <Banner tone="warning" className="mt-3" title={`${srcOrder.distributorName} isn't a customer in accounts yet`}>
+            Make them one first: Customers & suppliers → ⋯ → Import website distributors. Then come back to this dispatch.
+          </Banner>
+        ) : null}
 
         {!customer ? (
           <button
@@ -676,6 +726,9 @@ export function NewSaleScreen() {
               return (
                 <tr key={l.key} className={clsx(stackRow, "@max-xl:grid-cols-[4.5rem_minmax(0,1fr)_4.5rem_minmax(0,1fr)_2rem]")}>
                   <td className={clsx(lineTd, "@max-xl:col-span-full @max-xl:[&_[role=listbox]]:max-w-full")}>
+                    {fromOrder ? (
+                      <p className="flex h-8 items-center font-medium text-ink">{l.product ? `${[l.product.name, l.product.grade].filter(Boolean).join(" ")} · ${l.product.packLabel}` : "Product not found"}</p>
+                    ) : (
                     <SearchPicker
                       items={productList}
                       value={l.product}
@@ -692,6 +745,7 @@ export function NewSaleScreen() {
                       placeholder={`Line ${idx + 1}: type a product`}
                       autoFocus={idx > 0 && !l.product}
                     />
+                    )}
                     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-caption empty:hidden">
                       {pl ? <span className="num text-ink-subtle">GST {formatRate(pl.gstRateBp)}</span> : null}
                       {l.product && !l.product.hsnCode ? <Badge tone="warning">No HSN</Badge> : null}
@@ -707,7 +761,7 @@ export function NewSaleScreen() {
                     <span className={stackLabel} aria-hidden>
                       Packs
                     </span>
-                    <Input value={l.packs} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, packs: e.target.value } : x)))} inputMode="numeric" className="num" aria-label={`Line ${idx + 1} packs`} />
+                    <Input value={l.packs} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, packs: e.target.value } : x)))} inputMode="numeric" className="num" aria-label={`Line ${idx + 1} packs`} disabled={fromOrder} />
                   </td>
                   <td className={clsx(lineTd, "num text-right leading-8")}>
                     <span className={stackLabel} aria-hidden>
@@ -751,7 +805,7 @@ export function NewSaleScreen() {
                     <span className={clsx(stackLabel, "invisible")} aria-hidden>
                       &nbsp;
                     </span>
-                    {lines.length > 1 ? (
+                    {lines.length > 1 && !fromOrder ? (
                       <div className="flex h-8 items-center justify-end">
                         <IconButton size="sm" label={`Remove line ${idx + 1}`} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>
                           <Trash2 />
@@ -764,7 +818,7 @@ export function NewSaleScreen() {
             })}
           </tbody>
         </table>
-        <div className="mt-3">
+        <div className={clsx("mt-3", fromOrder && "hidden")}>
           <Button
             size="sm"
             icon={<Plus />}

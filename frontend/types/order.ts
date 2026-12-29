@@ -50,6 +50,8 @@ export type Order = {
   discount?: number;
   status: OrderStatus;
   createdAt?: FirestoreDateValue;
+  /** The invoice made for each dispatch so far (office app, 29 Dec 2026). */
+  dispatchInvoices?: { dispatchNo: number; invoiceNo: string }[];
   /** Orders placed through placeOrder (26 Dec 2026) carry their lines and paise totals. */
   lines?: OrderLine[];
   totalPaise?: number;

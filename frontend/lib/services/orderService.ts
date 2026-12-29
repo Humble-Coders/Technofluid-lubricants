@@ -35,6 +35,12 @@ function mapOrder(docSnap: QueryDocumentSnapshot): Order {
     lines: Array.isArray(data.lines) ? (data.lines as OrderLine[]) : undefined,
     totalPaise: typeof data.totalPaise === "number" ? data.totalPaise : undefined,
     urgencyBySku: data.urgencyBySku && typeof data.urgencyBySku === "object" ? (data.urgencyBySku as Record<string, string>) : undefined,
+    // One invoice per dispatch, made in the office app (29 Dec 2026).
+    dispatchInvoices: Array.isArray(data.dispatches)
+      ? (data.dispatches as { no?: unknown; invoice?: { invoiceNo?: unknown } | null }[])
+          .filter((d) => d.invoice && typeof d.invoice.invoiceNo === "string")
+          .map((d) => ({ dispatchNo: Number(d.no ?? 0), invoiceNo: String(d.invoice!.invoiceNo) }))
+      : [],
   };
 }
 

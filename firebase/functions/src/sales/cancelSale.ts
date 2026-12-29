@@ -6,6 +6,7 @@ import {HttpsError} from "firebase-functions/v2/https";
 import {assertWithinChangeWindow, requireRight} from "../auth/rights";
 import {ITEMS, MOVEMENTS, requestId as parseRequestId} from "../stock/stockModel";
 import {SALES, SALE_REQUESTS, SALE_SYNC, assertNoLiveEInvoice, bad} from "./saleModel";
+import {readOrderForLink, writeOrderLink} from "./orderLink";
 
 /**
  * Cancel an invoice (Admin or Accounts), with a reason. GST doesn't allow editing an
@@ -48,6 +49,8 @@ export const cancelSale = onCall({region: "us-central1"}, async (request) => {
     const itemIds = [...new Set(movements.map((m) => String(m?.itemId ?? "")).filter(Boolean))];
     const itemSnaps = await Promise.all(itemIds.map((id) => tx.get(db.collection(ITEMS).doc(id))));
     const onHand = new Map(itemSnaps.map((s, i) => [itemIds[i], typeof s.data()?.onHandMilli === "number" ? (s.data()!.onHandMilli as number) : 0]));
+    // Made from an order's dispatch: the dispatch has no invoice again (one can be made anew).
+    const link = sale.fromOrder ? await readOrderForLink(tx, db, sale.fromOrder, saleId).catch(() => null) : null;
 
     // ── Writes. ──
     const now = FieldValue.serverTimestamp();
@@ -64,6 +67,7 @@ export const cancelSale = onCall({region: "us-central1"}, async (request) => {
       });
     });
     for (const id of itemIds) tx.update(db.collection(ITEMS).doc(id), {onHandMilli: onHand.get(id), lastMovementAt: now, updatedAt: now});
+    if (link) writeOrderLink(tx, link, sale.fromOrder.dispatchId, null);
     tx.update(saleRef, {
       status: "CANCELLED",
       cancel: {reason, by, day, at: now},

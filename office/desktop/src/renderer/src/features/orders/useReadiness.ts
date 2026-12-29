@@ -23,7 +23,7 @@ export function useReadiness(orders: WebsiteOrder[]): OrderReadiness {
     // down with the invoice: take them off what's in stock so To make stays right.
     for (const o of orders) {
       for (const d of o.dispatches) {
-        if (d.invoiced) continue;
+        if (d.invoice) continue;
         for (const dl of d.lines) {
           const line = o.lines.find((l) => l.sku === dl.sku);
           if (!line?.productKey || line.packQtyMilli <= 0) continue;

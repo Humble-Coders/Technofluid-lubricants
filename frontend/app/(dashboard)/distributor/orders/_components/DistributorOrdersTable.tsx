@@ -91,6 +91,11 @@ export function DistributorOrdersTable({
                   <Badge variant={orderStatusTone(order.status)}>
                     {orderStatusLabel(order.status)}
                   </Badge>
+                  {order.dispatchInvoices?.length ? (
+                    <span className="mt-1 block text-xs text-textSecondary">
+                      {order.dispatchInvoices.map((d) => `Invoice ${d.invoiceNo}${order.dispatchInvoices!.length > 1 ? ` (dispatch ${d.dispatchNo})` : ""}`).join(", ")}
+                    </span>
+                  ) : null}
                 </TD>
                 <TD>
                   <OrderUrgencyCell
