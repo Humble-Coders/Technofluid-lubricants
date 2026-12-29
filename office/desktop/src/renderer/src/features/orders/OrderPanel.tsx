@@ -74,7 +74,7 @@ export function OrderPanel({ order, readiness, onClose }: { order: WebsiteOrder;
         </Details>
         ) : null}
 
-        <DispatchSection order={order} canMarkReady={canChange || factory} canDispatch={canChange} canInvoice={canChange && access.rights.has("sales")} office={office} />
+        <DispatchSection order={order} readiness={readiness} canMarkReady={canChange || factory} canDispatch={canChange} canInvoice={canChange && access.rights.has("sales")} office={office} />
 
         {canChange || factory ? <StatusChange order={order} isAdmin={access.isAdmin} factory={factory} notAllInStock={readiness.known && ready !== undefined && ready !== "ready"} /> : null}
 
@@ -91,6 +91,8 @@ const FACTORY_FROM: readonly OrderStatus[] = ["accepted", "in_production", "part
 const FACTORY_TO: readonly OrderStatus[] = ["in_production", "ready_to_dispatch"];
 const AUTO: readonly OrderStatus[] = ["partly_ready", "part_dispatched", "dispatched"];
 const nextFor = (s: OrderStatus, factory: boolean): OrderStatus => {
+  // Part dispatched: the rest goes by dispatch; nothing to suggest here.
+  if (s === "part_dispatched") return s;
   let n = NEXT_ORDER_STATUS[s === "partly_ready" ? "in_production" : s] ?? s;
   if (AUTO.includes(n)) n = "delivered";
   return factory && !FACTORY_TO.includes(n) ? "ready_to_dispatch" : n;
@@ -228,7 +230,6 @@ function Products({ order, showMoney, canChange, readiness }: { order: WebsiteOr
             <Th>Product</Th>
             <Th align="right">Packs</Th>
             <Th>Needed</Th>
-            {readiness.byOrder.has(order.id) && readiness.known ? <Th>Stock</Th> : null}
             {showMoney ? <Th align="right">Per pack</Th> : null}
             {showMoney ? <Th align="right">Amount</Th> : null}
           </tr>
@@ -240,7 +241,14 @@ function Products({ order, showMoney, canChange, readiness }: { order: WebsiteOr
                 <span className="block font-medium">{l.productName}</span>
                 <span className="block text-caption text-ink-subtle">{l.packLabel}</span>
               </Td>
-              <Td num>{l.packs.toLocaleString("en-IN")}</Td>
+              <Td num>
+                {l.packs.toLocaleString("en-IN")}
+                {l.sentPacks > 0 ? (
+                  <span className="block text-caption text-ink-subtle">
+                    {l.sentPacks} sent, {l.packs - l.sentPacks} left
+                  </span>
+                ) : null}
+              </Td>
               <Td>
                 {editable ? (
                   <Select
@@ -261,15 +269,6 @@ function Products({ order, showMoney, canChange, readiness }: { order: WebsiteOr
                 )}
                 {l.urgency !== l.askedUrgency ? <span className="mt-0.5 block text-caption text-ink-subtle">Asked: {URGENCY_INFO[l.askedUrgency].label}</span> : null}
               </Td>
-              {readiness.byOrder.has(order.id) && readiness.known ? (
-                <Td>
-                  {(() => {
-                    if (l.sentPacks >= l.packs) return <Badge tone="info">Sent</Badge>;
-                    const ok = readiness.byLine.get(readinessLineKey(order.id, l.sku));
-                    return ok === true ? <Badge tone="success">In stock</Badge> : ok === false ? <Badge tone="danger">To make</Badge> : <Badge tone="neutral">Not known</Badge>;
-                  })()}
-                </Td>
-              ) : null}
               {showMoney ? <Td num>{formatINR(l.packPricePaise)}</Td> : null}
               {showMoney ? <Td num>{formatINR(l.lineTotalPaise)}</Td> : null}
             </Tr>
