@@ -602,6 +602,14 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Service keys (the GST lookup's, 29 Dec 2026): an Admin can set or replace them, nobody
+    // reads them back from an app. Only Cloud Functions (Admin SDK) read them.
+    match /admin_settings_private/{docId} {
+      allow read: if false;
+      allow create, update: if isAdmin();
+      allow delete: if false;
+    }
+
     // ─── GST Cache ────────────────────────────────────────────────────────────
 
     match /gst_cache/{gstNumber} {

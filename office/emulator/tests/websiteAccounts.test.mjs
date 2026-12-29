@@ -87,3 +87,16 @@ describe("website accounts from the office app", () => {
     await denied(setDoc(doc(admin.db, "dealers/t-wa-dl3"), record({ name: "Approved Dealer", distributorId: "t-wa-d2", distributorName: "Pin Dist", salespersonId: sp.uid, createdBy: "t-admin", status: "approved" })));
   });
 });
+
+describe("GST lookup keys (29 Dec 2026)", () => {
+  test("an Admin sets a key; nobody reads it back from an app; others can't set it", async () => {
+    const { getDoc: gd, setDoc: sd, doc: dc } = await import("firebase/firestore");
+    const admin = await as("admin");
+    const dist = await as("distributor");
+    await sd(dc(admin.db, "admin_settings_private/gst"), { appyflowKey: "test-key-not-real" }, { merge: true });
+    await denied(gd(dc(admin.db, "admin_settings_private/gst")));
+    await denied(gd(dc(dist.db, "admin_settings_private/gst")));
+    await denied(sd(dc(dist.db, "admin_settings_private/gst"), { appyflowKey: "x" }, { merge: true }));
+    await adminDb.doc("admin_settings_private/gst").delete();
+  });
+});
