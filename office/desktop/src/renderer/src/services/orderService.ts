@@ -43,6 +43,13 @@ export interface OrderHistoryEntry {
   note: string | null;
 }
 
+/** One change of packs ready (who, when, per product: before → now, out of how many). */
+export interface ReadyLogEntry {
+  by: string;
+  at: Date | null;
+  changes: { sku: string; productName: string; packLabel: string; from: number; to: number; of: number }[];
+}
+
 export interface OrderDispatch {
   id: string;
   no: number;
@@ -69,6 +76,7 @@ export interface WebsiteOrder {
   totalPaise: number;
   fromDealerLists: { id: string; dealerName: string }[];
   dispatches: OrderDispatch[];
+  readyLog: ReadyLogEntry[];
   status: OrderStatus;
   urgency: Urgency;
   cancelReason: string | null;
@@ -130,6 +138,11 @@ export function toOrder(id: string, d: DocumentData): WebsiteOrder {
     discountPaise: typeof d.discountPaise === "number" ? int(d.discountPaise) : Math.round(Number(d.discount ?? 0) * 100),
     totalPaise,
     fromDealerLists: list(d.fromDealerOrders).map((x) => ({ id: String(x.id ?? ""), dealerName: String(x.dealerName ?? "") })),
+    readyLog: list(d.readyLog).map((r) => ({
+      by: nameOf(r.by) ?? "Someone",
+      at: date(r.at),
+      changes: list(r.changes).map((c) => ({ sku: String(c.sku ?? ""), productName: String(c.productName ?? ""), packLabel: String(c.packLabel ?? ""), from: int(c.from), to: int(c.to), of: int(c.of) })),
+    })),
     dispatches: list(d.dispatches)
       .map((x) => ({
         id: String(x.id ?? ""),

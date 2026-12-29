@@ -139,6 +139,8 @@ describe("website orders in the office app", () => {
     assert.deepEqual(o.dispatchedBySku, { "TEST-A": 2, "TEST-B": 10 });
     assert.deepEqual(o.dispatches.map((d) => [d.no, d.lines.map((l) => [l.sku, l.packs])]), [[1, [["TEST-A", 2]]], [2, [["TEST-B", 6]]], [3, [["TEST-B", 4]]]]);
     assert.deepEqual(o.statusHistory.map((h) => h.to), ["partly_ready", "part_dispatched", "dispatched"]);
+    // How much was ready, of how many, at each step.
+    assert.deepEqual(o.readyLog.map((r) => r.changes.map((c) => [c.sku, c.from, c.to, c.of])), [[["TEST-A", 0, 2, 2]], [["TEST-B", 0, 6, 10]], [["TEST-B", 6, 10, 10]]]);
     await rejectsWith(stock.call("markOrderReady", { orderId: P, ready: { "TEST-B": 10 } }), "failed-precondition", /closed|dispatched/);
   });
 

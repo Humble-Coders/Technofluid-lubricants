@@ -6,6 +6,7 @@ import {HttpsError} from "firebase-functions/v2/https";
 import {requireRight} from "../auth/rights";
 import {ORDERS} from "./placeOrder";
 import {MAX_NOTE, statusOf, type OrderStatus} from "./setOrderStatus";
+import {readyChanges} from "./orderModel";
 
 /**
  * Part readiness and part dispatch of a website order (Sharnya, 29 Dec 2026: one product may be
@@ -17,6 +18,8 @@ import {MAX_NOTE, statusOf, type OrderStatus} from "./setOrderStatus";
  *  - createDispatch (office): picks ready packs to send now, numbered Dispatch 1, 2, … and kept
  *    on the order (dispatches); dispatchedBySku adds up what has gone. Each dispatch gets its own
  *    invoice later.
+ *  - Every change of packs ready is kept in readyLog (who, when, and per product: ready before,
+ *    ready now, out of how many), so the history shows how much was ready and how much was left.
  *  - The order's status follows by itself and is added to its history: some packs ready →
  *    Partly ready; all ready → Ready to dispatch; some sent → Part dispatched; all sent →
  *    Dispatched. The distributor sees it on the website.
@@ -115,6 +118,7 @@ export const markOrderReady = onCall({region: "us-central1"}, async (request) =>
     const input = packsInput(data.ready, lines);
     const sent = countMap(order.dispatchedBySku);
     const ready = readyOf(order, status, lines);
+    const before = {...ready};
     for (const l of lines) {
       if (!(l.sku in input)) continue;
       const want = input[l.sku];
@@ -125,15 +129,18 @@ export const markOrderReady = onCall({region: "us-central1"}, async (request) =>
     const next = progressStatus(lines, ready, sent, status);
     const by = {uid: caller.uid, name: caller.name};
     const cleanReady = Object.fromEntries(Object.entries(ready).filter(([, v]) => v > 0));
+    const changes = readyChanges(lines, before, ready);
+    if (!changes.length) return {status, readyBySku: cleanReady, unchanged: true};
     tx.update(ref, {
       readyBySku: cleanReady,
       readyUpdatedAt: FieldValue.serverTimestamp(),
       readyUpdatedBy: by,
+      readyLog: FieldValue.arrayUnion({by, at: Timestamp.now(), changes}),
       ...(next !== status ? {
         status: next,
         statusUpdatedAt: FieldValue.serverTimestamp(),
         statusUpdatedBy: by,
-        statusHistory: FieldValue.arrayUnion({from: status, to: next, by, at: Timestamp.now(), note: "Packs marked ready"}),
+        statusHistory: FieldValue.arrayUnion({from: status, to: next, by, at: Timestamp.now(), note: null}),
       } : {}),
       updatedAt: FieldValue.serverTimestamp(),
     });

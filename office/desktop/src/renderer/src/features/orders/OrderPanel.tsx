@@ -314,24 +314,68 @@ function Products({ order, showMoney, canChange, readiness }: { order: WebsiteOr
   );
 }
 
+type HistoryItem =
+  | { kind: "status"; at: number; title: string; who: string; when: Date | null; note: string | null }
+  | { kind: "ready"; at: number; who: string; when: Date | null; lines: string[]; note?: null }
+  | { kind: "dispatch"; at: number; title: string; who: string; when: Date | null; lines: string[]; note: string | null };
+
+/**
+ * Everything that happened to the order, in time order: status changes, packs marked ready
+ * (how many of how many, and how many left) and dispatches (what went, what's left to send).
+ */
 function History({ order, office }: { order: WebsiteOrder; office: boolean }) {
+  const items: HistoryItem[] = [];
+  for (const h of order.history) {
+    items.push({ kind: "status", at: h.at?.getTime() ?? 0, title: `${ORDER_STATUS_INFO[h.from].label} → ${ORDER_STATUS_INFO[h.to].label}`, who: h.by, when: h.at, note: h.note && !/^Dispatch \d+$|^Packs marked ready$/.test(h.note) ? h.note : null });
+  }
+  for (const r of order.readyLog) {
+    items.push({
+      kind: "ready",
+      at: (r.at?.getTime() ?? 0) - 1,
+      who: r.by,
+      when: r.at,
+      lines: r.changes.map((c) => `${c.productName} ${c.packLabel}: ${c.to} of ${c.of} ready${c.to < c.of ? `, ${c.of - c.to} left` : ", all ready"}${c.from ? ` (was ${c.from})` : ""}`),
+    });
+  }
+  const sentSoFar = new Map<string, number>();
+  for (const d of order.dispatches) {
+    for (const l of d.lines) sentSoFar.set(l.sku, (sentSoFar.get(l.sku) ?? 0) + l.packs);
+    const left = order.lines.map((l) => ({ l, left: l.packs - (sentSoFar.get(l.sku) ?? 0) })).filter((x) => x.left > 0);
+    items.push({
+      kind: "dispatch",
+      at: (d.at?.getTime() ?? 0) - 1,
+      title: `Dispatch ${d.no} sent`,
+      who: d.by,
+      when: d.at,
+      lines: [
+        ...d.lines.map((l) => `${l.productName} ${l.packLabel} × ${l.packs}`),
+        left.length ? `Left to send: ${left.map((x) => `${x.l.productName} ${x.l.packLabel} × ${x.left}`).join(", ")}` : "Everything sent",
+      ],
+      note: d.note,
+    });
+  }
+  items.sort((a, b) => a.at - b.at);
+
   return (
     <Section title="History">
       <ol className="space-y-3 border-l border-line pl-4">
         <li>
           <p className="text-body font-medium text-ink">Order placed</p>
-          <p className="text-caption text-ink-subtle">
-            {[office ? placedByText(order) : "", orderTime(order.placedAt)].filter(Boolean).join(" · ")}
-          </p>
+          <p className="text-caption text-ink-subtle">{[office ? placedByText(order) : "", orderTime(order.placedAt)].filter(Boolean).join(" · ")}</p>
         </li>
-        {order.history.map((h, i) => (
+        {items.map((h, i) => (
           <li key={i}>
-            <p className="text-body font-medium text-ink">
-              {ORDER_STATUS_INFO[h.from].label} → {ORDER_STATUS_INFO[h.to].label}
-            </p>
+            <p className="text-body font-medium text-ink">{h.kind === "ready" ? "Packs marked ready" : h.title}</p>
             <p className="text-caption text-ink-subtle">
-              {h.by} · {orderTime(h.at)}
+              {h.who} · {orderTime(h.when)}
             </p>
+            {h.kind !== "status"
+              ? h.lines.map((t, n) => (
+                  <p key={n} className="mt-0.5 text-label text-ink">
+                    {t}
+                  </p>
+                ))
+              : null}
             {h.note ? <p className="selectable mt-0.5 text-label text-ink">“{h.note}”</p> : null}
           </li>
         ))}

@@ -5,6 +5,7 @@ import {HttpsError} from "firebase-functions/v2/https";
 
 import {requireRight} from "../auth/rights";
 import {ORDERS} from "./placeOrder";
+import {readyChanges} from "./orderModel";
 
 /**
  * Moves a website order along, from the office app (Sharnya, 29 Dec 2026: the website's
@@ -89,9 +90,20 @@ export const setOrderStatus = onCall({region: "us-central1"}, async (request) =>
     }
     const by = {uid: caller.uid, name: caller.name};
     // Ready to dispatch = every pack ready.
-    const allReady = to === "ready_to_dispatch" && Array.isArray(order.lines) ?
-      {readyBySku: Object.fromEntries(order.lines.filter((l: {sku?: unknown; packs?: unknown}) => typeof l.sku === "string" && Number.isInteger(l.packs) && (l.packs as number) > 0).map((l: {sku: string; packs: number}) => [l.sku, l.packs])), readyUpdatedAt: FieldValue.serverTimestamp(), readyUpdatedBy: by} :
-      {};
+    let allReady: Record<string, unknown> = {};
+    if (to === "ready_to_dispatch" && Array.isArray(order.lines)) {
+      const lines = (order.lines as Record<string, unknown>[])
+        .filter((l) => typeof l.sku === "string" && Number.isInteger(l.packs) && (l.packs as number) > 0)
+        .map((l) => ({sku: String(l.sku), productName: String(l.productName ?? l.sku), packLabel: String(l.packLabel ?? ""), packs: Number(l.packs)}));
+      const full = Object.fromEntries(lines.map((l) => [l.sku, l.packs]));
+      const before: Record<string, number> = {};
+      if (order.readyBySku && typeof order.readyBySku === "object") for (const [k, v] of Object.entries(order.readyBySku)) if (Number.isInteger(v)) before[k] = v as number;
+      const changes = readyChanges(lines, before, full);
+      allReady = {
+        readyBySku: full, readyUpdatedAt: FieldValue.serverTimestamp(), readyUpdatedBy: by,
+        ...(changes.length ? {readyLog: FieldValue.arrayUnion({by, at: Timestamp.now(), changes})} : {}),
+      };
+    }
     tx.update(ref, {
       ...allReady,
       status: to,
