@@ -3,9 +3,9 @@
  *  - 5 real products from the product master, with their real dealer / distributor prices and
  *    recipes, and only the raw materials, premixes and blends those recipes use;
  *  - opening stock for each (products, raw materials, premixes, blends);
- *  - one login per role: Admin, Accounts, Stock & Production, Salesperson, Distributor, Dealer
- *    (+ a second dealer): 2 dealers under 1 distributor, onboarded by 1 salesperson;
- *  - the company details, cash and bank accounts, and the distributor as a customer in accounts.
+ *  - office logins only: Admin, Accounts, Stock & Production. No salespeople, distributors or
+ *    dealers (Sharnya, 29 Dec 2026: add them from the office app when testing);
+ *  - the company details, cash and bank accounts, one customer company and one supplier company.
  * Everything else in the test emulators is deleted first.
  *
  * Safe by construction: it only talks to 127.0.0.1 and the `demo-technofluid` project, which
@@ -102,29 +102,17 @@ for (const d of (await db.collection("stockItems").get()).docs) {
 await batch.commit();
 console.log(`Kept ${kept.length} products and ${used.size} raw materials / premixes / blends.`);
 
-// ── 4. People: the distributor onboarded by the salesperson, and 2 dealers under it. ──────
-await db.doc("distributors/dist-demo").set({ createdBy: "staff-sales", servicePincodes: ["132001", "132037"], distributorType: "Automotive" }, { merge: true });
-await db.doc("users/dist-demo").set({ createdBy: "staff-sales" }, { merge: true });
-const DEALERS = [
-  { uid: "dealer-demo", email: "dealer@technofluid.test", name: "Sharma Lubes Panipat", phone: "9876500021", pincode: "132103" },
-  { uid: "dealer-demo-2", email: "dealer2@technofluid.test", name: "Gupta Motors Karnal", phone: "9876500022", pincode: "132001" },
-];
-for (const d of DEALERS) {
-  await adminAuth.createUser({ uid: d.uid, email: d.email, password: PASSWORD, displayName: d.name });
-  const now = FieldValue.serverTimestamp();
-  await db.doc(`dealers/${d.uid}`).set({
-    name: d.name, nameLower: d.name.toLowerCase(), phone: d.phone, email: d.email, gstNumber: "", address: "", pincode: d.pincode,
-    distributorId: "dist-demo", distributorName: "Karnal Auto Spares", salespersonId: "staff-sales",
-    status: "approved", isActive: true, deleted: false, authCreated: true,
-    createdBy: "staff-sales", approvedBy: "staff-admin", approvedAt: now, createdAt: now, updatedAt: now,
-  });
-  await db.doc(`users/${d.uid}`).set({
-    email: d.email, name: d.name, phone: d.phone, role: "dealer", status: "approved", isActive: true, deleted: false,
-    dealerId: d.uid, distributorId: "dist-demo", distributorName: "Karnal Auto Spares", createdBy: "staff-sales", createdAt: now, updatedAt: now,
-  });
+// ── 4. No website people: remove the salesperson and distributor the usual seed makes. ──────
+for (const uid of ["staff-sales", "dist-demo"]) {
+  await adminAuth.deleteUser(uid).catch(() => undefined);
+  await db.doc(`users/${uid}`).delete();
+}
+await db.doc("distributors/dist-demo").delete();
+for (const c of ["distributors", "dealers", "firms", "visits"]) {
+  for (const d of (await db.collection(c).get()).docs) await d.ref.delete();
 }
 
-// ── 5. Company, cash / bank, the distributor as a customer, stock pools and opening stock. ─
+// ── 5. Company, cash / bank, 1 customer + 1 supplier, stock pools and opening stock. ──────
 const app = initializeApp({ apiKey: "demo-api-key", projectId: PROJECT, appId: "demo-app" }, "reset");
 const auth = getAuth(app);
 connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
@@ -147,12 +135,19 @@ await call("ensureDefaultRegisters", {});
 const { entityId } = await call("saveEntity", {
   requestId: rid("customer"),
   input: {
-    name: "Karnal Auto Spares", kinds: ["customer"], phones: ["+919876500011"], email: "distributor@technofluid.test", gstin: null,
+    name: "Karnal Auto Spares", kinds: ["customer"], phones: ["+919876500011"], email: null, gstin: null,
     address: { line1: "Shop 12, GT Road", line2: "", city: "Karnal", district: "Karnal", pincode: "132001", stateCode: "06" },
     priceTier: "Distributor", creditLimitPaise: null, notes: null,
   },
 });
-await call("linkEntityToDistributor", { requestId: rid("link"), entityId, distributorId: "dist-demo" });
+const { entityId: supplierId } = await call("saveEntity", {
+  requestId: rid("supplier"),
+  input: {
+    name: "Panipat Base Oils", kinds: ["supplier"], phones: ["+919876500031"], email: null, gstin: null,
+    address: { line1: "Plot 7, Industrial Area", line2: "", city: "Panipat", district: "Panipat", pincode: "132103", stateCode: "06" },
+    priceTier: null, creditLimitPaise: null, notes: null,
+  },
+});
 
 await call("ensureProductPools", {});
 const items = (await db.collection("stockItems").get()).docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -166,7 +161,7 @@ const lines = items
 await call("recordStockMovements", { requestId: rid("opening"), journalDate: today, lines });
 
 // The cash / bank accounts and the customer reach the fake books in the background.
-for (const path of ["registers/default-cash", `entities/${entityId}`]) {
+for (const path of ["registers/default-cash", `entities/${entityId}`, `entities/${supplierId}`]) {
   for (let i = 0; i < 60; i++) {
     if ((await db.doc(path).get()).data()?.syncStatus === "SYNCED") break;
     await sleep(300);
@@ -177,7 +172,8 @@ console.log(`
 Done. Test data is now:
   - ${kept.length} products: ${kept.map((p) => `${p.product.trim()} ${p.grade} (${p.orderableUnit})`.replace(/\s+/g, " ")).join("; ")}
   - opening stock for ${lines.length} stock items
-  - logins (shared password in emulator/seed.mjs): Admin, Accounts, Stock & Production, Salesperson, Distributor, 2 Dealers
-  - Karnal Auto Spares (distributor, onboarded by the salesperson) with 2 dealers, also a customer in accounts
+  - logins (shared password in emulator/seed.mjs): Admin, Accounts, Stock & Production
+  - no salespeople, distributors or dealers
+  - 1 customer (Karnal Auto Spares) and 1 supplier (Panipat Base Oils)
 `);
 process.exit(0);
