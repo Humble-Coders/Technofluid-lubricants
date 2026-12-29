@@ -137,11 +137,12 @@ service cloud.firestore {
                     && isUnapprovedOnCreate();
 
       // A salesperson edits the distributors they onboarded, but never approves,
-      // activates or deletes one, nor sets its price list (26 Dec 2026).
+      // activates or deletes one, nor sets its price list (26 Dec 2026) or the PIN codes
+      // it covers (the office sets those, 29 Dec 2026).
       allow update: if isAdmin() || isSupervisor()
                     || (isSalesperson() && resource.data.createdBy == request.auth.uid
                         && !request.resource.data.diff(resource.data).affectedKeys()
-                              .hasAny(["status", "isActive", "approvedBy", "approvedAt", "deleted", "deletedAt", "deletedBy", "priceTier", "authCreated"]));
+                              .hasAny(["status", "isActive", "approvedBy", "approvedAt", "deleted", "deletedAt", "deletedBy", "priceTier", "authCreated", "servicePincodes"]));
 
       allow delete: if isAdmin();
     }

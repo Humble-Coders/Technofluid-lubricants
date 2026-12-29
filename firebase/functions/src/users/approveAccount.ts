@@ -12,6 +12,9 @@ import {requireRole} from "../auth/requireRole";
  * The login is created with the SAME id as the record (distributors/{id} or dealers/{id}),
  * so nothing linked to it — orders, dealers under a distributor — is orphaned, and no field
  * of the record is lost. users/{id} gets the role; only this function (Admin SDK) writes it.
+ *
+ * A distributor who signed up on the website already chose a password (their login exists):
+ * they are approved without one (29 Dec 2026, office app), and the answer says so.
  */
 
 export const MIN_PASSWORD_LENGTH = 8;
@@ -29,16 +32,27 @@ export const approveAccount = onCall({region: "us-central1"}, async (request) =>
   const id = typeof d.id === "string" ? d.id.trim() : "";
   if (!id) bad("Which account?");
   const password = typeof d.password === "string" ? d.password : "";
-  if (password.length < MIN_PASSWORD_LENGTH || /\s/.test(password)) bad(`The password needs at least ${MIN_PASSWORD_LENGTH} characters and no spaces.`, "BAD_PASSWORD");
 
   const db = admin.firestore();
   const ref = db.collection(kind === "dealer" ? "dealers" : "distributors").doc(id);
   const rec = (await ref.get()).data();
   if (!rec || rec.deleted === true) throw new HttpsError("not-found", `That ${kind} doesn't exist.`);
   if (rec.status === "approved" && rec.authCreated !== false) throw new HttpsError("failed-precondition", `This ${kind} is already approved.`);
-  // A distributor who signed up on the website chose their own password: approve them
-  // without setting one (the Distributors page does that).
-  if (kind === "distributor" && rec.authCreated !== false) throw new HttpsError("failed-precondition", "This distributor signed up with their own password. Approve them without setting one.");
+
+  // Signed up on the website with their own password: approve, no password needed.
+  if (kind === "distributor" && rec.authCreated !== false) {
+    const login = await admin.auth().getUser(id).catch(() => null);
+    if (!login) throw new HttpsError("failed-precondition", "This distributor's own login is missing. Ask them to sign up again.");
+    await admin.auth().updateUser(id, {disabled: false});
+    const now = FieldValue.serverTimestamp();
+    const approval = {status: "approved", isActive: true, approvedBy: caller.uid, approvedAt: now, updatedAt: now};
+    const batch = db.batch();
+    batch.set(ref, approval, {merge: true});
+    batch.set(db.collection("users").doc(id), {...approval, role: "distributor", deleted: false}, {merge: true});
+    await batch.commit();
+    return {loginId: login.email ?? String(rec.email ?? ""), name: String(rec.name ?? ""), ownPassword: true};
+  }
+  if (password.length < MIN_PASSWORD_LENGTH || /\s/.test(password)) bad(`The password needs at least ${MIN_PASSWORD_LENGTH} characters and no spaces.`, "BAD_PASSWORD");
   const email = typeof rec.email === "string" ? rec.email.trim().toLowerCase() : "";
   if (!EMAIL.test(email)) throw new HttpsError("failed-precondition", `This ${kind} has no valid email to log in with. Add one first.`);
   const name = String(rec.name ?? "");
@@ -79,5 +93,5 @@ export const approveAccount = onCall({region: "us-central1"}, async (request) =>
     createdAt: rec.createdAt ?? now, updatedAt: now,
   }, {merge: true});
   await batch.commit();
-  return {loginId: email, name};
+  return {loginId: email, name, ownPassword: false};
 });
