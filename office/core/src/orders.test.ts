@@ -78,9 +78,9 @@ describe("stock readiness", () => {
     expect(r.demand.map((d) => [d.productKey, d.shortMilli])).toEqual([["b", 5_000], ["a", 0]]);
   });
 
-  it("stock below zero counts as none", () => {
+  it("stock below zero adds to what to make", () => {
     const r = stockReadiness([{ id: "o", status: "accepted" as const, urgency: "regular" as const, placedAtMs: 1, lines: [line("A", "a", 1, 5_000)] }], new Map([["a", -2_000]]));
-    expect(r.demand[0].shortMilli).toBe(5_000);
+    expect(r.demand[0].shortMilli).toBe(7_000);
   });
 
   it("a line without its product's stock details is unknown, not ready", () => {

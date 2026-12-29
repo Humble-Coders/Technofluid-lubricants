@@ -145,7 +145,7 @@ export interface ProductDemand {
   baseUnit: string;
   needMilli: number;
   onHandMilli: number;
-  /** What's missing: need minus stock (never below 0). */
+  /** What to make: need minus stock (stock below zero adds to it; never below 0). */
   shortMilli: number;
   urgency: Urgency;
   orderIds: string[];
@@ -207,8 +207,9 @@ export function stockReadiness(
     byOrder.set(o.id, known === 0 ? "unknown" : ready === o.lines.length ? "ready" : ready === 0 ? "waiting" : "partly");
   }
 
-  // Stock below zero (more taken out than recorded in) counts as none, not as more to make.
-  const list = [...demand.values()].map((d) => ({ ...d, shortMilli: Math.max(0, d.needMilli - Math.max(0, d.onHandMilli)) }));
+  // Need minus stock, also when stock records are below zero (Sharnya, 29 Dec 2026: what was
+  // taken out beyond the records has to be made too).
+  const list = [...demand.values()].map((d) => ({ ...d, shortMilli: Math.max(0, d.needMilli - d.onHandMilli) }));
   list.sort((a, b) => (b.shortMilli > 0 ? 1 : 0) - (a.shortMilli > 0 ? 1 : 0) || URGENCY_RANK[a.urgency] - URGENCY_RANK[b.urgency] || a.productName.localeCompare(b.productName));
   return { byOrder, byLine, demand: list };
 }
