@@ -320,14 +320,14 @@ export async function lookupGstin(gstin: string): Promise<GstMatch | null> {
 }
 
 /** Whether another distributor already covers this state / cities for any of these products (advisory). */
-export async function checkCoverageConflict(input: { distributorId: string | null; states: string[]; cities: string[]; productIds: string[] }): Promise<{ conflict: boolean }> {
-  const { data } = await httpsCallable<Record<string, unknown>, { conflict: boolean }>(functions, "checkTerritoryConflict")({
+export async function checkCoverageConflict(input: { distributorId: string | null; states: string[]; cities: string[]; productIds: string[] }): Promise<{ conflict: boolean; withId: string | null }> {
+  const { data } = await httpsCallable<Record<string, unknown>, { conflict: boolean; conflictingDistributorId?: string }>(functions, "checkTerritoryConflict")({
     ...(input.distributorId ? { distributorId: input.distributorId } : {}),
     states: input.states,
     cities: input.cities,
     assignedProductIds: input.productIds,
   });
-  return { conflict: Boolean(data.conflict) };
+  return { conflict: Boolean(data.conflict), withId: data.conflictingDistributorId ?? null };
 }
 
 /** A new dealer under a distributor: pending, no login yet. */

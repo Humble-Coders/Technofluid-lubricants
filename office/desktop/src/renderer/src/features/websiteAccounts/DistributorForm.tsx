@@ -1,6 +1,6 @@
 import clsx from "clsx";
-import { Building2, Check, Factory, Layers, Search, X } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Building2, Check, ChevronDown, Factory, Layers, Search, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { City, State } from "country-state-city";
 import {
   checkAccountDetails,
@@ -157,6 +157,7 @@ export function DistributorForm({
 
   // ── Conflict check (checkTerritoryConflict), 800 ms after the coverage changes. ──
   const [conflict, setConflict] = useState<"idle" | "checking" | "clear" | "conflict">("idle");
+  const [conflictWith, setConflictWith] = useState<string | null>(null);
   const coverageKey = JSON.stringify([form.state, form.cities, form.productIds]);
   useEffect(() => {
     if (!form.state || !form.productIds.length) {
@@ -171,6 +172,7 @@ export function DistributorForm({
         .then((r) => {
           if (!live) return;
           setConflict(r.conflict ? "conflict" : "clear");
+          setConflictWith(r.withId ? (others.find((o) => o.id === r.withId)?.name ?? null) : null);
           onConflict(r.conflict);
         })
         .catch(() => live && setConflict("idle"));
@@ -184,8 +186,6 @@ export function DistributorForm({
 
   const pins = parsePincodes(form.pinText);
   const overlaps = pincodeOverlaps(distributor?.id ?? null, pins.pincodes, others);
-  const [citySearch, setCitySearch] = useState("");
-  const cityWords = citySearch.trim().toLowerCase();
 
   return (
     <div className="space-y-4">
@@ -303,36 +303,8 @@ export function DistributorForm({
               invalid={Boolean(errors.state)}
             />
           </Field>
-          <Field label="City" htmlFor="dist-city-search" error={errors.cities}>
-            <div className={clsx("rounded-control border", errors.cities ? "border-danger" : "border-line", !form.state && "opacity-60")}>
-              <div className="flex items-center gap-2 border-b border-line-row px-2.5">
-                <Search className="size-4 text-ink-subtle" aria-hidden />
-                <input
-                  id="dist-city-search"
-                  value={citySearch}
-                  onChange={(e) => setCitySearch(e.target.value)}
-                  placeholder={form.state ? "Search cities..." : "Select a state first"}
-                  disabled={!form.state}
-                  className="h-8 min-w-0 flex-1 bg-transparent text-body outline-none"
-                />
-              </div>
-              <ul className="max-h-36 overflow-y-auto py-1">
-                {cities
-                  .filter((c) => !cityWords || c.toLowerCase().includes(cityWords))
-                  .slice(0, 200)
-                  .map((c) => {
-                    const on = form.cities.includes(c);
-                    return (
-                      <li key={c}>
-                        <label className="flex cursor-pointer items-center gap-2 px-2.5 py-1 text-body hover:bg-hover">
-                          <input type="checkbox" checked={on} onChange={() => set({ cities: on ? form.cities.filter((x) => x !== c) : [...form.cities, c] })} className="accent-[var(--color-accent)]" />
-                          {c}
-                        </label>
-                      </li>
-                    );
-                  })}
-              </ul>
-            </div>
+          <Field label="City" htmlFor="dist-city" error={errors.cities}>
+            <CityMultiSelect id="dist-city" options={cities} values={form.cities} onChange={(v) => set({ cities: v })} disabled={!form.state} invalid={Boolean(errors.cities)} />
           </Field>
         </div>
         {form.cities.length ? (
@@ -381,7 +353,7 @@ export function DistributorForm({
             <Spinner className="size-4" /> Checking for conflicts...
           </p>
         ) : conflict === "conflict" ? (
-          <Banner tone="danger">Another distributor already covers this territory for one or more of these products.</Banner>
+          <Banner tone="danger">{conflictWith ? `"${conflictWith}" already covers this territory for one or more of these products.` : "Another distributor already covers this territory for one or more of these products."}</Banner>
         ) : conflict === "clear" ? (
           <Banner tone="success">No conflicts. This coverage is available.</Banner>
         ) : null}
@@ -419,4 +391,71 @@ export function useProductNames(): Map<string, AssignedProduct> {
     if (products.status === "ready") for (const p of products.data) if (!m.has(p.productKey)) m.set(p.productKey, { productId: p.productKey, productName: [p.name, p.grade].filter((x) => x && x.trim()).join(" "), category: p.category });
     return m;
   }, [products]);
+}
+
+/**
+ * The website's City box: a dropdown showing "Select City" or "2 cities selected", × to clear
+ * all, and a list with a search and a tick per city.
+ */
+function CityMultiSelect({ id, options, values, onChange, disabled, invalid }: { id: string; options: string[]; values: string[]; onChange: (v: string[]) => void; disabled?: boolean; invalid?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+  const words = search.trim().toLowerCase();
+  const shown = useMemo(() => (words ? options.filter((o) => o.toLowerCase().includes(words)) : options), [options, words]);
+  const close = () => {
+    setOpen(false);
+    setSearch("");
+  };
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => box.current && !box.current.contains(e.target as Node) && close();
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [open]);
+  const toggle = (c: string) => onChange(values.includes(c) ? values.filter((v) => v !== c) : [...values, c]);
+  const label = values.length === 0 ? "Select City" : `${values.length} ${values.length === 1 ? "city" : "cities"} selected`;
+
+  return (
+    <div ref={box} className="relative">
+      <div className={clsx("flex h-8 items-center rounded-control border bg-surface px-2.5 text-body", invalid ? "border-danger" : "border-line", disabled ? "cursor-not-allowed opacity-60" : "hover:border-line-strong")}>
+        <button id={id} type="button" aria-haspopup="listbox" aria-expanded={open} disabled={disabled} onClick={() => setOpen((o) => !o)} className={clsx("min-w-0 flex-1 truncate text-left", values.length ? "text-ink" : "text-ink-subtle")}>
+          {label}
+        </button>
+        {values.length && !disabled ? (
+          <button type="button" aria-label="Clear all" onClick={() => onChange([])} className="ml-1 text-ink-subtle hover:text-ink">
+            <X className="size-4" />
+          </button>
+        ) : null}
+        <button type="button" tabIndex={-1} aria-hidden disabled={disabled} onClick={() => setOpen((o) => !o)} className="ml-1 text-ink-subtle">
+          <ChevronDown className="size-4" />
+        </button>
+      </div>
+      {open && !disabled ? (
+        <div className="absolute z-20 mt-1 w-full rounded-sheet border border-line bg-surface shadow-lg">
+          <div className="p-2">
+            <div className="flex items-center gap-2 rounded-control border border-line px-2">
+              <Search className="size-4 text-ink-subtle" aria-hidden />
+              <input autoFocus value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => e.key === "Escape" && close()} placeholder="Search cities..." aria-label="Search cities" className="h-7 min-w-0 flex-1 bg-transparent text-body outline-none" />
+            </div>
+          </div>
+          <div role="listbox" aria-multiselectable className="max-h-52 overflow-y-auto px-2 pb-2">
+            {shown.length === 0 ? (
+              <p className="px-2 py-2 text-caption text-ink-subtle">No results.</p>
+            ) : (
+              shown.slice(0, 300).map((c) => {
+                const on = values.includes(c);
+                return (
+                  <button key={c} type="button" role="option" aria-selected={on} onClick={() => toggle(c)} className={clsx("flex w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-body", on ? "bg-accent-50 font-medium text-accent" : "text-ink hover:bg-hover")}>
+                    <span className={clsx("flex size-4 shrink-0 items-center justify-center rounded border", on ? "border-accent bg-accent text-white" : "border-line")}>{on ? <Check className="size-3" /> : null}</span>
+                    {c}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
 }

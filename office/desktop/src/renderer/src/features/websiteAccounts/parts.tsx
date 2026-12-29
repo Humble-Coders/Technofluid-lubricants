@@ -39,7 +39,7 @@ export function DetailsFields({
       <Field label="Mobile number" htmlFor={`${idPrefix}-phone`} error={errors.phone}>
         <Input id={`${idPrefix}-phone`} value={value.phone} onChange={(e) => onChange({ ...value, phone: e.target.value.replace(/\D/g, "").slice(0, 10) })} placeholder="98765 43210" inputMode="numeric" leading={<span className="text-label text-ink-muted">+91</span>} leadingWide invalid={Boolean(errors.phone)} />
       </Field>
-      <Field label="Email (login ID)" htmlFor={`${idPrefix}-email`} error={errors.email} help={emailLocked ? "It can't change once approved." : undefined}>
+      <Field label="Email (login ID)" htmlFor={`${idPrefix}-email`} error={errors.email} help={emailLocked ? "This is their login, so it can't be changed here." : undefined}>
         <Input id={`${idPrefix}-email`} value={value.email} onChange={set("email")} type="email" autoComplete="off" spellCheck={false} disabled={emailLocked} invalid={Boolean(errors.email)} />
       </Field>
       <Field label="GSTIN" htmlFor={`${idPrefix}-gst`} error={errors.gstNumber} optional>

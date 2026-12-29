@@ -181,6 +181,23 @@ export function DealerDialog({ dealer, distributors, addedBy, onClose }: { deale
 
   const distributor = distributors.find((d) => d.id === (dealer?.distributorId ?? distributorId)) ?? null;
   const changed = creating || !same(details, start);
+  // As on the website: the first thing still wrong shows beside the buttons, and saving waits for it.
+  const check = checkAccountDetails(details, start.gstNumber);
+  const problem = !details.name.trim()
+    ? "Type the dealer's name."
+    : !check.ok
+      ? (check.errors.phone ?? check.errors.email ?? check.errors.gstNumber ?? check.errors.pincode ?? check.errors.address ?? check.errors.name ?? null)
+      : creating && !distributor
+        ? "Choose the distributor."
+        : null;
+  // Shown while typing, as on the website: a filled email that isn't valid, a full GSTIN or PIN that isn't.
+  const liveErrors: DetailErrors = check.ok
+    ? {}
+    : {
+        email: details.email.trim() ? check.errors.email : undefined,
+        gstNumber: details.gstNumber.trim().length === 15 ? check.errors.gstNumber : undefined,
+        pincode: details.pincode.length === 6 ? check.errors.pincode : undefined,
+      };
 
   const save = async () => {
     const r = checkAccountDetails(details, start.gstNumber);
@@ -194,7 +211,8 @@ export function DealerDialog({ dealer, distributors, addedBy, onClose }: { deale
       else await updateDealer(dealer, r.value);
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      const msg = e instanceof Error ? e.message : "";
+      setError(/permission|only an admin/i.test(msg) ? (creating ? "You can't add a dealer under this distributor." : "You can't edit this dealer.") : creating ? "Couldn't add the dealer. Please try again." : "Couldn't save the changes. Please try again.");
       setBusy(false);
     }
   };
@@ -209,7 +227,7 @@ export function DealerDialog({ dealer, distributors, addedBy, onClose }: { deale
 
   return (
     <Dialog
-      title={creating ? "New dealer" : dealer.name}
+      title={creating ? "New dealer" : `Edit ${dealer.name}`}
       subtitle={creating ? "New dealers wait for an Admin's approval before they can log in." : `Buys from ${dealer.distributorName} · added by ${addedBy(dealer.createdBy, dealer.id)}`}
       onClose={onClose}
       busy={busy || actions.busy}
@@ -219,11 +237,12 @@ export function DealerDialog({ dealer, distributors, addedBy, onClose }: { deale
           {dealer ? (
             <LifecycleButtons status={dealer.status} isActive={dealer.isActive} busy={busy || actions.busy} onApprove={() => setApproving(true)} onSetActive={(a) => void actions.setActive(a)} onRemove={() => setRemoving(true)} />
           ) : null}
+          {problem ? <span className="mr-auto text-caption text-ink-subtle">{problem}</span> : !creating && !changed ? <span className="mr-auto text-caption text-ink-subtle">Nothing changed yet.</span> : null}
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={() => void save()} loading={busy} disabled={!changed} title={changed ? undefined : "Nothing changed yet"}>
-            {creating ? "Add dealer" : "Save"}
+          <Button variant="primary" onClick={() => void save()} loading={busy} disabled={Boolean(problem) || !changed}>
+            {creating ? "Add dealer" : "Save changes"}
           </Button>
         </>
       }
@@ -232,8 +251,10 @@ export function DealerDialog({ dealer, distributors, addedBy, onClose }: { deale
         <div className="flex flex-wrap items-center gap-2">
           <AccountStatusBadge status={dealer.status} isActive={dealer.isActive} />
         </div>
-      ) : (
-        <Field label="Distributor" htmlFor="dealer-dist" help="The dealer sends their orders to this distributor, who must approve them.">
+      ) : null}
+      <DetailsFields value={details} onChange={setDetails} errors={{ ...liveErrors, ...errors }} emailLocked={dealer?.status === "approved"} idPrefix="dealer" nameLabel="Dealer name" />
+      {creating ? (
+        <Field label="Distributor" htmlFor="dealer-dist">
           <Select id="dealer-dist" value={distributorId} onChange={(e) => setDistributorId(e.target.value)}>
             <option value="">{distributors.some((d) => d.status === "approved") ? "Choose the distributor…" : "No approved distributors yet"}</option>
             {/* As on the website: only approved distributors take new dealers. */}
@@ -246,8 +267,7 @@ export function DealerDialog({ dealer, distributors, addedBy, onClose }: { deale
               ))}
           </Select>
         </Field>
-      )}
-      <DetailsFields value={details} onChange={setDetails} errors={errors} emailLocked={dealer?.status === "approved"} idPrefix="dealer" nameLabel="Dealer name" />
+      ) : null}
       {error || actions.error ? <FormError>{error ?? actions.error}</FormError> : null}
     </Dialog>
   );
