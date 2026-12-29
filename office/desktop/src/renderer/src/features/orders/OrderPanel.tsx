@@ -179,7 +179,7 @@ function Products({ order, showMoney, canChange }: { order: WebsiteOrder; showMo
   }
 
   return (
-    <Section title="Products" description={editable ? "How soon each product is needed can change until the order is dispatched." : undefined}>
+    <Section title="Products" description={editable ? "How soon each product is needed can change until the order is dispatched. Very urgent = as soon as possible, Urgent = 1-2 days, Regular = 7-8 days." : undefined}>
       <Table>
         <thead>
           <tr>
@@ -208,8 +208,8 @@ function Products({ order, showMoney, canChange }: { order: WebsiteOrder; showMo
                     className="w-36"
                   >
                     {URGENCIES.map((u) => (
-                      <option key={u} value={u}>
-                        {URGENCY_INFO[u].label} ({URGENCY_INFO[u].hint})
+                      <option key={u} value={u} title={URGENCY_INFO[u].hint}>
+                        {URGENCY_INFO[u].label}
                       </option>
                     ))}
                   </Select>
