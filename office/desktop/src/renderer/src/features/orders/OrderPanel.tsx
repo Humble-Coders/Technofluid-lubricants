@@ -19,6 +19,7 @@ import { setOrderStatus, setOrderUrgency, type WebsiteOrder } from "@/services/o
 import { shownStatus, useOrderAccess } from "./orderAccess";
 import { orderNo, orderTime, placedByText } from "./orderText";
 import { DispatchSection } from "./DispatchSection";
+import { OrderSteps } from "./OrderSteps";
 import { READINESS_INFO, type OrderReadiness } from "./useReadiness";
 
 const MAX_NOTE = 300;
@@ -61,6 +62,14 @@ export function OrderPanel({ order, readiness, onClose }: { order: WebsiteOrder;
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 pb-6">
         {order.status === "cancelled" && order.cancelReason ? <Banner tone="danger" title="Cancelled">{order.cancelReason}</Banner> : null}
 
+        <OrderSteps
+          order={order}
+          canChange={canChange}
+          canMarkReady={canChange || factory}
+          canInvoice={canChange && access.rights.has("sales")}
+          onGoTo={(part) => document.getElementById(`order-${part}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+        />
+
         {office ? (
         <Details columns={2}>
           <Detail label="Distributor">{order.distributorName}</Detail>
@@ -74,9 +83,11 @@ export function OrderPanel({ order, readiness, onClose }: { order: WebsiteOrder;
         </Details>
         ) : null}
 
+        <div id="order-ready" className="scroll-mt-4">
         <DispatchSection order={order} readiness={readiness} canMarkReady={canChange || factory} canDispatch={canChange} canInvoice={canChange && access.rights.has("sales")} office={office} />
+        </div>
 
-        {canChange || factory ? <StatusChange order={order} isAdmin={access.isAdmin} factory={factory} notAllInStock={readiness.known && ready !== undefined && ready !== "ready"} /> : null}
+        {canChange || factory ? <div id="order-status" className="scroll-mt-4"><StatusChange order={order} isAdmin={access.isAdmin} factory={factory} notAllInStock={readiness.known && ready !== undefined && ready !== "ready"} /></div> : null}
 
         <Products order={order} showMoney={showMoney} canChange={canChange} readiness={readiness} />
 
@@ -149,7 +160,7 @@ function StatusChange({ order, isAdmin, factory, notAllInStock }: { order: Websi
   };
 
   return (
-    <Section title="Change status" className="mt-0!" description={closed ? "This order is closed. As an Admin you can still open it again." : undefined}>
+    <Section title="Change status by hand" className="mt-0!" description={closed ? "This order is closed. As an Admin you can still open it again." : undefined}>
       <div className="grid grid-cols-2 gap-3">
         <Field label="New status" htmlFor={`${id}-to`}>
           <Select id={`${id}-to`} value={to} onChange={(e) => setTo(e.target.value as OrderStatus)} disabled={busy}>

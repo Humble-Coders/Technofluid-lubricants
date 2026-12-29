@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { stockReadiness, type ProductDemand, type Readiness } from "@technofluid/core";
+import { ORDER_STATUSES_NEEDING_STOCK, readinessLineKey, stockReadiness, type ProductDemand, type Readiness } from "@technofluid/core";
 import { useStockItems } from "@/hooks/useStock";
 import type { WebsiteOrder } from "@/services/orderService";
 
@@ -31,24 +31,43 @@ export function useReadiness(orders: WebsiteOrder[]): OrderReadiness {
         }
       }
     }
+    // Packs the factory marked ready (made and packed, not sent yet) are set aside for their
+    // order: they don't count again as stock for other orders.
+    const working = new Set(ORDER_STATUSES_NEEDING_STOCK);
+    for (const o of orders) {
+      if (!working.has(o.status)) continue;
+      for (const l of o.lines) {
+        const set = Math.max(0, l.readyPacks - l.sentPacks);
+        if (!l.productKey || l.packQtyMilli <= 0 || set === 0) continue;
+        onHand.set(l.productKey, (onHand.get(l.productKey) ?? 0) - set * l.packQtyMilli);
+      }
+    }
     const poolName = new Map(pools.map((p) => [p.productKey!, p.printName ?? p.name]));
     const r = stockReadiness(
-      // Only packs not yet sent still need stock.
+      // Only packs not marked ready yet still need stock (ready ones are made already).
       orders.map((o) => ({
         id: o.id,
         status: o.status,
         urgency: o.urgency,
         placedAtMs: o.placedAt?.getTime() ?? 0,
-        lines: o.lines.map((l) => ({ ...l, packs: l.packs - l.sentPacks })).filter((l) => l.packs > 0),
+        lines: o.lines.map((l) => ({ ...l, packs: l.packs - Math.max(l.readyPacks, l.sentPacks) })).filter((l) => l.packs > 0),
       })),
       onHand,
     );
+    // An order whose packs are all ready (or sent) needs nothing more from stock.
+    for (const o of orders) {
+      if (!working.has(o.status) || !o.lines.length) continue;
+      const left = o.lines.filter((l) => Math.max(l.readyPacks, l.sentPacks) < l.packs);
+      for (const l of o.lines) if (!left.includes(l)) r.byLine.set(readinessLineKey(o.id, l.sku), true);
+      if (left.length === 0) r.byOrder.set(o.id, "ready");
+      else if (left.length < o.lines.length && r.byOrder.get(o.id) === "waiting") r.byOrder.set(o.id, "partly");
+    }
     return { known: items.status === "ready", ...r, poolName };
   }, [items, orders]);
 }
 
 export const READINESS_INFO: Record<Readiness, { label: string; tone: "success" | "warning" | "danger" | "neutral" }> = {
-  ready: { label: "All in stock", tone: "success" },
+  ready: { label: "All in stock or ready", tone: "success" },
   partly: { label: "Some in stock", tone: "warning" },
   waiting: { label: "Waiting for stock", tone: "danger" },
   unknown: { label: "Stock not known", tone: "neutral" },

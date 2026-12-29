@@ -7,6 +7,7 @@ import { ListButtons } from "@/components/ListButtons";
 import { useOrders } from "@/hooks/useOrders";
 import { ORDERS_SHOWN, type WebsiteOrder } from "@/services/orderService";
 import { OrderPanel } from "./OrderPanel";
+import { StepBar } from "./OrderSteps";
 import { orderDate, orderItemsText, orderNo, placedByText } from "./orderText";
 import { shownStatus, useOrderAccess } from "./orderAccess";
 import { READINESS_INFO, useReadiness, type OrderReadiness } from "./useReadiness";
@@ -173,6 +174,7 @@ export function OrdersScreen() {
                         ) : null}
                         <Td>
                           <Badge tone={ORDER_STATUS_INFO[st].tone}>{ORDER_STATUS_INFO[st].label}</Badge>
+                          <StepBar order={o} />
                         </Td>
                       </Tr>
                     );
@@ -264,7 +266,7 @@ function ToMake({ readiness, orders }: { readiness: OrderReadiness; orders: Webs
             </tbody>
           </Table>
           <p className="mt-3 text-caption text-ink-subtle">
-            In stock leaves out packs already sent but not invoiced yet. Stock goes first to orders already ready to dispatch, then the most urgent, then the oldest. After you make and log a batch, these figures update by themselves.
+            Needed counts only packs not marked ready yet; In stock leaves out packs already ready for an order and packs sent but not invoiced yet. Stock goes first to orders already ready to dispatch, then the most urgent, then the oldest. After you make and log a batch, these figures update by themselves.
             {notAccepted ? ` ${notAccepted} order${notAccepted === 1 ? " is" : "s are"} not accepted yet and not counted.` : ""}
           </p>
         </>
