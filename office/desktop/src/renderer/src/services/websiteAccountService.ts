@@ -133,6 +133,33 @@ export function watchDistributors(onChange: (rows: WebsiteDistributor[]) => void
   );
 }
 
+/** Distributors and dealers waiting for an Admin's approval (for Approvals). */
+export function watchPendingAccounts(onChange: (rows: { distributors: WebsiteDistributor[]; dealers: WebsiteDealer[] }) => void, onError: (e: Error) => void): Unsubscribe {
+  let distributors: WebsiteDistributor[] | null = null;
+  let dealers: WebsiteDealer[] | null = null;
+  const emit = () => distributors && dealers && onChange({ distributors, dealers });
+  const a = onSnapshot(
+    query(collection(db, "distributors"), where("status", "==", "pending")),
+    (snap) => {
+      distributors = snap.docs.filter((x) => x.data().deleted !== true).map((x) => toDistributor(x.id, x.data({ serverTimestamps: "estimate" })));
+      emit();
+    },
+    onError,
+  );
+  const b = onSnapshot(
+    query(collection(db, "dealers"), where("status", "==", "pending")),
+    (snap) => {
+      dealers = snap.docs.filter((x) => x.data().deleted !== true).map((x) => toDealer(x.id, x.data({ serverTimestamps: "estimate" })));
+      emit();
+    },
+    onError,
+  );
+  return () => {
+    a();
+    b();
+  };
+}
+
 export function watchDealers(onChange: (rows: WebsiteDealer[]) => void, onError: (e: Error) => void): Unsubscribe {
   return onSnapshot(
     collection(db, "dealers"),

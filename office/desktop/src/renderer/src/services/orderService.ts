@@ -1,4 +1,4 @@
-import { collection, doc, limit, onSnapshot, orderBy, query, serverTimestamp, updateDoc, type DocumentData, type Unsubscribe } from "firebase/firestore";
+import { collection, doc, limit, onSnapshot, orderBy, query, serverTimestamp, updateDoc, where, type DocumentData, type Unsubscribe } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { mostUrgent, orderStatusOf, urgencyOf, type OrderStatus, type Urgency } from "@technofluid/core";
 import { db, functions } from "@/lib/firebase";
@@ -187,6 +187,22 @@ export function watchOrder(orderId: string, onChange: (order: WebsiteOrder | nul
       const d = snap.data({ serverTimestamps: "estimate" });
       onChange(snap.exists() && d && d.deleted !== true ? toOrder(snap.id, d) : null);
     },
+    onError,
+  );
+}
+
+/** Orders waiting to be accepted by the office (for Approvals). */
+export function watchPendingOrders(onChange: (orders: WebsiteOrder[]) => void, onError: (e: Error) => void): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, "orders"), where("status", "==", "pending")),
+    (snap) =>
+      onChange(
+        snap.docs
+          .map((d) => ({ id: d.id, data: d.data({ serverTimestamps: "estimate" }) }))
+          .filter((x) => x.data.deleted !== true)
+          .map((x) => toOrder(x.id, x.data))
+          .sort((a, b) => (a.placedAt?.getTime() ?? 0) - (b.placedAt?.getTime() ?? 0)),
+      ),
     onError,
   );
 }

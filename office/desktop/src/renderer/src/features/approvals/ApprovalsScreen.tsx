@@ -7,6 +7,7 @@ import { useProductionRequests } from "@/hooks/useProductionRequests";
 import { useRecipeRequests } from "@/hooks/useRecipeRequests";
 import { decideProductionRequest, type ProductionRequest } from "@/services/productionService";
 import { decideRecipeChange, type RecipeRequest } from "@/services/recipeService";
+import { AccountApprovalCard, ApproveAccountDialog, OrderApprovalCard, useWebsiteWaiting, type PendingAccount } from "./WebsiteApprovals";
 
 const when = (d: Date | null) =>
   d ? d.toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : "";
@@ -21,14 +22,17 @@ const STATUS: Record<RecipeRequest["status"], { label: string; tone: "warning" |
 type Entry = { type: "recipe"; at: number; r: RecipeRequest } | { type: "production"; at: number; r: ProductionRequest };
 
 /**
- * Admin's inbox: recipe changes and production entries that changed a recipe, waiting
- * for approval, and what was decided recently.
+ * Admin's inbox: everything waiting on the office. Website sign-ups (distributors, dealers) and
+ * website orders to accept, then recipe changes and production entries that changed a recipe,
+ * and what was decided recently.
  */
 export function ApprovalsScreen() {
   const recipePending = useRecipeRequests({ pending: true });
   const recipeRecent = useRecipeRequests({ latest: 30 });
   const prodPending = useProductionRequests({ pending: true });
   const prodRecent = useProductionRequests({ latest: 30 });
+  const web = useWebsiteWaiting();
+  const [approving, setApproving] = useState<PendingAccount | null>(null);
 
   const entries = (recipes: RecipeRequest[], runs: ProductionRequest[]): Entry[] =>
     [
@@ -47,6 +51,7 @@ export function ApprovalsScreen() {
     recipeRecent.status === "ready" ? recipeRecent.data.filter((r) => r.status !== "pending") : [],
     prodRecent.status === "ready" ? prodRecent.data.filter((r) => r.status !== "pending") : [],
   ).slice(0, 30);
+  const total = (pending.status === "ready" ? pending.data.length : 0) + web.count;
   const card = (e: Entry) =>
     e.type === "recipe" ? <RequestCard key={`r-${e.r.id}`} request={e.r} /> : <ProductionCard key={`p-${e.r.id}`} request={e.r} />;
 
@@ -54,17 +59,41 @@ export function ApprovalsScreen() {
     <Page>
       <PageHeader
         title="Approvals"
-        badge={pending.status === "ready" && pending.data.length > 0 ? <Badge tone="warning">{pending.data.length} waiting</Badge> : null}
+        badge={total > 0 ? <Badge tone="warning">{total} waiting</Badge> : null}
       />
 
-      <Section title="Waiting for your approval" className="mt-0!">
+      {web.error ? <ErrorState>{web.error}</ErrorState> : null}
+      {approving ? <ApproveAccountDialog account={approving} onClose={() => setApproving(null)} /> : null}
+      {web.distributors.length + web.dealers.length > 0 ? (
+        <Section title="New distributors and dealers" description="Signed up on the website or added by a salesperson. Approving sets their password and gives you the WhatsApp message." className="mt-0!">
+          <div className="border-t border-line-row">
+            {web.distributors.map((a) => (
+              <AccountApprovalCard key={`d-${a.id}`} account={{ kind: "distributor", a }} distributors={web.distributors} onApprove={() => setApproving({ kind: "distributor", a })} />
+            ))}
+            {web.dealers.map((a) => (
+              <AccountApprovalCard key={`l-${a.id}`} account={{ kind: "dealer", a }} distributors={web.distributors} onApprove={() => setApproving({ kind: "dealer", a })} />
+            ))}
+          </div>
+        </Section>
+      ) : null}
+      {web.orders.length > 0 ? (
+        <Section title="Website orders to accept" description="Oldest first. Accepting sends the order to the factory; open it to change it first.">
+          <div className="border-t border-line-row">
+            {web.orders.map((o) => (
+              <OrderApprovalCard key={o.id} order={o} />
+            ))}
+          </div>
+        </Section>
+      ) : null}
+
+      <Section title="Recipe changes and production entries" className={web.count > 0 ? undefined : "mt-0!"}>
         {pending.status === "loading" ? (
           <LoadingState />
         ) : pending.status === "error" ? (
           <ErrorState>{pending.message}</ErrorState>
         ) : pending.data.length === 0 ? (
-          <EmptyState icon={<BellRing />} title="Nothing waiting">
-            Recipe changes and production entries from Stock & Production show up here.
+          <EmptyState icon={<BellRing />} title={web.count > 0 ? "None waiting" : "Nothing waiting"}>
+            Recipe changes and production entries from Stock & Production show up here. New distributors, dealers and website orders show above when there are any.
           </EmptyState>
         ) : (
           <div className="border-t border-line-row">{pending.data.map(card)}</div>
