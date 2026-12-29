@@ -151,24 +151,6 @@ const navItems: SidebarItem[] = [
     ),
   },
   {
-    href: "/dashboard/coupons",
-    label: "Coupons",
-    icon: (
-      <svg
-        viewBox="0 0 24 24"
-        className="h-5 w-5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-      >
-        <path d="M4 7h16v10H4z" />
-        <path d="M12 7v10" />
-        <circle cx="8" cy="12" r="1" />
-        <circle cx="16" cy="12" r="1" />
-      </svg>
-    ),
-  },
-  {
     href: "/dashboard/rate-list",
     label: "Rate List",
     icon: (

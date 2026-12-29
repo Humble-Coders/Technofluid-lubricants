@@ -30,14 +30,12 @@ const MAX_RESULTS = 30;
 
 /**
  * Builds an order from the product master: pick products, set packs, see the prices the
- * server works out (the browser never decides a price), apply a coupon, place it.
+ * server works out (the browser never decides a price), place it.
  */
 export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced, initialLines, fromDealerOrders }: OrderBuilderProps) {
   const { products, isLoading: productsLoading, error: productsError } = useOrderableProducts();
   const [lines, setLines] = useState<Line[]>(() => (initialLines ?? []).map((l) => ({ sku: l.sku, packs: String(l.packs), urgency: l.urgency })));
   const [search, setSearch] = useState("");
-  const [couponInput, setCouponInput] = useState("");
-  const [couponCode, setCouponCode] = useState<string | null>(null);
   const [placing, setPlacing] = useState(false);
   const [placeError, setPlaceError] = useState<string | null>(null);
   const requestId = useRef(newOrderRequestId());
@@ -45,7 +43,7 @@ export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced
   const bySku = useMemo(() => new Map(products.map((p) => [p.sku, p])), [products]);
   const lineInputs: OrderLineInput[] = lines.map((l) => ({ sku: l.sku, packs: /^\d+$/.test(l.packs) ? Number(l.packs) : NaN }));
   // Urgency doesn't change a price, so it isn't part of the price check.
-  const { quote, error: quoteError, isLoading: quoting } = useOrderQuote(needsDistributor ? [] : lineInputs, distributorId, couponCode);
+  const { quote, error: quoteError, isLoading: quoting } = useOrderQuote(needsDistributor ? [] : lineInputs, distributorId);
   const priced = useMemo(() => new Map((quote?.lines ?? []).map((l) => [l.sku, l])), [quote]);
   const unpriced = useMemo(() => new Map((quote?.unpriced ?? []).map((u) => [u.sku, u.reason])), [quote]);
 
@@ -75,13 +73,11 @@ export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced
     try {
       const withUrgency = lineInputs.map((l, i) => ({ ...l, urgency: lines[i].urgency }));
       const r = await placeOrder(
-        { lines: withUrgency, ...(distributorId ? { distributorId } : {}), ...(couponCode ? { couponCode } : {}), ...(fromDealerOrders?.length ? { fromDealerOrders } : {}) },
+        { lines: withUrgency, ...(distributorId ? { distributorId } : {}), ...(fromDealerOrders?.length ? { fromDealerOrders } : {}) },
         requestId.current,
       );
       requestId.current = newOrderRequestId();
       setLines([]);
-      setCouponCode(null);
-      setCouponInput("");
       onPlaced(r.orderId);
     } catch (e) {
       setPlaceError(e instanceof Error ? e.message : "Couldn't place the order. Please try again.");
@@ -209,40 +205,6 @@ export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced
         </div>
       )}
 
-      {lines.length ? (
-        <div className="flex flex-wrap items-end gap-2">
-          <div>
-            <label htmlFor="order-coupon" className="mb-1.5 block text-sm font-medium text-textPrimary">
-              Coupon
-            </label>
-            <input
-              id="order-coupon"
-              value={couponInput}
-              onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
-              disabled={couponCode !== null}
-              placeholder="Optional"
-              className="w-40 rounded-xl border border-border bg-surface px-3 py-2 text-sm uppercase text-textPrimary outline-none focus:border-accent disabled:opacity-60"
-            />
-          </div>
-          {couponCode ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setCouponCode(null);
-                setCouponInput("");
-              }}
-            >
-              Remove coupon
-            </Button>
-          ) : (
-            <Button variant="secondary" size="sm" disabled={!couponInput.trim()} onClick={() => setCouponCode(couponInput.trim())}>
-              Apply
-            </Button>
-          )}
-        </div>
-      ) : null}
-
       {unpriced.size > 0 && !quoting ? (
         <p className="text-sm text-danger" role="alert">
           {unpriced.size === 1 ? "One product has" : `${unpriced.size} products have`} no price yet, so the order can&apos;t be placed. Remove {unpriced.size === 1 ? "it" : "them"} or ask the office to set the price.
@@ -261,12 +223,6 @@ export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced
             <span>Subtotal</span>
             <span>{formatPaise(quote.subtotalPaise)}</span>
           </div>
-          {quote.discountPaise > 0 ? (
-            <div className="flex justify-between text-success">
-              <span>Coupon {quote.couponCode}</span>
-              <span>-{formatPaise(quote.discountPaise)}</span>
-            </div>
-          ) : null}
           <div className="flex justify-between text-base font-bold text-textPrimary">
             <span>Total before GST</span>
             <span>{formatPaise(quote.totalPaise)}</span>

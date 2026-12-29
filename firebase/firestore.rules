@@ -248,7 +248,7 @@ service cloud.firestore {
                   || (isDistributor() && resource.data.distributorId == request.auth.uid);
 
       // Orders are placed only through the placeOrder Cloud Function (H1/H2, 26 Dec 2026):
-      // it prices the lines from the product master, checks the coupon, and saves the order
+      // it prices the lines from the product master and saves the order
       // as "pending" for the right distributor. Nothing is written from the browser.
       allow create: if false;
 
@@ -566,11 +566,10 @@ service cloud.firestore {
 
     // ─── Coupons ──────────────────────────────────────────────────────────────
 
+    // Dropped (Sharnya, 29 Dec 2026: website orders have no payment). Old coupon
+    // records stay in the database but nobody reads or writes them any more.
     match /coupons/{couponId} {
-      // Distributors need to read coupons to validate them client-side
-      allow read:  if isSignedIn() && isApproved();
-      // Only admin creates / manages coupons
-      allow write: if isAdmin();
+      allow read, write: if false;
     }
 
     // ─── Rate Lists ───────────────────────────────────────────────────────────

@@ -33,8 +33,6 @@ export type OrderLine = {
 export type OrderQuote = {
   lines: OrderLine[];
   subtotalPaise: number;
-  couponCode: string | null;
-  discountPaise: number;
   totalPaise: number;
   /** Lines the server couldn't price (no price set yet …), with the reason. Preview only. */
   unpriced?: { sku: string; reason: string }[];
@@ -48,8 +46,8 @@ export type Order = {
   itemsSummary: string;
   totalQty: number;
   totalAmount: number;
+  /** Older orders only: a coupon discount in rupees (coupons were dropped, 29 Dec 2026). */
   discount?: number;
-  couponCode?: string;
   status: OrderStatus;
   createdAt?: FirestoreDateValue;
   /** Orders placed through placeOrder (26 Dec 2026) carry their lines and paise totals. */

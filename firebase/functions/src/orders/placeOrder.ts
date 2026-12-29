@@ -6,13 +6,12 @@ import {HttpsError} from "firebase-functions/v2/https";
 import {requireRole, type Caller} from "../auth/requireRole";
 import {loadProducts} from "../sales/createSale";
 import {MAX_PACKS_PER_LINE, MAX_SALE_LINES, SALE_LINE_ERROR_TEXT, priceSale} from "../sales/saleModel";
-import {indiaToday} from "../stock/stockModel";
 
 /**
  * Website orders (H2, 26 Dec 2026). A distributor (for themselves) or a salesperson (for a
  * distributor they onboarded) sends product lines — SKU + packs — and the server prices
- * them from the product master at the Distributor price, applies a coupon if any (and
- * counts its use, H4), and saves the order as "pending". The browser never decides a
+ * them from the product master at the Distributor price and saves the order as "pending".
+ * (Coupons were dropped, Sharnya 29 Dec 2026: website orders have no payment.) The browser never decides a
  * price, a total or a status; orders can't be created from the browser at all
  * (firestore.rules). `preview: true` only prices the lines (nothing saved), so the page
  * can show prices before ordering without anyone reading the price list.
@@ -22,7 +21,6 @@ import {indiaToday} from "../stock/stockModel";
  */
 
 export const ORDERS = "orders";
-const COUPONS = "coupons";
 const DISTRIBUTORS = "distributors";
 /** A dealer's order list, sent to their distributor for permission (26 Dec 2026). */
 export const DEALER_ORDERS = "dealerOrders";
@@ -70,32 +68,6 @@ async function orderFor(db: admin.firestore.Firestore, caller: Caller, data: Rec
   return {distributorId, distributorName: String(d.name ?? ""), salespersonId: caller.uid};
 }
 
-interface CouponDoc {code: string; type: string; targetRole?: string; targetIds?: string[]; discountType: string; discountValue: number; usageLimit: number; usageCount: number; status: string; validTill: string}
-
-/** A coupon's problem for this caller, or null. */
-function couponProblem(c: CouponDoc, caller: Caller, today: string): string | null {
-  if (c.status !== "active") return "Invalid or inactive coupon code.";
-  if (c.validTill && c.validTill < today) return "This coupon has expired.";
-  if (c.usageLimit > 0 && c.usageCount >= c.usageLimit) return "This coupon has reached its usage limit.";
-  if (c.type === "targeted") {
-    if (c.targetRole !== caller.role) return `This coupon is only for ${c.targetRole}s.`;
-    if (!(c.targetIds ?? []).includes(caller.uid)) return "This coupon is not available for your account.";
-  }
-  return null;
-}
-
-/** The discount in paise: a percentage of the order, or a flat amount in rupees (never more than the order). */
-function couponDiscount(c: CouponDoc, subtotalPaise: number): number {
-  if (c.discountType === "percentage") return Math.round((subtotalPaise * Math.min(Math.max(c.discountValue, 0), 100)) / 100);
-  return Math.min(Math.round(Math.max(c.discountValue, 0) * 100), subtotalPaise);
-}
-
-const asCoupon = (d: admin.firestore.DocumentData): CouponDoc => ({
-  code: String(d.code ?? ""), type: String(d.type ?? "global"), targetRole: d.targetRole, targetIds: Array.isArray(d.targetIds) ? d.targetIds : [],
-  discountType: String(d.discountType ?? "percentage"), discountValue: Number(d.discountValue ?? 0),
-  usageLimit: Number(d.usageLimit ?? 0), usageCount: Number(d.usageCount ?? 0), status: String(d.status ?? "inactive"), validTill: String(d.validTill ?? ""),
-});
-
 export const placeOrder = onCall({region: "us-central1"}, async (request) => {
   const caller = await requireRole(request, ["distributor", "salesperson"]);
   const data = (request.data ?? {}) as Record<string, unknown>;
@@ -124,7 +96,7 @@ export const placeOrder = onCall({region: "us-central1"}, async (request) => {
       if (one.ok) good.push(l);
       else unpriced.push({sku: l.sku, reason: SALE_LINE_ERROR_TEXT[one.errors[0].code]});
     }
-    if (good.length === 0) return {preview: true, lines: [], subtotalPaise: 0, couponCode: null, discountPaise: 0, totalPaise: 0, unpriced};
+    if (good.length === 0) return {preview: true, lines: [], subtotalPaise: 0, totalPaise: 0, unpriced};
     priced = priceLines(good);
   }
   if (!priced.ok) {
@@ -143,21 +115,8 @@ export const placeOrder = onCall({region: "us-central1"}, async (request) => {
   }));
   const subtotalPaise = orderLines.reduce((s, l) => s + l.lineTotalPaise, 0);
 
-  // The coupon, checked here (and again, with its use counted, in the transaction).
-  const code = typeof data.couponCode === "string" ? data.couponCode.trim().toUpperCase() : "";
-  const today = indiaToday();
-  let couponRef: admin.firestore.DocumentReference | null = null;
-  let discountPaise = 0;
-  if (code) {
-    const found = await db.collection(COUPONS).where("code", "==", code).where("status", "==", "active").limit(1).get();
-    if (found.empty) bad("Invalid or inactive coupon code.", "BAD_COUPON");
-    const problem = couponProblem(asCoupon(found.docs[0].data()), caller, today);
-    if (problem) bad(problem, "BAD_COUPON");
-    couponRef = found.docs[0].ref;
-    discountPaise = couponDiscount(asCoupon(found.docs[0].data()), subtotalPaise);
-  }
-  const totalPaise = subtotalPaise - discountPaise;
-  const quote = {lines: orderLines, subtotalPaise, couponCode: code || null, discountPaise, totalPaise};
+  const totalPaise = subtotalPaise;
+  const quote = {lines: orderLines, subtotalPaise, totalPaise};
   if (data.preview === true) return {preview: true, ...quote, unpriced};
 
   const requestId = typeof data.requestId === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(data.requestId) ? data.requestId : null;
@@ -174,18 +133,11 @@ export const placeOrder = onCall({region: "us-central1"}, async (request) => {
       if (x.status !== "sent") bad(`${String(x.dealerName ?? "A dealer")}'s list was already ${x.status === "accepted" ? "turned into an order" : x.status === "declined" ? "declined" : "cancelled"}.`, "LIST_NOT_OPEN");
       return {id: snap.id, dealerId: String(x.dealerId ?? ""), dealerName: String(x.dealerName ?? "")};
     });
-    if (couponRef) {
-      const c = (await tx.get(couponRef)).data();
-      const problem = c ? couponProblem(asCoupon(c), caller, today) : "Invalid or inactive coupon code.";
-      if (problem) bad(problem, "BAD_COUPON");
-      tx.update(couponRef, {usageCount: FieldValue.increment(1)});
-    }
     const now = FieldValue.serverTimestamp();
     tx.create(orderRef, {
       ...who,
       priceTier: "Distributor",
       ...quote,
-      couponId: couponRef?.id ?? null,
       placedBy: by,
       fromDealerOrders,
       // How soon each product is needed now (it can change until dispatch); each line keeps
@@ -196,7 +148,6 @@ export const placeOrder = onCall({region: "us-central1"}, async (request) => {
       itemsSummary: orderLines.map((l) => `${l.productName} ${l.packLabel} x${l.packs}`).join(", "),
       totalQty: orderLines.reduce((s, l) => s + l.packs, 0),
       totalAmount: totalPaise / 100,
-      discount: discountPaise / 100,
       deleted: false,
       createdAt: now,
       updatedAt: now,

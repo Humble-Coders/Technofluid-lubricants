@@ -1,7 +1,7 @@
 import type { WebsiteOrder } from "@/services/orderService";
 
-/** The order's number as people read it out (the website shows the same id). */
-export const orderNo = (o: WebsiteOrder): string => o.id.slice(0, 10).toUpperCase();
+/** The order's number: the start of its id, exactly as the website shows it. */
+export const orderNo = (o: WebsiteOrder): string => o.id.slice(0, 8);
 
 export const orderDate = (d: Date | null): string =>
   d ? d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "";

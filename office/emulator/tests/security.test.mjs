@@ -373,13 +373,16 @@ describe("website orders: only through placeOrder (H1/H2, 26 Dec 2026)", () => {
     await denied(setDoc(doc(admin.db, "distributors/t-admin-approved"), { ...base, status: "approved" }));
   });
 
-  test("placeOrder: a coupon is checked and counted on the server, and can't be used past its limit", async () => {
+  test("placeOrder: coupons are gone (29 Dec 2026): a code is ignored, nobody reads coupons", async () => {
     const r = await dist.call("placeOrder", { couponCode: "test10", lines: [{ sku: OSKU, packs: 1 }] });
     const o = (await adminDb.doc(`orders/${r.orderId}`).get()).data();
-    assert.equal(o.discountPaise, 26_000);
-    assert.equal(o.totalPaise, 234_000);
-    assert.equal((await adminDb.doc("coupons/t-coupon").get()).data().usageCount, 1);
-    await rejectsWith(dist.call("placeOrder", { couponCode: "TEST10", lines: [{ sku: OSKU, packs: 1 }] }), "invalid-argument", /usage limit/);
+    assert.equal(o.totalPaise, 260_000);
+    assert.equal(o.couponCode, undefined);
+    assert.equal((await adminDb.doc("coupons/t-coupon").get()).data().usageCount, 0);
+    await denied(getDoc(doc(dist.db, "coupons/t-coupon")));
+    const admin = await as("admin");
+    await denied(getDoc(doc(admin.db, "coupons/t-coupon")));
+    await denied(setDoc(doc(admin.db, "coupons/t-new"), { code: "NEW" }));
   });
 
   test("placeOrder: a salesperson orders only for distributors they onboarded", async () => {

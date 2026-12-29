@@ -30,7 +30,6 @@ function mapOrder(docSnap: QueryDocumentSnapshot): Order {
     totalQty: Number(data.totalQty ?? 0),
     totalAmount: Number(data.totalAmount ?? 0),
     discount: data.discount ? Number(data.discount) : undefined,
-    couponCode: data.couponCode ? String(data.couponCode) : undefined,
     status: String(data.status ?? "pending"),
     createdAt: data.createdAt ?? null,
     lines: Array.isArray(data.lines) ? (data.lines as OrderLine[]) : undefined,

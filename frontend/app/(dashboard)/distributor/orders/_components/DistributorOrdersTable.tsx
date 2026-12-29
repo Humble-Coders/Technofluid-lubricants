@@ -50,7 +50,6 @@ export function DistributorOrdersTable({
             <TH>Items</TH>
             <TH>Qty</TH>
             <TH>Amount</TH>
-            <TH>Coupon</TH>
             <TH>Status</TH>
             <TH>Needed</TH>
           </tr>
@@ -59,7 +58,7 @@ export function DistributorOrdersTable({
           {orders.length === 0 ? (
             <tr>
               <td
-                colSpan={8}
+                colSpan={7}
                 className="px-4 py-8 text-center text-sm text-textSecondary"
               >
                 No orders found.
@@ -87,15 +86,6 @@ export function DistributorOrdersTable({
                       (-{formatPaise(Math.round(order.discount * 100))})
                     </span>
                   ) : null}
-                </TD>
-                <TD>
-                  {order.couponCode ? (
-                    <span className="rounded-full bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">
-                      {order.couponCode}
-                    </span>
-                  ) : (
-                    <span className="text-textSecondary">—</span>
-                  )}
                 </TD>
                 <TD>
                   <Badge variant={orderStatusTone(order.status)}>

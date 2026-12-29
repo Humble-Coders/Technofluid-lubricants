@@ -12,7 +12,6 @@ export type PlaceOrderPayload = {
   lines: OrderLineInput[];
   /** Salesperson only: the distributor the order is for (a distributor orders for themselves). */
   distributorId?: string;
-  couponCode?: string;
   /** Distributor only: the dealer lists this order is made from (placing it is the permission). */
   fromDealerOrders?: string[];
 };
@@ -30,7 +29,7 @@ function orderError(error: unknown): Error {
   return error instanceof Error ? error : new Error("Something went wrong. Please try again.");
 }
 
-/** Prices the lines (and the coupon) on the server; nothing is saved. */
+/** Prices the lines on the server; nothing is saved. */
 export async function previewOrder(payload: PlaceOrderPayload): Promise<OrderQuote> {
   try {
     const callable = httpsCallable<PlaceOrderPayload & { preview: true }, PreviewResponse>(functions, "placeOrder");
