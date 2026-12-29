@@ -6,6 +6,7 @@ import {HttpsError} from "firebase-functions/v2/https";
 import {requireRight} from "../auth/rights";
 import {ORDERS} from "./placeOrder";
 import {readyChanges} from "./orderModel";
+import {requireFreeStock} from "./stockCheck";
 
 /**
  * Moves a website order along, from the office app (Sharnya, 29 Dec 2026: the website's
@@ -99,6 +100,8 @@ export const setOrderStatus = onCall({region: "us-central1"}, async (request) =>
       const before: Record<string, number> = {};
       if (order.readyBySku && typeof order.readyBySku === "object") for (const [k, v] of Object.entries(order.readyBySku)) if (Number.isInteger(v)) before[k] = v as number;
       const changes = readyChanges(lines, before, full);
+      // Every pack ready needs free stock for the ones not ready yet (strict, 29 Dec 2026).
+      await requireFreeStock(tx, ref.id, order, full);
       allReady = {
         readyBySku: full, readyUpdatedAt: FieldValue.serverTimestamp(), readyUpdatedBy: by,
         ...(changes.length ? {readyLog: FieldValue.arrayUnion({by, at: Timestamp.now(), changes})} : {}),

@@ -64,6 +64,23 @@ export function DispatchSection({
   const sendNow = (l: OrderLine) => (l.sku in sendEdit ? toInt(sendEdit[l.sku]!) : readyNowSaved(l));
 
   const readyChanged = order.lines.some((l) => l.sku in readyEdit && readyNow(l) !== readyNowSaved(l));
+  // Strict (Sharnya, 29 Dec 2026): newly ready packs need free stock. Made just now? Log the
+  // production first. Per product stock, as the server checks it.
+  const short = (() => {
+    if (!readiness.known) return [];
+    const need = new Map<string, { name: string; milli: number; unit: string }>();
+    for (const l of order.lines) {
+      const more = (readyNow(l) || 0) - readyNowSaved(l);
+      if (more <= 0 || !l.productKey || l.packQtyMilli <= 0) continue;
+      const n = need.get(l.productKey) ?? { name: l.productName, milli: 0, unit: l.baseUnit };
+      n.milli += more * l.packQtyMilli;
+      need.set(l.productKey, n);
+    }
+    return [...need.entries()]
+      .map(([key, n]) => ({ key, ...n, free: Math.max(0, readiness.free.get(key) ?? 0) }))
+      .filter((n) => n.milli > n.free);
+  })();
+  const unitOf = (u: string) => (u === "kg" || u === "piece" ? u : "L") as BaseUnit;
   const readyBad = order.lines.some((l) => {
     const n = readyNow(l);
     return Number.isNaN(n) || n < 0 || n > left(l);
@@ -230,7 +247,7 @@ export function DispatchSection({
               >
                 Mark all ready
               </Button>
-              <Button variant="primary" onClick={() => void saveReady()} loading={busy === "ready"} disabled={!readyChanged || readyBad || busy !== null} title={readyChanged ? undefined : "Nothing changed yet"}>
+              <Button variant="primary" onClick={() => void saveReady()} loading={busy === "ready"} disabled={!readyChanged || readyBad || short.length > 0 || busy !== null} title={short.length ? "Not enough stock" : readyChanged ? undefined : "Nothing changed yet"}>
                 Save
               </Button>
               {Object.keys(readyEdit).length ? (
@@ -243,6 +260,31 @@ export function DispatchSection({
             </div>
           ) : done ? (
             <p className="text-label text-success">{done}</p>
+          ) : null}
+
+          {!locked && open && editReady && short.length ? (
+            <div className="rounded-sheet border border-danger-soft bg-danger-soft px-4 py-3">
+              <p className="font-semibold text-danger">Not enough stock to mark these ready</p>
+              {short.map((n) => (
+                <p key={n.key} className="mt-0.5 text-label text-ink">
+                  {n.name}: {formatQuantity(n.milli, unitOf(n.unit))} needed, only {formatQuantity(n.free, unitOf(n.unit))} free in stock.
+                </p>
+              ))}
+              <p className="mt-1 text-label text-ink-muted">Made them just now? Log the production first, then mark them ready.</p>
+              {canLogProduction ? (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon={<Factory />}
+                  className="mt-2"
+                  onClick={() =>
+                    navigate(`/stock?tab=journal&make=${short.map((n) => `${encodeURIComponent(n.key)}:${Math.round(n.milli - n.free)}`).join(",")}&note=${encodeURIComponent(`Made for order ${order.id.slice(0, 8)}`)}`)
+                  }
+                >
+                  Log production
+                </Button>
+              ) : null}
+            </div>
           ) : null}
 
           {made && canLogProduction ? (

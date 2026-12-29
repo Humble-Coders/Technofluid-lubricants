@@ -7,6 +7,7 @@ import {requireRight} from "../auth/rights";
 import {ORDERS} from "./placeOrder";
 import {MAX_NOTE, statusOf, type OrderStatus} from "./setOrderStatus";
 import {readyChanges} from "./orderModel";
+import {requireFreeStock} from "./stockCheck";
 
 /**
  * Part readiness and part dispatch of a website order (Sharnya, 29 Dec 2026: one product may be
@@ -132,6 +133,8 @@ export const markOrderReady = onCall({region: "us-central1"}, async (request) =>
       if (want < (sent[l.sku] ?? 0)) bad(`${l.productName} ${l.packLabel}: ${sent[l.sku]} already sent, so at least that many are ready.`, "BELOW_SENT");
       ready[l.sku] = want;
     }
+    // Strict (29 Dec 2026): only as many packs as there's free stock for.
+    await requireFreeStock(tx, ref.id, order, ready);
     const next = progressStatus(lines, ready, sent, status);
     const by = {uid: caller.uid, name: caller.name};
     const cleanReady = Object.fromEntries(Object.entries(ready).filter(([, v]) => v > 0));

@@ -153,3 +153,30 @@ describe("website orders in the office app", () => {
     assert.deepEqual((await adminDb.doc(`orders/${R}`).get()).data().readyBySku, { "TEST-C": 4 });
   });
 });
+
+describe("marking packs ready needs free stock (strict, 29 Dec 2026)", () => {
+  const POOL = "t-pool-free-stock";
+  const orderWith = (id) => ({
+    distributorId: STAFF.distributor.uid, distributorName: STAFF.distributor.name, salespersonId: "",
+    lines: [{ sku: "TEST-FREE-10L", productName: "TEST FREE OIL", packLabel: "10 L bucket", packs: 2, productKey: "test-free-oil", packQtyMilli: 10000, baseUnit: "L", packPricePaise: 100000, lineTotalPaise: 200000, urgency: "regular" }],
+    urgencyBySku: { "TEST-FREE-10L": "regular" }, totalPaise: 200000, subtotalPaise: 200000, status: "accepted", deleted: false, createdAt: new Date(), updatedAt: new Date(), placedBy: { uid: STAFF.distributor.uid, name: "x", role: "distributor" }, _id: id,
+  });
+
+  test("8 L in stock: a 10 L pack can't be marked ready; with enough stock it can; held packs count", async () => {
+    await adminDb.doc(`stockItems/${POOL}`).set({ kind: "product_pool", productKey: "test-free-oil", name: "TEST FREE OIL", baseUnit: "L", onHandMilli: 8000, deleted: false });
+    await adminDb.doc("orders/t-free-1").set(orderWith("t-free-1"));
+    await adminDb.doc("orders/t-free-2").set(orderWith("t-free-2"));
+    await rejectsWith(admin.call("markOrderReady", { orderId: "t-free-1", ready: { "TEST-FREE-10L": 1 } }), "failed-precondition", /Not enough TEST FREE OIL in stock: 10 L needed, only 8 L free/);
+    await rejectsWith(admin.call("setOrderStatus", { orderId: "t-free-1", status: "ready_to_dispatch" }), "failed-precondition", /Not enough/);
+    // 25 L: two 10 L packs fit on order 1 …
+    await adminDb.doc(`stockItems/${POOL}`).update({ onHandMilli: 25000 });
+    await admin.call("markOrderReady", { orderId: "t-free-1", ready: { "TEST-FREE-10L": 2 } });
+    // … which holds 20 L, so only 5 L is free for order 2.
+    await rejectsWith(admin.call("markOrderReady", { orderId: "t-free-2", ready: { "TEST-FREE-10L": 1 } }), "failed-precondition", /only 5 L free/);
+    // Lowering ready (giving stock back) is always allowed.
+    await admin.call("markOrderReady", { orderId: "t-free-1", ready: { "TEST-FREE-10L": 0 } });
+    await admin.call("markOrderReady", { orderId: "t-free-2", ready: { "TEST-FREE-10L": 2 } });
+    for (const id of ["t-free-1", "t-free-2"]) await adminDb.doc(`orders/${id}`).delete();
+    await adminDb.doc(`stockItems/${POOL}`).delete();
+  });
+});

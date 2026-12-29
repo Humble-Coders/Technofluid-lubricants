@@ -11,6 +11,11 @@ export interface OrderReadiness {
   demand: ProductDemand[];
   /** The name the factory knows each product stock by (its pool's print name). */
   poolName: Map<string, string>;
+  /**
+   * Stock free to mark ready, per product (milli base units): on hand minus packs set aside
+   * (ready, not sent) and packs sent but not invoiced. The server checks the same (strict).
+   */
+  free: Map<string, number>;
 }
 
 /** Which orders are in stock, partly ready or waiting, and what to make: from live stock. */
@@ -42,6 +47,7 @@ export function useReadiness(orders: WebsiteOrder[]): OrderReadiness {
         onHand.set(l.productKey, (onHand.get(l.productKey) ?? 0) - set * l.packQtyMilli);
       }
     }
+    const free = new Map(onHand);
     const poolName = new Map(pools.map((p) => [p.productKey!, p.printName ?? p.name]));
     const r = stockReadiness(
       // Only packs not marked ready yet still need stock (ready ones are made already).
@@ -62,7 +68,7 @@ export function useReadiness(orders: WebsiteOrder[]): OrderReadiness {
       if (left.length === 0) r.byOrder.set(o.id, "ready");
       else if (left.length < o.lines.length && r.byOrder.get(o.id) === "waiting") r.byOrder.set(o.id, "partly");
     }
-    return { known: items.status === "ready", ...r, poolName };
+    return { known: items.status === "ready", ...r, poolName, free };
   }, [items, orders]);
 }
 
