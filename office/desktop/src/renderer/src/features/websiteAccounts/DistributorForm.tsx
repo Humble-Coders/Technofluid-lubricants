@@ -14,6 +14,7 @@ import {
 } from "@technofluid/core";
 import { Badge, Banner, Field, Input, Spinner, Textarea } from "@/components/ui";
 import { SearchPicker } from "@/features/sales/SearchPicker";
+import { PasswordField } from "./parts";
 import { useProducts } from "@/hooks/useProducts";
 import { checkCoverageConflict, lookupGstin, titleCase, type AssignedProduct, type DistributorInput, type GstMatch, type WebsiteDistributor } from "@/services/websiteAccountService";
 
@@ -100,6 +101,7 @@ export function DistributorForm({
   distributor,
   others,
   onConflict,
+  password,
 }: {
   form: DistributorFormState;
   onChange: (f: DistributorFormState) => void;
@@ -107,6 +109,8 @@ export function DistributorForm({
   distributor: WebsiteDistributor | null;
   others: WebsiteDistributor[];
   onConflict: (conflict: boolean) => void;
+  /** Creating: the password box (the account is approved with it straight away). */
+  password?: { value: string; onChange: (v: string) => void };
 }) {
   const products = useProducts({ withPrices: false });
   const set = (patch: Partial<DistributorFormState>) => onChange({ ...form, ...patch });
@@ -255,7 +259,11 @@ export function DistributorForm({
           <Field label="Email (login ID)" htmlFor="dist-email" error={errors.email} help={emailLocked ? "Their login ID. It can't change once approved." : undefined}>
             <Input id="dist-email" value={form.details.email} onChange={(e) => setDetail("email", e.target.value)} placeholder="name@company.com" type="email" autoComplete="off" spellCheck={false} disabled={emailLocked} invalid={Boolean(errors.email)} />
           </Field>
-          <p className="text-label text-ink-muted">The email is the distributor&apos;s login ID. An Admin sets the password when approving and sends it on WhatsApp.</p>
+          {password ? (
+            <PasswordField id="dist-password" value={password.value} onChange={password.onChange} help="A strong password is suggested; you can type your own. Creating approves them at once, and you get a message to send on WhatsApp." />
+          ) : (
+            <p className="text-label text-ink-muted">The email is the distributor&apos;s login ID. An Admin sets the password when approving and sends it on WhatsApp.</p>
+          )}
         </Step>
       </div>
 
@@ -432,11 +440,20 @@ function CityMultiSelect({ id, options, values, onChange, disabled, invalid }: {
         </button>
       </div>
       {open && !disabled ? (
-        <div className="absolute z-20 mt-1 w-full rounded-sheet border border-line bg-surface shadow-lg">
+        <div
+          className="absolute z-20 mt-1 w-full rounded-sheet border border-line bg-surface shadow-lg"
+          // Escape closes only this list, not the whole form (the dialog listens for Escape too).
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.stopPropagation();
+              close();
+            }
+          }}
+        >
           <div className="p-2">
             <div className="flex items-center gap-2 rounded-control border border-line px-2">
               <Search className="size-4 text-ink-subtle" aria-hidden />
-              <input autoFocus value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => e.key === "Escape" && close()} placeholder="Search cities..." aria-label="Search cities" className="h-7 min-w-0 flex-1 bg-transparent text-body outline-none" />
+              <input autoFocus value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search cities..." aria-label="Search cities" className="h-7 min-w-0 flex-1 bg-transparent text-body outline-none" />
             </div>
           </div>
           <div role="listbox" aria-multiselectable className="max-h-52 overflow-y-auto px-2 pb-2">

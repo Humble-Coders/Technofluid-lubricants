@@ -247,7 +247,7 @@ export function ConfirmRemove({ name, what, busy, error, onConfirm, onClose }: {
 }
 
 /** After approving a distributor: which customer in accounts their orders are billed to. */
-function CustomerNote({ customer }: { customer: ApprovedCustomer | null }) {
+export function CustomerNote({ customer }: { customer: ApprovedCustomer | null }) {
   if (!customer) return null;
   if (customer.how === "failed")
     return (

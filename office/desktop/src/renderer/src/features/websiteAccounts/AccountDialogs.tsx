@@ -7,16 +7,18 @@ import {
   addDealer,
   addDistributor,
   addSalesperson,
+  approveWebsiteAccount,
   updateDealer,
   updateDistributor,
   updateSalesperson,
   titleCase,
+  type ApprovedCustomer,
   type Salesperson,
   type WebsiteDealer,
   type WebsiteDistributor,
 } from "@/services/websiteAccountService";
 import { DistributorForm, checkDistributorForm, initialDistributorForm, useProductNames, type DistributorFormErrors, type DistributorFormState } from "./DistributorForm";
-import { AccountStatusBadge, ApproveDialog, ConfirmRemove, DetailsFields, EMPTY_DETAILS, LoginMessage, PasswordField, passwordOk, suggestPassword, useAccountActions } from "./parts";
+import { AccountStatusBadge, ApproveDialog, ConfirmRemove, CustomerNote, DetailsFields, EMPTY_DETAILS, LoginMessage, PasswordField, passwordOk, suggestPassword, useAccountActions } from "./parts";
 
 const detailsOf = (a: AccountDetails): AccountDetails => ({ name: a.name, phone: a.phone, email: a.email, gstNumber: a.gstNumber, address: a.address, pincode: a.pincode });
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -87,6 +89,9 @@ export function DistributorDialog({
   const [error, setError] = useState<string | null>(null);
   const [approving, setApproving] = useState<{ id: string; name: string; phone: string; ownLogin: boolean } | null>(null);
   const [removing, setRemoving] = useState(false);
+  const [password, setPassword] = useState(suggestPassword);
+  // Created and approved in one go: the WhatsApp message and the customer it's linked to.
+  const [created, setCreated] = useState<{ name: string; phone: string; loginId: string; password: string; customer: ApprovedCustomer | null } | null>(null);
   const actions = useAccountActions("distributor", distributor?.id ?? null, onClose);
   const changed = creating || !same(form, start);
   const customer = distributor && entities.status === "ready" ? entities.data.find((e) => e.distributorId === distributor.id) ?? null : null;
@@ -98,14 +103,26 @@ export function DistributorDialog({
       setError("Some details need fixing (marked in red).");
       return;
     }
+    if (creating && !passwordOk(password)) {
+      setErrors({});
+      setError("Choose a password of at least 8 characters, no spaces.");
+      return;
+    }
     setErrors({});
     setBusy(true);
     setError(null);
     try {
       if (creating) {
         const id = await addDistributor(r.value, { uid: user.uid });
-        // As on the website: approve straight away (set the password, send it on WhatsApp).
-        setApproving({ id, name: titleCase(r.value.details.name), phone: r.value.details.phone, ownLogin: false });
+        const name = titleCase(r.value.details.name);
+        try {
+          // The password was set here, so approve at once (login made, customer linked).
+          const a = await approveWebsiteAccount("distributor", id, password);
+          setCreated({ name, phone: r.value.details.phone, loginId: a.loginId, password, customer: a.customer ?? null });
+        } catch {
+          // Saved but not approved (e.g. the email already has a login): finish in the approve step.
+          setApproving({ id, name, phone: r.value.details.phone, ownLogin: false });
+        }
         setBusy(false);
       } else {
         await updateDistributor(distributor, r.value);
@@ -117,6 +134,16 @@ export function DistributorDialog({
     }
   };
 
+  if (created) {
+    return (
+      <Dialog title="Distributor created" subtitle="Send the login on WhatsApp" onClose={onClose} size="md" footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
+        <div className="space-y-3">
+          <LoginMessage name={created.name} phone={created.phone} loginId={created.loginId} password={created.password} />
+          <CustomerNote customer={created.customer} />
+        </div>
+      </Dialog>
+    );
+  }
   if (approving) return <ApproveDialog kind="distributor" id={approving.id} name={approving.name} phone={approving.phone} ownLogin={approving.ownLogin} onClose={onClose} />;
   if (removing && distributor) {
     return <ConfirmRemove name={distributor.name} what="distributor" busy={actions.busy} error={actions.error} onConfirm={() => void actions.remove()} onClose={() => setRemoving(false)} />;
@@ -125,7 +152,7 @@ export function DistributorDialog({
   return (
     <Dialog
       title={creating ? "Create Distributor" : distributor.name}
-      subtitle={creating ? "New distributor account. After creating it, set the password to approve it." : `Added by ${addedBy(distributor.createdBy, distributor.id)}`}
+      subtitle={creating ? "New distributor account. Set their password here; creating approves them." : `Added by ${addedBy(distributor.createdBy, distributor.id)}`}
       onClose={onClose}
       busy={busy || actions.busy}
       size="lg"
@@ -158,7 +185,7 @@ export function DistributorDialog({
           ) : null}
         </div>
       ) : null}
-      <DistributorForm form={form} onChange={setForm} errors={errors} distributor={distributor} others={all} onConflict={setConflict} />
+      <DistributorForm form={form} onChange={setForm} errors={errors} distributor={distributor} others={all} onConflict={setConflict} password={creating ? { value: password, onChange: setPassword } : undefined} />
       {error || actions.error ? <FormError>{error ?? actions.error}</FormError> : null}
     </Dialog>
   );
