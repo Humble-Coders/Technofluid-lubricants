@@ -19,6 +19,7 @@ export function DetailsFields({
   errors,
   emailLocked,
   idPrefix,
+  nameLabel = "Name",
 }: {
   value: AccountDetails;
   onChange: (v: AccountDetails) => void;
@@ -26,17 +27,19 @@ export function DetailsFields({
   /** Approved: the email is their login ID and can't change. */
   emailLocked: boolean;
   idPrefix: string;
+  /** e.g. "Dealer name" (as on the website). */
+  nameLabel?: string;
 }) {
   const set = (k: keyof AccountDetails) => (e: { target: { value: string } }) => onChange({ ...value, [k]: e.target.value });
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      <Field label="Name" htmlFor={`${idPrefix}-name`} error={errors.name}>
+      <Field label={nameLabel} htmlFor={`${idPrefix}-name`} error={errors.name}>
         <Input id={`${idPrefix}-name`} value={value.name} onChange={set("name")} maxLength={120} invalid={Boolean(errors.name)} />
       </Field>
-      <Field label="Mobile" htmlFor={`${idPrefix}-phone`} error={errors.phone}>
-        <Input id={`${idPrefix}-phone`} value={value.phone} onChange={set("phone")} inputMode="tel" maxLength={16} leading={<span className="text-label text-ink-muted">+91</span>} invalid={Boolean(errors.phone)} />
+      <Field label="Mobile number" htmlFor={`${idPrefix}-phone`} error={errors.phone}>
+        <Input id={`${idPrefix}-phone`} value={value.phone} onChange={(e) => onChange({ ...value, phone: e.target.value.replace(/\D/g, "").slice(0, 10) })} placeholder="98765 43210" inputMode="numeric" leading={<span className="text-label text-ink-muted">+91</span>} leadingWide invalid={Boolean(errors.phone)} />
       </Field>
-      <Field label="Email" htmlFor={`${idPrefix}-email`} error={errors.email} help={emailLocked ? "Their login ID. It can't change once approved." : "Their login ID once approved."}>
+      <Field label="Email (login ID)" htmlFor={`${idPrefix}-email`} error={errors.email} help={emailLocked ? "It can't change once approved." : undefined}>
         <Input id={`${idPrefix}-email`} value={value.email} onChange={set("email")} type="email" autoComplete="off" spellCheck={false} disabled={emailLocked} invalid={Boolean(errors.email)} />
       </Field>
       <Field label="GSTIN" htmlFor={`${idPrefix}-gst`} error={errors.gstNumber} optional>
@@ -46,7 +49,7 @@ export function DetailsFields({
         <Input id={`${idPrefix}-address`} value={value.address} onChange={set("address")} maxLength={300} invalid={Boolean(errors.address)} />
       </Field>
       <Field label="PIN code" htmlFor={`${idPrefix}-pin`} error={errors.pincode} optional>
-        <Input id={`${idPrefix}-pin`} value={value.pincode} onChange={(e) => onChange({ ...value, pincode: e.target.value.replace(/\D/g, "").slice(0, 6) })} inputMode="numeric" className="num" invalid={Boolean(errors.pincode)} />
+        <Input id={`${idPrefix}-pin`} value={value.pincode} onChange={(e) => onChange({ ...value, pincode: e.target.value.replace(/\D/g, "").slice(0, 6) })} placeholder="132001" inputMode="numeric" className="num" invalid={Boolean(errors.pincode)} />
       </Field>
     </div>
   );

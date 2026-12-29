@@ -60,9 +60,9 @@ export function checkAccountDetails(d: AccountDetails, savedGstin?: string): { o
   if (!name) errors.name = "Type the name.";
   else if (name.length > 120) errors.name = "Keep the name under 120 characters.";
   const phone = mobileOf(d.phone);
-  if (!phone) errors.phone = "Type a 10-digit mobile number.";
+  if (!phone) errors.phone = "Enter a 10-digit mobile number (starting 6, 7, 8 or 9).";
   const email = d.email.trim().toLowerCase();
-  if (!isValidEmail(email)) errors.email = "Type a valid email. It is their login ID.";
+  if (!isValidEmail(email)) errors.email = "Enter a valid email, like name@company.com.";
   let gstNumber = d.gstNumber.trim().toUpperCase();
   if (gstNumber && gstNumber !== (savedGstin ?? "").trim().toUpperCase()) {
     const g = checkGstin(gstNumber);
@@ -70,7 +70,7 @@ export function checkAccountDetails(d: AccountDetails, savedGstin?: string): { o
     else gstNumber = g.gstin;
   }
   const pincode = d.pincode.trim();
-  if (pincode && !isValidPincode(pincode)) errors.pincode = "A PIN code has 6 digits.";
+  if (pincode && !isValidPincode(pincode)) errors.pincode = "Enter the 6-digit PIN code.";
   const address = d.address.replace(/\s+/g, " ").trim();
   if (address.length > 300) errors.address = "Keep the address under 300 characters.";
   if (Object.keys(errors).length) return { ok: false, errors };

@@ -1,15 +1,5 @@
 import { useMemo, useState } from "react";
-import {
-  DISTRIBUTOR_SEGMENTS,
-  SEGMENT_HELP,
-  checkAccountDetails,
-  mobileOf,
-  parsePincodes,
-  pincodeOverlaps,
-  type AccountDetails,
-  type DetailErrors,
-  type DistributorSegment,
-} from "@technofluid/core";
+import { checkAccountDetails, mobileOf, type AccountDetails, type DetailErrors } from "@technofluid/core";
 import { Banner, Button, Dialog, Field, FormError, Input, Select, Textarea } from "@/components/ui";
 import { useStaff } from "@/features/auth/session";
 import { useEntities } from "@/hooks/useEntities";
@@ -20,10 +10,12 @@ import {
   updateDealer,
   updateDistributor,
   updateSalesperson,
+  titleCase,
   type Salesperson,
   type WebsiteDealer,
   type WebsiteDistributor,
 } from "@/services/websiteAccountService";
+import { DistributorForm, checkDistributorForm, initialDistributorForm, useProductNames, type DistributorFormErrors, type DistributorFormState } from "./DistributorForm";
 import { AccountStatusBadge, ApproveDialog, ConfirmRemove, DetailsFields, EMPTY_DETAILS, LoginMessage, PasswordField, passwordOk, suggestPassword, useAccountActions } from "./parts";
 
 const detailsOf = (a: AccountDetails): AccountDetails => ({ name: a.name, phone: a.phone, email: a.email, gstNumber: a.gstNumber, address: a.address, pincode: a.pincode });
@@ -71,6 +63,7 @@ function LifecycleButtons({
 
 /* ─── Distributor ─────────────────────────────────────────────────────────────── */
 
+/** Add or change a distributor: the website's four steps. After adding, approving opens straight away. */
 export function DistributorDialog({
   distributor,
   all,
@@ -84,64 +77,75 @@ export function DistributorDialog({
 }) {
   const { user } = useStaff();
   const entities = useEntities();
+  const productNames = useProductNames();
   const creating = !distributor;
-  const start = useMemo(() => (distributor ? detailsOf(distributor) : EMPTY_DETAILS), [distributor]);
-  const [details, setDetails] = useState<AccountDetails>(start);
-  const [segment, setSegment] = useState<DistributorSegment | "">(distributor?.segment ?? "");
-  const [pinText, setPinText] = useState((distributor?.servicePincodes ?? []).join(", "));
-  const [errors, setErrors] = useState<DetailErrors>({});
+  const start = useMemo(() => initialDistributorForm(distributor), [distributor]);
+  const [form, setForm] = useState<DistributorFormState>(start);
+  const [errors, setErrors] = useState<DistributorFormErrors>({});
+  const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [approving, setApproving] = useState(false);
+  const [approving, setApproving] = useState<{ id: string; name: string; phone: string; ownLogin: boolean } | null>(null);
   const [removing, setRemoving] = useState(false);
   const actions = useAccountActions("distributor", distributor?.id ?? null, onClose);
-
-  const pins = parsePincodes(pinText);
-  const overlaps = pincodeOverlaps(distributor?.id ?? null, pins.pincodes, all);
-  const changed = creating || !same(details, start) || (segment || null) !== distributor.segment || !same(pins.pincodes, distributor.servicePincodes);
+  const changed = creating || !same(form, start);
   const customer = distributor && entities.status === "ready" ? entities.data.find((e) => e.distributorId === distributor.id) ?? null : null;
 
   const save = async () => {
-    const r = checkAccountDetails(details, start.gstNumber);
-    if (!r.ok) return setErrors(r.errors);
-    if (pins.bad.length) return setError(`These aren't PIN codes: ${pins.bad.slice(0, 5).join(", ")}.`);
+    const r = checkDistributorForm(form, productNames, start.details.gstNumber);
+    if (!r.ok) {
+      setErrors(r.errors);
+      setError("Some details need fixing (marked in red).");
+      return;
+    }
     setErrors({});
     setBusy(true);
     setError(null);
     try {
-      if (creating) await addDistributor(r.value, segment || null, pins.pincodes, { uid: user.uid });
-      else await updateDistributor(distributor, r.value, segment || null, pins.pincodes);
-      onClose();
+      if (creating) {
+        const id = await addDistributor(r.value, { uid: user.uid });
+        // As on the website: approve straight away (set the password, send it on WhatsApp).
+        setApproving({ id, name: titleCase(r.value.details.name), phone: r.value.details.phone, ownLogin: false });
+        setBusy(false);
+      } else {
+        await updateDistributor(distributor, r.value);
+        onClose();
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
     }
   };
 
-  if (approving && distributor) {
-    return <ApproveDialog kind="distributor" id={distributor.id} name={distributor.name} phone={distributor.phone} ownLogin={distributor.ownLogin} onClose={onClose} />;
-  }
+  if (approving) return <ApproveDialog kind="distributor" id={approving.id} name={approving.name} phone={approving.phone} ownLogin={approving.ownLogin} onClose={onClose} />;
   if (removing && distributor) {
     return <ConfirmRemove name={distributor.name} what="distributor" busy={actions.busy} error={actions.error} onConfirm={() => void actions.remove()} onClose={() => setRemoving(false)} />;
   }
 
   return (
     <Dialog
-      title={creating ? "Add distributor" : distributor.name}
-      subtitle={creating ? "Starts waiting for approval. Approving makes their login." : `Added by ${addedBy(distributor.createdBy, distributor.id)}`}
+      title={creating ? "Create Distributor" : distributor.name}
+      subtitle={creating ? "New distributor account. After creating it, set the password to approve it." : `Added by ${addedBy(distributor.createdBy, distributor.id)}`}
       onClose={onClose}
       busy={busy || actions.busy}
       size="lg"
       footer={
         <>
           {distributor ? (
-            <LifecycleButtons status={distributor.status} isActive={distributor.isActive} busy={busy || actions.busy} onApprove={() => setApproving(true)} onSetActive={(a) => void actions.setActive(a)} onRemove={() => setRemoving(true)} />
+            <LifecycleButtons
+              status={distributor.status}
+              isActive={distributor.isActive}
+              busy={busy || actions.busy}
+              onApprove={() => setApproving({ id: distributor.id, name: distributor.name, phone: distributor.phone, ownLogin: distributor.ownLogin })}
+              onSetActive={(a) => void actions.setActive(a)}
+              onRemove={() => setRemoving(true)}
+            />
           ) : null}
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={() => void save()} loading={busy} disabled={!changed} title={changed ? undefined : "Nothing changed yet"}>
-            {creating ? "Add distributor" : "Save"}
+          <Button variant="primary" onClick={() => void save()} loading={busy} disabled={!changed || conflict} title={conflict ? "Another distributor already covers this territory" : changed ? undefined : "Nothing changed yet"}>
+            {creating ? "Create Distributor" : "Save"}
           </Button>
         </>
       }
@@ -150,49 +154,11 @@ export function DistributorDialog({
         <div className="flex flex-wrap items-center gap-2 text-label text-ink-muted">
           <AccountStatusBadge status={distributor.status} isActive={distributor.isActive} />
           {distributor.status === "approved" ? (
-            customer ? (
-              <span>In accounts as customer “{customer.name}”.</span>
-            ) : (
-              <span>Not a customer in accounts yet: Customers & suppliers → ⋯ → Import website distributors.</span>
-            )
+            customer ? <span>In accounts as customer “{customer.name}”.</span> : <span>Not a customer in accounts yet: Customers & suppliers → ⋯ → Import website distributors.</span>
           ) : null}
         </div>
       ) : null}
-
-      <DetailsFields value={details} onChange={setDetails} errors={errors} emailLocked={distributor?.status === "approved"} idPrefix="dist" />
-
-      <Field label="Products they see" htmlFor="dist-segment" help={segment ? SEGMENT_HELP[segment] : "Not set yet"}>
-        <Select id="dist-segment" value={segment} onChange={(e) => setSegment(e.target.value as DistributorSegment | "")}>
-          <option value="">Not set</option>
-          {DISTRIBUTOR_SEGMENTS.map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </Select>
-      </Field>
-
-      <Field
-        label="PIN codes they cover"
-        htmlFor="dist-pins"
-        optional
-        help={`${pins.pincodes.length} PIN code${pins.pincodes.length === 1 ? "" : "s"}. Separate with commas or spaces. Enquiries from these areas will go to this distributor.`}
-        error={pins.bad.length ? `Not PIN codes: ${pins.bad.slice(0, 5).join(", ")}${pins.bad.length > 5 ? "…" : ""}` : undefined}
-      >
-        <Textarea id="dist-pins" value={pinText} onChange={(e) => setPinText(e.target.value)} rows={3} className="num" spellCheck={false} invalid={pins.bad.length > 0} />
-      </Field>
-      {overlaps.length ? (
-        <Banner tone="warning" title="Another distributor covers some of these PIN codes">
-          {overlaps.slice(0, 5).map((o) => (
-            <span key={o.id} className="block">
-              {o.name}: {o.shared.slice(0, 8).join(", ")}
-              {o.shared.length > 8 ? ` and ${o.shared.length - 8} more` : ""}
-            </span>
-          ))}
-          <span className="mt-1 block">You can still save. Both will get enquiries from those areas.</span>
-        </Banner>
-      ) : null}
-
+      <DistributorForm form={form} onChange={setForm} errors={errors} distributor={distributor} others={all} onConflict={setConflict} />
       {error || actions.error ? <FormError>{error ?? actions.error}</FormError> : null}
     </Dialog>
   );
@@ -219,7 +185,7 @@ export function DealerDialog({ dealer, distributors, addedBy, onClose }: { deale
   const save = async () => {
     const r = checkAccountDetails(details, start.gstNumber);
     if (!r.ok) return setErrors(r.errors);
-    if (creating && !distributor) return setError("Choose the distributor this dealer buys from.");
+    if (creating && !distributor) return setError("Choose the distributor.");
     setErrors({});
     setBusy(true);
     setError(null);
@@ -243,8 +209,8 @@ export function DealerDialog({ dealer, distributors, addedBy, onClose }: { deale
 
   return (
     <Dialog
-      title={creating ? "Add dealer" : dealer.name}
-      subtitle={creating ? "Starts waiting for approval. Approving makes their login." : `Buys from ${dealer.distributorName} · added by ${addedBy(dealer.createdBy, dealer.id)}`}
+      title={creating ? "New dealer" : dealer.name}
+      subtitle={creating ? "New dealers wait for an Admin's approval before they can log in." : `Buys from ${dealer.distributorName} · added by ${addedBy(dealer.createdBy, dealer.id)}`}
       onClose={onClose}
       busy={busy || actions.busy}
       size="lg"
@@ -269,17 +235,19 @@ export function DealerDialog({ dealer, distributors, addedBy, onClose }: { deale
       ) : (
         <Field label="Distributor" htmlFor="dealer-dist" help="The dealer sends their orders to this distributor, who must approve them.">
           <Select id="dealer-dist" value={distributorId} onChange={(e) => setDistributorId(e.target.value)}>
-            <option value="">Choose…</option>
-            {distributors.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name}
-                {d.status === "pending" ? " (waiting for approval)" : ""}
-              </option>
-            ))}
+            <option value="">{distributors.some((d) => d.status === "approved") ? "Choose the distributor…" : "No approved distributors yet"}</option>
+            {/* As on the website: only approved distributors take new dealers. */}
+            {distributors
+              .filter((d) => d.status === "approved")
+              .map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
           </Select>
         </Field>
       )}
-      <DetailsFields value={details} onChange={setDetails} errors={errors} emailLocked={dealer?.status === "approved"} idPrefix="dealer" />
+      <DetailsFields value={details} onChange={setDetails} errors={errors} emailLocked={dealer?.status === "approved"} idPrefix="dealer" nameLabel="Dealer name" />
       {error || actions.error ? <FormError>{error ?? actions.error}</FormError> : null}
     </Dialog>
   );
@@ -292,11 +260,10 @@ export function SalespersonDialog({ person, distributorCount, onClose }: { perso
   const [name, setName] = useState(person?.name ?? "");
   const [phone, setPhone] = useState(person?.phone ?? "");
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState(suggestPassword);
   const [errors, setErrors] = useState<DetailErrors>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [created, setCreated] = useState<{ name: string; phone: string; email: string; password: string } | null>(null);
+  const [created, setCreated] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
   const actions = useAccountActions("salesperson", person?.id ?? null, onClose);
   const changed = creating || name.trim() !== person.name || (mobileOf(phone) ?? phone) !== person.phone;
@@ -304,21 +271,24 @@ export function SalespersonDialog({ person, distributorCount, onClose }: { perso
   const save = async () => {
     // Editing never changes the email (their login ID), so only a new one is checked.
     const r = checkAccountDetails({ name, phone, email: creating ? email : "unchanged@login.id", gstNumber: "", address: "", pincode: "" });
-    if (!r.ok) return setErrors(r.errors);
-    if (creating && !passwordOk(password)) return setError("The password needs at least 8 characters and no spaces.");
+    const errs: DetailErrors = r.ok ? {} : { ...r.errors };
+    if (!name.trim()) errs.name = "Name is required.";
+    if (!phone.trim()) errs.phone = "Mobile number is required.";
+    if (Object.keys(errs).length || !r.ok) return setErrors(errs);
     setErrors({});
     setBusy(true);
     setError(null);
     try {
       if (creating) {
-        await addSalesperson({ name: r.value.name, email: r.value.email, phone: r.value.phone, password });
-        setCreated({ name: r.value.name, phone: r.value.phone, email: r.value.email, password });
+        await addSalesperson({ name: r.value.name, email: r.value.email, phone: r.value.phone });
+        setCreated(r.value.email);
         setBusy(false);
       } else {
         await updateSalesperson(person.id, { name: r.value.name, phone: r.value.phone });
         onClose();
       }
     } catch (e) {
+      // Shown, never swallowed (the website's form closes silently on a failure).
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
     }
@@ -326,8 +296,10 @@ export function SalespersonDialog({ person, distributorCount, onClose }: { perso
 
   if (created) {
     return (
-      <Dialog title="Salesperson added" subtitle="Send the login on WhatsApp" onClose={onClose} size="md" footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
-        <LoginMessage name={created.name} phone={created.phone} loginId={created.email} password={created.password} />
+      <Dialog title="Salesperson created" onClose={onClose} size="md" footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
+        <Banner tone="success" title="Their login is ready">
+          A link to set their password has been emailed to {created}. They sign in on the website with this email.
+        </Banner>
       </Dialog>
     );
   }
@@ -337,11 +309,11 @@ export function SalespersonDialog({ person, distributorCount, onClose }: { perso
 
   return (
     <Dialog
-      title={creating ? "Add salesperson" : person.name}
-      subtitle={creating ? "Their login is made straight away." : `${person.email} · ${distributorCount} distributor${distributorCount === 1 ? "" : "s"} added`}
+      title={creating ? "Create Salesperson" : person.name}
+      subtitle={creating ? "They get an email to set their own password." : `${person.email} · ${distributorCount} distributor${distributorCount === 1 ? "" : "s"} added`}
       onClose={onClose}
       busy={busy || actions.busy}
-      size="lg"
+      size="md"
       footer={
         <>
           {person ? <LifecycleButtons status="approved" isActive={person.isActive} busy={busy || actions.busy} onSetActive={(a) => void actions.setActive(a)} onRemove={() => setRemoving(true)} /> : null}
@@ -349,28 +321,23 @@ export function SalespersonDialog({ person, distributorCount, onClose }: { perso
             Cancel
           </Button>
           <Button variant="primary" onClick={() => void save()} loading={busy} disabled={!changed} title={changed ? undefined : "Nothing changed yet"}>
-            {creating ? "Add salesperson" : "Save"}
+            {creating ? (busy ? "Creating..." : "Create") : "Save"}
           </Button>
         </>
       }
     >
       {person ? <AccountStatusBadge status="approved" isActive={person.isActive} /> : null}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Name" htmlFor="sp-name" error={errors.name}>
-          <Input id="sp-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} invalid={Boolean(errors.name)} />
+      <Field label="Name" htmlFor="sp-name" error={errors.name}>
+        <Input id="sp-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Enter salesperson name" maxLength={120} invalid={Boolean(errors.name)} />
+      </Field>
+      <Field label="Mobile number" htmlFor="sp-phone" error={errors.phone}>
+        <Input id="sp-phone" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} placeholder="98765 43210" inputMode="numeric" leading={<span className="text-label text-ink-muted">+91</span>} leadingWide invalid={Boolean(errors.phone)} />
+      </Field>
+      {creating ? (
+        <Field label="Email" htmlFor="sp-email" error={errors.email}>
+          <Input id="sp-email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@company.com" type="email" autoComplete="off" spellCheck={false} invalid={Boolean(errors.email)} />
         </Field>
-        <Field label="Mobile" htmlFor="sp-phone" error={errors.phone}>
-          <Input id="sp-phone" value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" maxLength={16} leading={<span className="text-label text-ink-muted">+91</span>} invalid={Boolean(errors.phone)} />
-        </Field>
-        {creating ? (
-          <>
-            <Field label="Email" htmlFor="sp-email" error={errors.email} help="Their login ID. It can't change later.">
-              <Input id="sp-email" value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="off" spellCheck={false} invalid={Boolean(errors.email)} />
-            </Field>
-            <PasswordField id="sp-password" value={password} onChange={setPassword} help="Suggested; you can change it." />
-          </>
-        ) : null}
-      </div>
+      ) : null}
       {error || actions.error ? <FormError>{error ?? actions.error}</FormError> : null}
     </Dialog>
   );

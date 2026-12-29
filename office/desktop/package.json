@@ -18,6 +18,7 @@
     "release:win": "npm run dist:win && node scripts/publish-release.mjs win"
   },
   "dependencies": {
+    "country-state-city": "^3.2.1",
     "electron-updater": "6.8.11"
   },
   "devDependencies": {

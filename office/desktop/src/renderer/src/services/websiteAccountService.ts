@@ -1,8 +1,9 @@
 import { FirebaseError } from "firebase/app";
-import { collection, doc, onSnapshot, query, serverTimestamp, setDoc, where, writeBatch, type DocumentData, type Unsubscribe } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, limit, onSnapshot, query, serverTimestamp, setDoc, where, writeBatch, type DocumentData, type Unsubscribe } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { mobileOf, segmentOf, type AccountDetails, type DistributorSegment } from "@technofluid/core";
-import { db, functions } from "@/lib/firebase";
+import { sendPasswordResetEmail } from "firebase/auth";
+import { auth, db, functions } from "@/lib/firebase";
 import { logError } from "@/lib/log";
 import { friendlyError } from "./callErrors";
 
@@ -33,9 +34,27 @@ interface AccountBase extends AccountDetails {
   createdAt: Date | null;
 }
 
+/** Where a distributor sells (as on the website): one state and cities in it. */
+export interface Territory {
+  states: string[];
+  districts: string[];
+  cities: string[];
+}
+
+/** A product a distributor may sell (all pack sizes of one product: productId = productKey). */
+export interface AssignedProduct {
+  productId: string;
+  productName: string;
+  category: string;
+}
+
 export interface WebsiteDistributor extends AccountBase {
   segment: DistributorSegment | null;
   servicePincodes: string[];
+  territory: Territory | null;
+  assignedProducts: AssignedProduct[];
+  /** The GSTIN of the firm it was linked to (firms collection). */
+  linkedFirmId: string | null;
   /** Signed up on the website with their own password (no password to set when approving). */
   ownLogin: boolean;
 }
@@ -83,6 +102,20 @@ export function toDistributor(id: string, d: DocumentData): WebsiteDistributor {
     ...base(id, d),
     segment: segmentOf(d.distributorType),
     servicePincodes: Array.isArray(d.servicePincodes) ? d.servicePincodes.filter((p: unknown): p is string => typeof p === "string") : [],
+    territory:
+      d.territory && typeof d.territory === "object"
+        ? {
+            states: Array.isArray(d.territory.states) ? d.territory.states.map(String) : [],
+            districts: Array.isArray(d.territory.districts) ? d.territory.districts.map(String) : [],
+            cities: Array.isArray(d.territory.cities) ? d.territory.cities.map(String) : [],
+          }
+        : null,
+    assignedProducts: Array.isArray(d.assignedProducts)
+      ? d.assignedProducts
+          .filter((a: unknown) => a && typeof a === "object")
+          .map((a: Record<string, unknown>) => ({ productId: str(a.productId), productName: str(a.productName), category: str(a.category) }))
+      : [],
+    linkedFirmId: typeof d.linkedFirmId === "string" && d.linkedFirmId ? d.linkedFirmId : null,
     ownLogin: d.authCreated !== false,
   };
 }
@@ -149,15 +182,55 @@ const detailFields = (v: AccountDetails) => ({
   pincode: v.pincode,
 });
 
+/** Everything the distributor form saves (the same fields as the website's form, plus PIN codes). */
+export interface DistributorInput {
+  details: AccountDetails;
+  segment: DistributorSegment | null;
+  servicePincodes: string[];
+  territory: Territory;
+  assignedProducts: AssignedProduct[];
+  linkedFirmId: string | null;
+}
+
+/** "SHARMA lubes" → "Sharma Lubes" (firm names are saved title-cased, as on the website). */
+export const titleCase = (s: string) => s.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase());
+
+const distributorFields = (x: DistributorInput) => ({
+  ...detailFields(x.details),
+  name: titleCase(x.details.name),
+  nameLower: titleCase(x.details.name).toLowerCase(),
+  distributorType: x.segment,
+  servicePincodes: x.servicePincodes,
+  territory: x.territory,
+  assignedProducts: x.assignedProducts,
+  linkedFirmId: x.linkedFirmId,
+});
+
+/** Keeps the firms list up to date with the distributor's firm (as the website does). Never blocks saving. */
+async function upsertFirm(gstNumber: string, name: string, address: string): Promise<void> {
+  try {
+    const now = serverTimestamp();
+    const nm = titleCase(name);
+    if (gstNumber) {
+      const ref = doc(db, "firms", gstNumber);
+      const exists = (await getDoc(ref)).exists();
+      await setDoc(ref, { gstNumber, currentName: nm, currentNameLower: nm.toLowerCase(), ...(address ? { currentAddress: address } : {}), updatedAt: now, ...(exists ? {} : { createdAt: now }) }, { merge: true });
+    } else {
+      const id = `noGST_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`;
+      await setDoc(doc(db, "firms", id), { gstNumber: "", normalizedName: nm.toLowerCase().replace(/[^a-z0-9]/g, ""), currentName: nm, currentNameLower: nm.toLowerCase(), ...(address ? { currentAddress: address } : {}), createdAt: now, updatedAt: now });
+    }
+  } catch (e) {
+    logError("Saving the distributor's firm failed", e);
+  }
+}
+
 /** A new distributor: pending, no login yet (approve it to make the login). */
-export async function addDistributor(v: AccountDetails, segment: DistributorSegment | null, servicePincodes: string[], by: { uid: string }): Promise<string> {
+export async function addDistributor(x: DistributorInput, by: { uid: string }): Promise<string> {
   const ref = doc(collection(db, "distributors"));
   try {
     await setDoc(ref, {
-      ...detailFields(v),
-      email: v.email,
-      ...(segment ? { distributorType: segment } : {}),
-      servicePincodes,
+      ...distributorFields(x),
+      email: x.details.email,
       status: "pending",
       isActive: false,
       deleted: false,
@@ -165,12 +238,14 @@ export async function addDistributor(v: AccountDetails, segment: DistributorSegm
       createdBy: by.uid,
       approvedBy: null,
       approvedAt: null,
+      lastLoginAt: null,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
   } catch (e) {
     throw saveError(e);
   }
+  await upsertFirm(x.details.gstNumber, x.details.name, x.details.address);
   return ref.id;
 }
 
@@ -178,21 +253,55 @@ export async function addDistributor(v: AccountDetails, segment: DistributorSegm
  * Changes a distributor. The email is the login ID, so it changes only while pending; an
  * approved distributor's account name and phone follow.
  */
-export async function updateDistributor(d: WebsiteDistributor, v: AccountDetails, segment: DistributorSegment | null, servicePincodes: string[]): Promise<void> {
+export async function updateDistributor(d: WebsiteDistributor, x: DistributorInput): Promise<void> {
   const batch = writeBatch(db);
-  batch.update(doc(db, "distributors", d.id), {
-    ...detailFields(v),
-    ...(d.status === "pending" ? { email: v.email } : {}),
-    distributorType: segment,
-    servicePincodes,
-    updatedAt: serverTimestamp(),
-  });
-  if (d.status === "approved") batch.set(doc(db, "users", d.id), { name: v.name, phone: v.phone, updatedAt: serverTimestamp() }, { merge: true });
+  batch.update(doc(db, "distributors", d.id), { ...distributorFields(x), ...(d.status === "pending" ? { email: x.details.email } : {}), updatedAt: serverTimestamp() });
+  if (d.status === "approved") batch.set(doc(db, "users", d.id), { name: titleCase(x.details.name), phone: x.details.phone, updatedAt: serverTimestamp() }, { merge: true });
   try {
     await batch.commit();
   } catch (e) {
     throw saveError(e);
   }
+}
+
+/** What a GSTIN lookup found (our firms or distributors first, then the GST registry). */
+export interface GstMatch {
+  source: "database" | "registry";
+  gstin: string;
+  name: string;
+  address: string | null;
+  state: string | null;
+  status: string | null;
+  registeredOn: string | null;
+}
+
+/**
+ * Looks a GSTIN up the way the website does: our firms list, then our distributors, then the GST
+ * registry (verifyGST). null = not found anywhere.
+ */
+export async function lookupGstin(gstin: string): Promise<GstMatch | null> {
+  const firm = (await getDoc(doc(db, "firms", gstin))).data();
+  if (firm) return { source: "database", gstin, name: String(firm.currentName ?? firm.tradeName ?? firm.legalName ?? ""), address: (firm.currentAddress as string) ?? null, state: (firm.state as string) ?? null, status: (firm.gstStatus as string) ?? null, registeredOn: (firm.registrationDate as string) ?? null };
+  const dist = (await getDocs(query(collection(db, "distributors"), where("gstNumber", "==", gstin), limit(5)))).docs.find((x) => x.data().deleted !== true)?.data();
+  if (dist) return { source: "database", gstin, name: String(dist.name ?? ""), address: (dist.address as string) ?? null, state: dist.territory?.states?.[0] ?? null, status: null, registeredOn: null };
+  try {
+    const { data } = await httpsCallable<{ gstNumber: string }, { gstin: string; legalName: string; tradeName: string; status: string; registrationDate: string; address: string; state: string }>(functions, "verifyGST")({ gstNumber: gstin });
+    return { source: "registry", gstin, name: data.tradeName || data.legalName, address: data.address || null, state: data.state || null, status: data.status || null, registeredOn: data.registrationDate || null };
+  } catch (e) {
+    if (e instanceof FirebaseError && e.code === "functions/not-found") return null;
+    throw new Error(await friendlyError(e));
+  }
+}
+
+/** Whether another distributor already covers this state / cities for any of these products (advisory). */
+export async function checkCoverageConflict(input: { distributorId: string | null; states: string[]; cities: string[]; productIds: string[] }): Promise<{ conflict: boolean }> {
+  const { data } = await httpsCallable<Record<string, unknown>, { conflict: boolean }>(functions, "checkTerritoryConflict")({
+    ...(input.distributorId ? { distributorId: input.distributorId } : {}),
+    states: input.states,
+    cities: input.cities,
+    assignedProductIds: input.productIds,
+  });
+  return { conflict: Boolean(data.conflict) };
 }
 
 /** A new dealer under a distributor: pending, no login yet. */
@@ -233,10 +342,15 @@ export async function updateDealer(d: WebsiteDealer, v: AccountDetails): Promise
   }
 }
 
-/** A salesperson's login, signed in with this email and password (the Admin tells them). */
-export async function addSalesperson(v: { name: string; email: string; phone: string; password: string }): Promise<string> {
+/**
+ * A salesperson's login, as on the website: made with a random password nobody sees, then a link
+ * to set their own password is emailed to them.
+ */
+export async function addSalesperson(v: { name: string; email: string; phone: string }): Promise<string> {
   try {
-    const { data } = await httpsCallable<Record<string, string>, { uid: string }>(functions, "createUserByAdminCallable")({ ...v, role: "salesperson" });
+    const password = `${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}A1!`;
+    const { data } = await httpsCallable<Record<string, string>, { uid: string }>(functions, "createUserByAdminCallable")({ ...v, password, role: "salesperson" });
+    await sendPasswordResetEmail(auth, v.email);
     return data.uid;
   } catch (e) {
     if (e instanceof FirebaseError && e.code === "functions/already-exists") throw new Error("That email already has a login. Use another email.");
