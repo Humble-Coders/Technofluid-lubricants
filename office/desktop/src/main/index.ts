@@ -222,6 +222,8 @@ app.whenReady().then(() => {
               "script-src 'self'",
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' data: blob: https://*.googleusercontent.com https://firebasestorage.googleapis.com",
+              // Videos salespeople took on field visits (Field visits, 29 Dec 2026).
+              "media-src 'self' blob: https://firebasestorage.googleapis.com",
               "font-src 'self' data:",
               "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.cloudfunctions.net https://*.run.app",
               // The invoice screen shows the real PDF (made in memory) in a frame.
