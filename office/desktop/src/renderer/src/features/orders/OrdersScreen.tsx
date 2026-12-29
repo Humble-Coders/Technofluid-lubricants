@@ -2,7 +2,8 @@ import { Factory, ShoppingBag } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { ORDER_STATUSES, ORDER_STATUS_INFO, URGENCY_INFO, compareOrders, formatINR, formatQuantity, isClosedOrder, type BaseUnit, type OrderStatus } from "@technofluid/core";
-import { Badge, Button, EmptyState, ErrorState, FilterSelect, LoadingState, Page, PageHeader, SearchInput, StatTile, StatTiles, Table, TableFooter, Tabs, Td, Th, Tr } from "@/components/ui";
+import { Badge, Button, EmptyState, ErrorState, FilterSelect, LoadingState, Page, PageHeader, SearchInput, Segmented, Table, TableFooter, Td, Th, Tr } from "@/components/ui";
+import { ListButtons } from "@/components/ListButtons";
 import { useOrders } from "@/hooks/useOrders";
 import { ORDERS_SHOWN, type WebsiteOrder } from "@/services/orderService";
 import { OrderPanel } from "./OrderPanel";
@@ -65,7 +66,6 @@ export function OrdersScreen() {
       { replace: true },
     );
   const count = (v: View) => rows.filter(VIEWS[v]).length;
-  const loading = orders.status === "loading";
   const selected = selectedId ? rows.find((o) => o.id === selectedId) ?? null : null;
   const waitingCount = readiness.demand.filter((d) => d.shortMilli > 0).length;
 
@@ -81,28 +81,15 @@ export function OrdersScreen() {
             </Button>
           ) : null
         }
-        toolbar={
-          tab === "orders" ? (
-            <>
-              <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch("")} placeholder={office ? "Distributor, product or order no." : "Product or order no."} aria-label="Search orders" />
-              <FilterSelect
-                label="Status"
-                value={status}
-                onChange={(v) => setStatus(v as "all" | OrderStatus)}
-                options={[["all", "Any status"], ...ORDER_STATUSES.map((s): [string, string] => [s, ORDER_STATUS_INFO[s].label])]}
-              />
-            </>
-          ) : null
-        }
       />
 
-      <Tabs
-        className="mb-6"
+      <ListButtons<Tab>
+        label="Orders and production"
         value={tab}
         onChange={(t) => setParam("tab", t === "make" ? "make" : null)}
         options={[
-          ["orders", "Orders", count("open") || undefined],
-          ["make", "To make", waitingCount || undefined],
+          { key: "orders", label: "Orders", icon: <ShoppingBag />, detail: `${count("open")} open, ${count("all")} in all`, alert: { count: count("very_urgent"), label: "very urgent" } },
+          { key: "make", label: "To make", icon: <Factory />, detail: readiness.known ? `${waitingCount} product${waitingCount === 1 ? "" : "s"} short of stock` : "Checking stock…" },
         ]}
       />
 
@@ -114,12 +101,25 @@ export function OrdersScreen() {
         <ToMake readiness={readiness} orders={rows} />
       ) : (
         <>
-          <StatTiles>
-            <StatTile label="Open orders" value={count("open").toLocaleString("en-IN")} loading={loading} active={view === "open"} onClick={() => setView("open")} />
-            <StatTile label="Very urgent" value={count("very_urgent").toLocaleString("en-IN")} loading={loading} tone={count("very_urgent") > 0 ? "danger" : undefined} active={view === "very_urgent"} onClick={() => setView("very_urgent")} />
-            <StatTile label="Ready to dispatch" value={count("ready").toLocaleString("en-IN")} loading={loading} active={view === "ready"} onClick={() => setView("ready")} />
-            <StatTile label="All orders" value={count("all").toLocaleString("en-IN")} loading={loading} active={view === "all"} onClick={() => setView("all")} />
-          </StatTiles>
+          <div className="mt-6 mb-4 flex flex-wrap items-center gap-3">
+            <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch("")} placeholder={office ? "Distributor, product or order no." : "Product or order no."} aria-label="Search orders" />
+            <Segmented<View>
+              value={view}
+              onChange={setView}
+              options={[
+                ["open", `Open (${count("open")})`],
+                ["very_urgent", `Very urgent (${count("very_urgent")})`],
+                ["ready", `Ready to dispatch (${count("ready")})`],
+                ["all", `All (${count("all")})`],
+              ]}
+            />
+            <FilterSelect
+              label="Status"
+              value={status}
+              onChange={(v) => setStatus(v as "all" | OrderStatus)}
+              options={[["all", "Any"], ...ORDER_STATUSES.map((x): [string, string] => [x, ORDER_STATUS_INFO[x].label])]}
+            />
+          </div>
 
           {shown.length === 0 ? (
             <EmptyState icon={<ShoppingBag />} title={rows.length ? "No order matches" : "No website orders yet"}>
@@ -192,20 +192,37 @@ export function OrdersScreen() {
 
 /** Products the accepted, undispatched orders need, against live stock: short ones first. */
 function ToMake({ readiness, orders }: { readiness: OrderReadiness; orders: WebsiteOrder[] }) {
+  const [only, setOnly] = useState<"short" | "all">("short");
   if (!readiness.known) return <LoadingState label="Checking stock…" />;
   const working = orders.filter((o) => readiness.byOrder.has(o.id));
   const waiting = working.filter((o) => readiness.byOrder.get(o.id) !== "ready").length;
   const short = readiness.demand.filter((d) => d.shortMilli > 0);
   const notAccepted = orders.filter((o) => o.status === "pending").length;
 
+  const rows = only === "short" ? short : readiness.demand;
+
   return (
     <>
-      <StatTiles>
-        <StatTile label="Products to make" value={short.length} tone={short.length ? "warning" : undefined} hint="Not enough stock for the orders" />
-        <StatTile label="Orders waiting for stock" value={waiting} hint={`of ${working.length} accepted, not yet dispatched`} />
-        <StatTile label="Orders all in stock" value={working.length - waiting} tone={working.length - waiting > 0 ? "success" : undefined} />
-      </StatTiles>
-      {readiness.demand.length === 0 ? (
+      <div className="mt-6 mb-4 flex flex-wrap items-center gap-3">
+        <Segmented<"short" | "all">
+          value={only}
+          onChange={setOnly}
+          options={[
+            ["short", `To make (${short.length})`],
+            ["all", `All products for orders (${readiness.demand.length})`],
+          ]}
+        />
+        {working.length ? (
+          <p className="text-label text-ink-muted">
+            {waiting === 0 ? `All ${working.length} accepted order${working.length === 1 ? " is" : "s are"} in stock.` : `${waiting} of ${working.length} accepted order${working.length === 1 ? " is" : "s are"} waiting for stock.`}
+          </p>
+        ) : null}
+      </div>
+      {rows.length === 0 && readiness.demand.length > 0 ? (
+        <EmptyState icon={<Factory />} title="Nothing short of stock">
+          Every product the accepted orders need is in stock. See All products for orders.
+        </EmptyState>
+      ) : readiness.demand.length === 0 ? (
         <EmptyState icon={<Factory />} title="Nothing to make for orders">
           {notAccepted ? `${notAccepted} order${notAccepted === 1 ? " is" : "s are"} waiting to be accepted by the office. Products show here once accepted.` : "Accepted orders show their products here."}
         </EmptyState>
@@ -224,7 +241,7 @@ function ToMake({ readiness, orders }: { readiness: OrderReadiness; orders: Webs
               </tr>
             </thead>
             <tbody>
-              {readiness.demand.map((d) => {
+              {rows.map((d) => {
                 const unit = (d.baseUnit === "kg" || d.baseUnit === "piece" ? d.baseUnit : "L") as BaseUnit;
                 return (
                   <Tr key={d.productKey}>

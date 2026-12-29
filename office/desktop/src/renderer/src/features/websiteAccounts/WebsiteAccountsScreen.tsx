@@ -1,6 +1,4 @@
-import clsx from "clsx";
 import { Plus, Store, UserRound, Users } from "lucide-react";
-import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Badge, Banner, Button, EmptyState, ErrorState, LoadingState, Page, PageHeader, SearchInput, Segmented, Table, TableFooter, Td, Th, Tr } from "@/components/ui";
@@ -8,6 +6,7 @@ import { useDealers, useDistributors, useSalespeople } from "@/hooks/useWebsiteA
 import type { Salesperson, WebsiteDealer, WebsiteDistributor } from "@/services/websiteAccountService";
 import type { LoadState } from "@/hooks/useProducts";
 import { DealerDialog, DistributorDialog, SalespersonDialog } from "./AccountDialogs";
+import { ListButtons } from "@/components/ListButtons";
 import { AccountStatusBadge } from "./parts";
 
 type Tab = "distributors" | "dealers" | "salespeople";
@@ -82,13 +81,14 @@ export function WebsiteAccountsScreen() {
       />
 
       {/* Which list: three large buttons. How to narrow it: one small row under them. */}
-      <AccountTabs
+      <ListButtons<Tab>
+        label="Accounts"
         value={tab}
         onChange={setTab}
         options={[
-          { key: "distributors", label: "Distributors", icon: <Store />, total: dists.length, waiting: dists.filter((d) => d.status === "pending").length },
-          { key: "dealers", label: "Dealers", icon: <Users />, total: dlrs.length, waiting: dlrs.filter((d) => d.status === "pending").length },
-          { key: "salespeople", label: "Salespeople", icon: <UserRound />, total: sps.length, waiting: 0 },
+          { key: "distributors", label: "Distributors", icon: <Store />, detail: `${dists.length} distributor${dists.length === 1 ? "" : "s"}`, alert: { count: dists.filter((d) => d.status === "pending").length, label: "waiting" } },
+          { key: "dealers", label: "Dealers", icon: <Users />, detail: `${dlrs.length} dealer${dlrs.length === 1 ? "" : "s"}`, alert: { count: dlrs.filter((d) => d.status === "pending").length, label: "waiting" } },
+          { key: "salespeople", label: "Salespeople", icon: <UserRound />, detail: `${sps.length} ${sps.length === 1 ? "salesperson" : "salespeople"}` },
         ]}
       />
 
@@ -170,67 +170,5 @@ export function WebsiteAccountsScreen() {
         <SalespersonDialog key={open} person={open === "new" ? null : sps.find((s) => s.id === open) ?? null} distributorCount={dists.filter((d) => d.createdBy === open).length} onClose={() => setOpen(null)} />
       ) : null}
     </Page>
-  );
-}
-
-/**
- * The three lists as large buttons: icon, name, how many, and how many wait for approval.
- * The selected one is filled, so it's always clear which list is shown. ← / → move between them.
- */
-function AccountTabs({
-  value,
-  onChange,
-  options,
-}: {
-  value: Tab;
-  onChange: (t: Tab) => void;
-  options: { key: Tab; label: string; icon: ReactNode; total: number; waiting: number }[];
-}) {
-  const move = (step: number) => {
-    const i = options.findIndex((o) => o.key === value);
-    const next = options[(i + step + options.length) % options.length];
-    if (next) onChange(next.key);
-  };
-  return (
-    <div
-      role="tablist"
-      aria-label="Accounts"
-      className="grid grid-cols-3 gap-3"
-      onKeyDown={(e) => {
-        if (e.key === "ArrowRight") move(1);
-        else if (e.key === "ArrowLeft") move(-1);
-      }}
-    >
-      {options.map((o) => {
-        const on = o.key === value;
-        return (
-          <button
-            key={o.key}
-            type="button"
-            role="tab"
-            aria-selected={on}
-            tabIndex={on ? 0 : -1}
-            onClick={() => onChange(o.key)}
-            className={clsx(
-              "flex items-center gap-3 rounded-sheet border px-4 py-3 text-left transition-colors",
-              on ? "border-accent bg-accent text-white shadow-control" : "border-line bg-surface text-ink hover:border-line-strong hover:bg-hover",
-            )}
-          >
-            <span className={clsx("flex size-9 shrink-0 items-center justify-center rounded-control [&_svg]:size-5", on ? "bg-white/15" : "bg-surface-alt text-ink-muted")}>{o.icon}</span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-title font-semibold">{o.label}</span>
-              <span className={clsx("block text-label", on ? "text-white/80" : "text-ink-muted")}>
-                {o.total} {o.total === 1 ? o.label.toLowerCase().replace(/people$/, "person").replace(/s$/, "") : o.label.toLowerCase()}
-              </span>
-            </span>
-            {o.waiting > 0 ? (
-              <span className={clsx("num shrink-0 rounded-full px-2 py-0.5 text-caption font-semibold", on ? "bg-white text-accent" : "bg-warning-soft text-warning")} title={`${o.waiting} waiting for approval`}>
-                {o.waiting} waiting
-              </span>
-            ) : null}
-          </button>
-        );
-      })}
-    </div>
   );
 }
