@@ -1,16 +1,15 @@
 import clsx from "clsx";
-import { Check, Factory, Minus, Plus, ReceiptIndianRupee, Truck } from "lucide-react";
+import { Check, Factory, ReceiptIndianRupee, Truck } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { formatQuantity, readinessLineKey, type BaseUnit } from "@technofluid/core";
-import { Badge, Button, FormError, IconButton, Input, Section } from "@/components/ui";
+import { Badge, Button, FormError, Input, Section } from "@/components/ui";
 import { createDispatch, markOrderReady, newDispatchRequestId, type OrderLine, type WebsiteOrder } from "@/services/orderService";
 import { orderTime } from "./orderText";
 import type { OrderReadiness } from "./useReadiness";
 
 const CAN_PROGRESS = ["accepted", "in_production", "partly_ready", "ready_to_dispatch", "invoice_raised", "part_dispatched"];
-const toInt = (s: string) => (/^\d+$/.test(s) ? Number(s) : NaN);
-const clean = (s: string) => s.replace(/\D/g, "").slice(0, 6);
+import { Stepper, toInt } from "./Stepper";
 
 /**
  * Ready and dispatch (Sharnya, 29 Dec 2026; made simpler the same day): one table, a row per
@@ -418,22 +417,6 @@ function PackCount({ total, sent, ready }: { total: number; sent: number; ready:
 }
 
 /** − [n] + for a pack count, 0…max. */
-function Stepper({ label, value, max, invalid, disabled, onChange }: { label: string; value: string; max: number; invalid?: boolean; disabled?: boolean; onChange: (v: string) => void }) {
-  const n = toInt(value);
-  const set = (v: number) => onChange(String(Math.min(max, Math.max(0, v))));
-  return (
-    <span className="inline-flex items-center gap-1">
-      <IconButton label={`Fewer: ${label}`} size="sm" variant="secondary" onClick={() => set((Number.isNaN(n) ? 0 : n) - 1)} disabled={disabled || !(n > 0)}>
-        <Minus />
-      </IconButton>
-      <Input aria-label={label} value={value} onChange={(e) => onChange(clean(e.target.value))} inputMode="numeric" className="num w-14 text-center" invalid={invalid} disabled={disabled} />
-      <IconButton label={`More: ${label}`} size="sm" variant="secondary" onClick={() => set((Number.isNaN(n) ? 0 : n) + 1)} disabled={disabled || n >= max}>
-        <Plus />
-      </IconButton>
-      <span className="text-caption text-ink-subtle">/ {max}</span>
-    </span>
-  );
-}
 
 /* ── The production question, kept until answered ─────────────────────────────────────── */
 

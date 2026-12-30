@@ -268,6 +268,13 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ─── To make (30 Dec 2026) ───────────────────────────────────────────────
+    // What the office sends the factory to make, product by product; functions write them.
+    match /makeRequests/{requestId} {
+      allow read: if isStaff() || hasAnyRight(["orders", "ordersChange", "ordersProduction"]);
+      allow write: if false;
+    }
+
     // ─── Dispatches (30 Dec 2026) ────────────────────────────────────────────
     // One truck to one distributor, maybe several orders; only Cloud Functions write them.
     match /shipments/{shipmentId} {

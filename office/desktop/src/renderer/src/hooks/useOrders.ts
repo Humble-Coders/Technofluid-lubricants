@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { watchOrder, watchOrders, type WebsiteOrder } from "@/services/orderService";
 import { watchShipment, watchShipments, type Shipment } from "@/services/shipmentService";
+import { watchMakeRequests, type MakeRequest } from "@/services/makeRequestService";
 import type { LoadState } from "./useProducts";
 import { useLoadingSignal } from "@/lib/screenLoading";
 
@@ -57,5 +58,18 @@ export function useShipments(enabled = true, distributorId?: string): LoadState<
       distributorId,
     );
   }, [enabled, distributorId]);
+  return state;
+}
+
+/** Open production requests (what the factory has to make), live. */
+export function useMakeRequests(enabled = true): LoadState<MakeRequest[]> {
+  const [state, setState] = useState<LoadState<MakeRequest[]>>({ status: "loading" });
+  useEffect(() => {
+    if (!enabled) return;
+    return watchMakeRequests(
+      (data) => setState({ status: "ready", data }),
+      (err) => setState({ status: "error", message: err.message }),
+    );
+  }, [enabled]);
   return state;
 }

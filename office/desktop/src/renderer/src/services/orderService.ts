@@ -297,3 +297,14 @@ export function createDispatch(orderId: string, requestId: string, send: Record<
   const trimmed = note.trim();
   return call("createDispatch", { orderId, requestId, send, ...(trimmed ? { note: trimmed } : {}) });
 }
+
+/** Sets stock aside on several orders at once (office, 30 Dec 2026): all or nothing, checked against free stock. */
+export function setAsideMany(orders: { orderId: string; ready: Record<string, number> }[]): Promise<{ results: { orderId: string; status: OrderStatus; unchanged: boolean }[] }> {
+  return call("markOrderReady", { orders });
+}
+
+/** One dispatch (one truck) for one distributor, packs from one or more of their orders (30 Dec 2026). */
+export function createGroupDispatch(requestId: string, orders: { orderId: string; send: Record<string, number> }[], note: string): Promise<{ shipmentId: string; shipmentNo: number; alreadyDone: boolean }> {
+  const trimmed = note.trim();
+  return call("createDispatch", { requestId, orders, ...(trimmed ? { note: trimmed } : {}) });
+}

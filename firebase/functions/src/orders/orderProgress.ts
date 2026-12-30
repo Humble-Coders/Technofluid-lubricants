@@ -8,6 +8,7 @@ import {ORDERS} from "./placeOrder";
 import {statusOf, type OrderStatus} from "./setOrderStatus";
 import {readyChanges} from "./orderModel";
 import {requireFreeStockMany} from "./stockCheck";
+import {consumeProductionRequests} from "./production";
 import {mirrorToDealerLists} from "./dealerListStatus";
 
 /**
@@ -146,6 +147,18 @@ export const markOrderReady = onCall({region: "us-central1"}, async (request) =>
     }
     // Strict (29 Dec 2026): only as much as there's free stock for, all orders together.
     await requireFreeStockMany(tx, work.map((w) => ({orderId: w.ref.id, order: w.order, after: w.ready})));
+    // Stock newly set aside uses up what was sent to production for it (30 Dec 2026).
+    const more = new Map<string, number>();
+    for (const w of work) {
+      for (const raw of (Array.isArray(w.order.lines) ? w.order.lines : []) as Record<string, unknown>[]) {
+        const sku = String(raw.sku ?? "");
+        const add = (w.ready[sku] ?? 0) - (w.before[sku] ?? 0);
+        const key = typeof raw.productKey === "string" ? raw.productKey : "";
+        const per = typeof raw.packQtyMilli === "number" ? raw.packQtyMilli : 0;
+        if (add > 0 && key && per > 0) more.set(key, (more.get(key) ?? 0) + add * per);
+      }
+    }
+    const writeProduction = await consumeProductionRequests(tx, more);
 
     const by = {uid: caller.uid, name: caller.name};
     const results = work.map((w) => {
@@ -169,6 +182,7 @@ export const markOrderReady = onCall({region: "us-central1"}, async (request) =>
       if (next !== w.status) mirrorToDealerLists(tx, w.order, next);
       return {orderId: w.ref.id, status: next, readyBySku: cleanReady, unchanged: false};
     });
+    writeProduction();
     const one = results.length === 1 ? results[0] : null;
     return {results, ...(one ? {status: one.status, readyBySku: one.readyBySku, ...(one.unchanged ? {unchanged: true} : {})} : {})};
   });

@@ -48,6 +48,7 @@ export { sendPasswordResetEmail } from "./users/sendPasswordResetEmail";
 export { setOrderStatus } from "./orders/setOrderStatus";
 export { markOrderReady } from "./orders/orderProgress";
 export { createDispatch } from "./orders/shipments";
+export { sendToProduction } from "./orders/production";
 export { getMyPrices } from "./products/getMyPrices";
 export { editSale } from "./sales/editSale";
 export { setNextInvoiceNumber } from "./sales/invoiceNumbers";

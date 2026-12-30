@@ -1,18 +1,23 @@
-import { Factory, ShoppingBag } from "lucide-react";
+import { Factory, PackageCheck, ShoppingBag, Truck } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { ORDER_STATUSES, ORDER_STATUS_INFO, URGENCY_INFO, compareOrders, formatINR, formatQuantity, isClosedOrder, type BaseUnit, type OrderStatus } from "@technofluid/core";
+import { ORDER_STATUSES, ORDER_STATUS_INFO, URGENCY_INFO, compareOrders, formatINR, isClosedOrder, type OrderStatus } from "@technofluid/core";
 import { Badge, Button, EmptyState, ErrorState, FilterSelect, LoadingState, Page, PageHeader, SearchInput, Segmented, Table, TableFooter, Td, Th, Tr } from "@/components/ui";
 import { ListButtons } from "@/components/ListButtons";
-import { useOrders } from "@/hooks/useOrders";
+import { useMakeRequests, useOrders, useShipments } from "@/hooks/useOrders";
+import { useStaff } from "@/features/auth/session";
+import { DispatchTab } from "./DispatchTab";
+import { readyToSend, waitingLines } from "./flowData";
+import { ProductionTab } from "./ProductionTab";
+import { SetAsideTab } from "./SetAsideTab";
 import { ORDERS_SHOWN, type WebsiteOrder } from "@/services/orderService";
 import { OrderPanel } from "./OrderPanel";
 import { StepBar } from "./OrderSteps";
 import { orderDate, orderItemsText, orderNo, placedByText } from "./orderText";
 import { shownStatus, useOrderAccess } from "./orderAccess";
-import { READINESS_INFO, useReadiness, type OrderReadiness } from "./useReadiness";
+import { READINESS_INFO, useReadiness } from "./useReadiness";
 
-type Tab = "orders" | "make";
+type Tab = "orders" | "make" | "aside" | "dispatch";
 type View = "open" | "very_urgent" | "ready" | "all";
 
 const VIEWS: Record<View, (o: WebsiteOrder) => boolean> = {
@@ -35,7 +40,13 @@ export function OrdersScreen() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const { office, showMoney, canEditStock: canLog } = useOrderAccess();
-  const tab: Tab = params.get("tab") === "make" ? "make" : "orders";
+  const { access } = useStaff();
+  const canChange = access.isAdmin || access.rights.has("ordersChange");
+  // The factory sees only Production (product totals), never orders (30 Dec 2026).
+  const asked = params.get("tab");
+  const tab: Tab = !office ? "make" : asked === "make" || asked === "aside" || asked === "dispatch" ? asked : "orders";
+  const requests = useMakeRequests();
+  const shipments = useShipments(office);
   const [view, setView] = useState<View>("open");
   const [status, setStatus] = useState<"all" | OrderStatus>("all");
   const [search, setSearch] = useState("");
@@ -70,13 +81,15 @@ export function OrdersScreen() {
     );
   const count = (v: View) => rows.filter(VIEWS[v]).length;
   const selected = selectedId ? rows.find((o) => o.id === selectedId) ?? null : null;
-  const waitingCount = readiness.demand.filter((d) => d.shortMilli > 0).length;
+  const toMakeCount = new Set((requests.status === "ready" ? requests.data : []).map((r) => r.productKey)).size;
+  const asideCount = new Set(waitingLines(rows).filter((l) => (readiness.free.get(l.productKey) ?? 0) >= l.packQtyMilli).map((l) => l.productKey)).size;
+  const sendCount = new Set(readyToSend(rows).map((r) => r.order.distributorId)).size;
 
   return (
     <Page>
       <PageHeader
         title="Orders & production"
-        subtitle={office ? "Website orders from distributors and salespeople, and what the factory needs to make" : "What the orders need, and what to make first"}
+        subtitle={office ? "Website orders, production, setting stock aside and dispatch" : "What to make, most urgent first"}
         actions={
           tab === "make" && canLog ? (
             <Button icon={<Factory />} onClick={() => navigate("/stock?tab=journal")}>
@@ -89,10 +102,16 @@ export function OrdersScreen() {
       <ListButtons<Tab>
         label="Orders and production"
         value={tab}
-        onChange={(t) => setParam("tab", t === "make" ? "make" : null)}
+        onChange={(t) => setParam("tab", t === "orders" ? null : t)}
         options={[
-          { key: "orders", label: "Orders", icon: <ShoppingBag />, detail: `${count("open")} open, ${count("all")} in all`, alert: { count: count("very_urgent"), label: "very urgent" } },
-          { key: "make", label: "To make", icon: <Factory />, detail: readiness.known ? `${waitingCount} product${waitingCount === 1 ? "" : "s"} short of stock` : "Checking stock…" },
+          ...(office ? [{ key: "orders" as Tab, label: "Orders", icon: <ShoppingBag />, detail: `${count("open")} open, ${count("all")} in all`, alert: { count: count("very_urgent"), label: "very urgent" } }] : []),
+          { key: "make" as Tab, label: "Production", icon: <Factory />, detail: `${toMakeCount} product${toMakeCount === 1 ? "" : "s"} sent` },
+          ...(office && canChange
+            ? [
+                { key: "aside" as Tab, label: "Set aside", icon: <PackageCheck />, detail: asideCount ? `${asideCount} product${asideCount === 1 ? "" : "s"} in stock for orders` : "Nothing in stock for orders" },
+                { key: "dispatch" as Tab, label: "Dispatch", icon: <Truck />, detail: sendCount ? `${sendCount} distributor${sendCount === 1 ? "" : "s"} to send to` : "Nothing to send" },
+              ]
+            : []),
         ]}
       />
 
@@ -101,7 +120,11 @@ export function OrdersScreen() {
       ) : orders.status === "error" ? (
         <ErrorState>{orders.message}</ErrorState>
       ) : tab === "make" ? (
-        <ToMake readiness={readiness} orders={rows} />
+        <ProductionTab orders={rows} readiness={readiness} requests={requests} canSend={office && canChange} />
+      ) : tab === "aside" ? (
+        <SetAsideTab orders={rows} readiness={readiness} />
+      ) : tab === "dispatch" ? (
+        <DispatchTab orders={rows} shipments={shipments} canInvoice={canChange && (access.isAdmin || access.rights.has("sales"))} />
       ) : (
         <>
           <div className="mt-6 mb-4 flex flex-wrap items-center gap-3">
@@ -199,86 +222,5 @@ export function OrdersScreen() {
 
       {selected ? <OrderPanel key={selected.id} order={selected} readiness={readiness} onClose={() => setParam("order", null)} /> : null}
     </Page>
-  );
-}
-
-/** Products the accepted, undispatched orders need, against live stock: short ones first. */
-function ToMake({ readiness, orders }: { readiness: OrderReadiness; orders: WebsiteOrder[] }) {
-  const [only, setOnly] = useState<"short" | "all">("short");
-  if (!readiness.known) return <LoadingState label="Checking stock…" />;
-  const working = orders.filter((o) => readiness.byOrder.has(o.id));
-  const waiting = working.filter((o) => readiness.byOrder.get(o.id) !== "ready").length;
-  const short = readiness.demand.filter((d) => d.shortMilli > 0);
-  const notAccepted = orders.filter((o) => o.status === "pending").length;
-
-  const rows = only === "short" ? short : readiness.demand;
-
-  return (
-    <>
-      <div className="mt-6 mb-4 flex flex-wrap items-center gap-3">
-        <Segmented<"short" | "all">
-          value={only}
-          onChange={setOnly}
-          options={[
-            ["short", `To make (${short.length})`],
-            ["all", `All products for orders (${readiness.demand.length})`],
-          ]}
-        />
-        {working.length ? (
-          <p className="text-label text-ink-muted">
-            {waiting === 0 ? `All ${working.length} accepted order${working.length === 1 ? " is" : "s are"} in stock.` : `${waiting} of ${working.length} accepted order${working.length === 1 ? " is" : "s are"} waiting for stock.`}
-          </p>
-        ) : null}
-      </div>
-      {rows.length === 0 && readiness.demand.length > 0 ? (
-        <EmptyState icon={<Factory />} title="Nothing short of stock">
-          Every product the accepted orders need is in stock. See All products for orders.
-        </EmptyState>
-      ) : readiness.demand.length === 0 ? (
-        <EmptyState icon={<Factory />} title="Nothing to make for orders">
-          {notAccepted ? `${notAccepted} order${notAccepted === 1 ? " is" : "s are"} waiting to be accepted by the office. Products show here once accepted.` : "Accepted orders show their products here."}
-        </EmptyState>
-      ) : (
-        <>
-          <Table>
-            <thead>
-              <tr>
-                <Th>Product</Th>
-                <Th>Packs ordered</Th>
-                <Th align="right">Needed</Th>
-                <Th align="right">In stock</Th>
-                <Th align="right">To make</Th>
-                <Th>Most urgent</Th>
-                <Th align="right">Orders</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((d) => {
-                const unit = (d.baseUnit === "kg" || d.baseUnit === "piece" ? d.baseUnit : "L") as BaseUnit;
-                return (
-                  <Tr key={d.productKey}>
-                    <Td className="font-medium">{readiness.poolName.get(d.productKey) ?? d.productName}</Td>
-                    <Td className="text-label text-ink-muted">{d.packs.map((p) => `${p.packLabel} × ${p.packs}`).join(", ")}</Td>
-                    <Td num>{formatQuantity(d.needMilli, unit)}</Td>
-                    <Td num>{formatQuantity(d.onHandMilli, unit)}</Td>
-                    <Td num className={d.shortMilli > 0 ? "font-semibold text-danger" : "text-success"}>
-                      {d.shortMilli > 0 ? formatQuantity(d.shortMilli, unit) : "Ready"}
-                    </Td>
-                    <Td>
-                      <Badge tone={URGENCY_INFO[d.urgency].tone}>{URGENCY_INFO[d.urgency].label}</Badge>
-                    </Td>
-                    <Td num>{d.orderIds.length}</Td>
-                  </Tr>
-                );
-              })}
-            </tbody>
-          </Table>
-          <p className="mt-3 text-caption text-ink-subtle">
-            Needed counts only packs not marked ready yet; In stock leaves out packs already ready for an order and packs sent but not invoiced yet. Stock goes first to orders already ready to dispatch, then the most urgent, then the oldest. After you make and log a batch, these figures update by themselves.
-            {notAccepted ? ` ${notAccepted} order${notAccepted === 1 ? " is" : "s are"} not accepted yet and not counted.` : ""}
-          </p>
-        </>
-      )}
-    </>
   );
 }

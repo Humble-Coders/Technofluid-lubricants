@@ -183,3 +183,38 @@ describe("marking packs ready needs free stock (strict, 29 Dec 2026)", () => {
     await adminDb.doc(`stockItems/${POOL}`).delete();
   });
 });
+
+describe("production requests (30 Dec 2026)", () => {
+  test("the office sends product totals with urgency; setting stock aside uses them up; change and cancel", async () => {
+    const POOL = "pool_test-make-oil";
+    await adminDb.doc(`stockItems/${POOL}`).set({ kind: "product_pool", productKey: "test-make-oil", name: "TEST MAKE OIL", baseUnit: "L", onHandMilli: 50000, deleted: false });
+    const req = "t-make-req-0001";
+    await rejectsWith(stock.call("sendToProduction", { requestId: req, items: [{ productKey: "test-make-oil", qtyMilli: 30000, urgency: "urgent" }] }), "permission-denied");
+    await rejectsWith(admin.call("sendToProduction", { requestId: req, items: [{ productKey: "test-make-oil", qtyMilli: 0, urgency: "urgent" }] }), "invalid-argument");
+    const r = await admin.call("sendToProduction", { requestId: req, items: [{ productKey: "test-make-oil", qtyMilli: 30000, urgency: "urgent" }, { productKey: "test-make-oil", qtyMilli: 10000, urgency: "very_urgent" }] });
+    assert.deepEqual(r.ids, [`${req}-0`, `${req}-1`]);
+    assert.equal((await admin.call("sendToProduction", { requestId: req, items: [{ productKey: "test-make-oil", qtyMilli: 30000, urgency: "urgent" }] })).alreadyDone, true);
+    // The factory reads them (product totals only); nobody writes them from the app.
+    assert.equal((await getDoc(doc(stock.db, "makeRequests", `${req}-0`))).data().productName, "TEST MAKE OIL");
+    await denied(updateDoc(doc(admin.db, "makeRequests", `${req}-0`), { leftMilli: 0 }));
+
+    // Setting aside 2 × 10 L uses the very urgent request first (10 L), then 10 L of the urgent one.
+    await adminDb.doc("orders/t-make-1").set({
+      distributorId: STAFF.distributor.uid, distributorName: STAFF.distributor.name, status: "accepted", deleted: false, createdAt: new Date(),
+      lines: [{ sku: "TEST-MAKE-10L", productName: "TEST MAKE OIL", packLabel: "10 L bucket", packs: 3, productKey: "test-make-oil", packQtyMilli: 10000, baseUnit: "L", urgency: "urgent" }],
+    });
+    await admin.call("markOrderReady", { orderId: "t-make-1", ready: { "TEST-MAKE-10L": 2 } });
+    const a = (await adminDb.doc(`makeRequests/${req}-1`).get()).data();
+    const b = (await adminDb.doc(`makeRequests/${req}-0`).get()).data();
+    assert.deepEqual([a.leftMilli, a.status], [0, "done"]);
+    assert.deepEqual([b.leftMilli, b.status], [20000, "open"]);
+
+    await admin.call("sendToProduction", { action: "change", id: `${req}-0`, leftMilli: 15000, urgency: "regular" });
+    assert.deepEqual(((d) => [d.leftMilli, d.urgency])((await adminDb.doc(`makeRequests/${req}-0`).get()).data()), [15000, "regular"]);
+    await admin.call("sendToProduction", { action: "cancel", id: `${req}-0` });
+    assert.equal((await adminDb.doc(`makeRequests/${req}-0`).get()).data().status, "cancelled");
+    await rejectsWith(admin.call("sendToProduction", { action: "cancel", id: `${req}-0` }), "failed-precondition");
+    await adminDb.doc("orders/t-make-1").delete();
+    await adminDb.doc(`stockItems/${POOL}`).delete();
+  });
+});
