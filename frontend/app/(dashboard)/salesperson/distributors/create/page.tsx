@@ -11,10 +11,10 @@ import { useProducts } from "@/lib/useProducts";
 import { useAuth } from "@/lib/useAuth";
 import { createDistributorInFirestore, findDistributorByGst, linkDistributorToSalesperson } from "@/lib/services/distributorService";
 import type { AssignedProduct, Distributor, DistributorType, Territory } from "@/types/distributor";
-import { DistributorIdentitySection } from "../../../admin/distributors/create/_components/DistributorIdentitySection";
-import { DistributorContactSection } from "../../../admin/distributors/create/_components/DistributorContactSection";
-import { DistributorTypeSection } from "../../../admin/distributors/create/_components/DistributorTypeSection";
-import { DistributorCoverageSection } from "../../../admin/distributors/create/_components/DistributorCoverageSection";
+import { DistributorIdentitySection } from "@/components/distributorForm/DistributorIdentitySection";
+import { DistributorContactSection } from "@/components/distributorForm/DistributorContactSection";
+import { DistributorTypeSection } from "@/components/distributorForm/DistributorTypeSection";
+import { DistributorCoverageSection } from "@/components/distributorForm/DistributorCoverageSection";
 
 function toTitleCase(str: string): string {
   return str.toLowerCase().replace(/\b\w/g, (char) => char.toUpperCase());

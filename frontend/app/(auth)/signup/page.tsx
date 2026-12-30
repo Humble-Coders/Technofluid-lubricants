@@ -121,7 +121,8 @@ export default function SignupPage() {
 
       console.log("User created + saved in Firestore");
 
-      router.push("/admin");
+      // A new sign-up waits for the office to approve it (it can't log in until then).
+      router.push("/login");
     } catch (error: unknown) {
       const err = error as { code?: string; message?: string };
       logError("Sign-up failed", err.code ?? "", error);

@@ -1,7 +1,7 @@
 "use client";
 
 import { Input } from "@/components/ui/input";
-import { GstDistributorLookup } from "../../_components/GstDistributorLookup";
+import { GstDistributorLookup } from "./GstDistributorLookup";
 import { CreateFormSection } from "./CreateFormSection";
 
 type DistributorIdentitySectionProps = {

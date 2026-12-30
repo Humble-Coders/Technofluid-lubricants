@@ -1,14 +1,9 @@
 // File: frontend/app/(dashboard)/dashboard/distributors/page.tsx
 "use client";
 
-import { useAuth } from "@/lib/useAuth";
-import { USER_ROLES } from "@/lib/constants";
-import AdminDistributorsPage from "@/app/(dashboard)/admin/distributors/page";
 import SalespersonDistributorsPage from "@/app/(dashboard)/salesperson/distributors/page";
 
+/** A salesperson's distributors (the Admin version moved to the office app, 30 Dec 2026). */
 export default function DashboardDistributorsPage() {
-  const { userData } = useAuth();
-
-  if (userData?.role === USER_ROLES.ADMIN) return <AdminDistributorsPage />;
   return <SalespersonDistributorsPage />;
 }
