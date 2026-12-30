@@ -134,7 +134,10 @@ service cloud.firestore {
       // their own doc during signup. Either way it starts pending: approving (approveAccount)
       // creates the login with the password the Admin sets (26 Dec 2026).
       allow create: if (isAdmin() || isSalesperson() || (isSignedIn() && request.auth.uid == distributorId))
-                    && isUnapprovedOnCreate();
+                    && isUnapprovedOnCreate()
+                    // The PIN codes it covers (where website enquiries go) and its price list are
+                    // the office's to set, never the sign-up's or salesperson's (30 Dec 2026).
+                    && (isAdmin() || !request.resource.data.keys().hasAny(["servicePincodes", "priceTier"]));
 
       // A salesperson edits the distributors they onboarded, but never approves,
       // activates or deletes one, nor sets its price list (26 Dec 2026) or the PIN codes
@@ -718,28 +721,26 @@ service cloud.firestore {
     // ─── Contact messages (public website enquiry form) ───────────────────────
 
     match /contactMessages/{messageId} {
-      // Anonymous visitors may create, but only with the exact expected shape.
-      allow create: if
-        request.resource.data.keys().hasOnly(
-          ['name', 'phone', 'message', 'status', 'source', 'deleted',
-           'createdAt', 'updatedAt']
-        ) &&
-        request.resource.data.name is string &&
-        request.resource.data.name.size() >= 2 &&
-        request.resource.data.name.size() <= 100 &&
-        request.resource.data.phone is string &&
-        request.resource.data.phone.size() >= 7 &&
-        request.resource.data.phone.size() <= 20 &&
-        request.resource.data.message is string &&
-        request.resource.data.message.size() >= 5 &&
-        request.resource.data.message.size() <= 2000 &&
-        request.resource.data.status == 'new' &&
-        request.resource.data.source == 'website' &&
-        request.resource.data.deleted == false;
+      // Closed to new writes (30 Dec 2026): the form now goes through submitAreaEnquiry, which
+      // limits spam. Old messages stay readable for the office.
+      allow create: if false;
 
       // Admin panel reads and works the queue; nobody else sees submissions.
-      allow read, update: if isAdmin() || isSupervisor();
+      allow read, update: if isAdmin() || isSupervisor() || hasAnyRight(["orders", "ordersChange"]);
       allow delete: if isAdmin();
+    }
+
+    // ─── Enquiries (website form, through submitAreaEnquiry) ─────────────────
+    // Made only by the function (Sharnya, 30 Dec 2026). The office (order rights) sees all; a distributor
+    // sees the ones for their PIN codes and can mark them handled, nothing else.
+    match /enquiries/{enquiryId} {
+      allow read: if isAdmin() || hasAnyRight(["orders", "ordersChange"])
+                  || (isDistributor() && request.auth.uid in resource.data.distributorIds);
+      allow update: if (isAdmin() || hasAnyRight(["orders", "ordersChange"])
+                        || (isDistributor() && request.auth.uid in resource.data.distributorIds))
+                    && request.resource.data.diff(resource.data).affectedKeys()
+                          .hasOnly(["status", "handledBy", "handledAt", "updatedAt"])
+                    && request.resource.data.status in ["new", "handled"];
     }
   }
 }

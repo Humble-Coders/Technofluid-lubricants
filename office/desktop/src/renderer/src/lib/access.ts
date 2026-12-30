@@ -17,6 +17,7 @@ import {
   Truck,
   Users,
   Wallet,
+  MessageSquareText,
   type LucideIcon,
 } from "lucide-react";
 
@@ -58,6 +59,7 @@ export const NAV: readonly NavItem[] = [
   { path: "/orders", label: "Orders & production", icon: ShoppingBag, rights: ["orders", "ordersChange", "ordersProduction"], group: "Sales" },
   { path: "/website-accounts", label: "Distributors & dealers", icon: Store, rights: "admin", group: "Sales" },
   { path: "/field", label: "Field visits", icon: MapPin, rights: "admin", group: "Sales" },
+  { path: "/enquiries", label: "Enquiries", icon: MessageSquareText, rights: ["orders", "ordersChange"], group: "Sales" },
 
   { path: "/products", label: "Products", icon: Package, rights: ["stockView", "products", "costs"], group: "Stock", shortcut: "4" },
   { path: "/stock", label: "Stock", icon: Boxes, rights: ["stockView", "stock"], group: "Stock", shortcut: "5" },

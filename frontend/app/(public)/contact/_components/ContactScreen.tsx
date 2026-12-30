@@ -35,17 +35,20 @@ const inputClasses =
   "w-full rounded-xl border border-border bg-white px-4 py-3 text-[14px] text-textPrimary placeholder:text-textSecondary/60 outline-none transition-shadow focus:ring-2";
 
 export default function ContactScreen() {
-  const { status, fieldErrors, submit, reset } = useContactForm();
+  const { status, fieldErrors, errorMessage, toDistributor, submit, reset } = useContactForm();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [pincode, setPincode] = useState("");
   const [message, setMessage] = useState("");
+  const [website, setWebsite] = useState(""); // hidden; only bots fill it
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const ok = await submit({ name, phone, message });
+    const ok = await submit({ name, phone, message, pincode, website });
     if (ok) {
       setName("");
       setPhone("");
+      setPincode("");
       setMessage("");
     }
   }
@@ -194,8 +197,9 @@ export default function ContactScreen() {
                     Message sent!
                   </h2>
                   <p className="mt-2 max-w-sm text-[14px] leading-relaxed text-textSecondary">
-                    Thank you for reaching out. Our team will get back to you
-                    shortly.
+                    {toDistributor
+                      ? "Thank you. Our distributor for your area will call you shortly."
+                      : "Thank you for reaching out. Our team will get back to you shortly."}
                   </p>
                   <button
                     type="button"
@@ -272,6 +276,39 @@ export default function ContactScreen() {
 
                     <div>
                       <label
+                        htmlFor="contact-pincode"
+                        className="mb-1.5 block text-[12px] font-bold uppercase tracking-[0.12em] text-textSecondary"
+                      >
+                        PIN code <span className="font-medium normal-case tracking-normal text-textSecondary/70">(optional)</span>
+                      </label>
+                      <input
+                        id="contact-pincode"
+                        type="text"
+                        inputMode="numeric"
+                        value={pincode}
+                        onChange={(e) => setPincode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                        placeholder="132001"
+                        maxLength={6}
+                        autoComplete="postal-code"
+                        className={inputClasses}
+                        style={{ ["--tw-ring-color" as string]: `${BRAND.orange}66` }}
+                      />
+                      <p className="mt-1.5 text-[12px] text-textSecondary">We&apos;ll send it to our distributor near you.</p>
+                      {fieldErrors.pincode && (
+                        <p className="mt-1.5 text-[12px] font-medium" style={{ color: BRAND.red }}>
+                          {fieldErrors.pincode}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Hidden from people; bots fill it and their message is dropped. */}
+                    <div aria-hidden className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
+                      <label htmlFor="contact-website">Website</label>
+                      <input id="contact-website" type="text" tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} />
+                    </div>
+
+                    <div>
+                      <label
                         htmlFor="contact-message"
                         className="mb-1.5 block text-[12px] font-bold uppercase tracking-[0.12em] text-textSecondary"
                       >
@@ -299,8 +336,7 @@ export default function ContactScreen() {
                       className="mt-4 rounded-xl px-4 py-3 text-[13px] font-medium"
                       style={{ backgroundColor: `${BRAND.red}12`, color: BRAND.red }}
                     >
-                      Something went wrong while sending your message. Please try
-                      again, or reach us on WhatsApp.
+                      {errorMessage ?? "Something went wrong while sending your message. Please try again, or reach us on WhatsApp."}
                     </p>
                   )}
 

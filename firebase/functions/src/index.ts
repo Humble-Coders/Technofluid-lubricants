@@ -54,6 +54,7 @@ export { getMyPrices } from "./products/getMyPrices";
 export { editSale } from "./sales/editSale";
 export { setNextInvoiceNumber } from "./sales/invoiceNumbers";
 export { cancelEInvoice, generateEInvoice, saveEInvoiceSettings } from "./einvoice/einvoiceFunctions";
+export { submitAreaEnquiry } from "./enquiries/submitAreaEnquiry";
 export { cancelSale, retrySaleSync } from "./sales/cancelSale";
 export { onSaleWritten } from "./sales/triggers";
 export { createPurchase } from "./purchases/createPurchase";
