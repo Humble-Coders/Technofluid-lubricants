@@ -1,4 +1,4 @@
-import { Plus, Store, UserRound, Users } from "lucide-react";
+import { Award, Plus, Store, UserRound, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Badge, Banner, Button, EmptyState, ErrorState, LoadingState, Page, PageHeader, SearchInput, Segmented, Table, TableFooter, Td, Th, Tr } from "@/components/ui";
@@ -9,6 +9,8 @@ import { DealerDialog, DistributorDialog, SalespersonDialog } from "./AccountDia
 import { ListButtons } from "@/components/ListButtons";
 import { AccountStatusBadge } from "./parts";
 import { AccountsChart } from "./AccountsChart";
+import { PointsRanking } from "./PointsRanking";
+import { usePointBalances } from "@/hooks/useOrders";
 
 type Tab = "distributors" | "dealers" | "salespeople";
 type Show = "all" | "pending" | "active" | "off";
@@ -32,6 +34,9 @@ export function WebsiteAccountsScreen() {
   const salespeople = useSalespeople();
   const [params, setParams] = useSearchParams();
   const tab = (["distributors", "dealers", "salespeople"].includes(params.get("tab") ?? "") ? params.get("tab") : "distributors") as Tab;
+  // The fourth list: distributors ranked by points (Sharnya, 30 Dec 2026).
+  const list: Tab | "points" = params.get("tab") === "points" ? "points" : tab;
+  const points = usePointBalances();
   const [show, setShow] = useState<Show>("all");
   const [search, setSearch] = useState("");
   // null = closed; id "new" = adding; otherwise the account being changed (any kind: the chart
@@ -79,23 +84,39 @@ export function WebsiteAccountsScreen() {
         title="Distributors & dealers"
         subtitle="The website's accounts: distributors, their dealers, and salespeople"
         actions={
-          <Button variant="primary" icon={<Plus />} onClick={() => setOpen("new")}>
-            Add {noun}
-          </Button>
+          list === "points" ? undefined : (
+            <Button variant="primary" icon={<Plus />} onClick={() => setOpen("new")}>
+              Add {noun}
+            </Button>
+          )
         }
       />
 
       {/* Which list: three large buttons. How to narrow it: one small row under them. */}
-      <ListButtons<Tab>
+      <ListButtons<Tab | "points">
         label="Accounts"
-        value={tab}
-        onChange={setTab}
+        value={list}
+        onChange={(k) => {
+          if (k !== "points") return setTab(k);
+          setOpen(null);
+          setParams({ tab: "points" }, { replace: true });
+        }}
         options={[
           { key: "distributors", label: "Distributors", icon: <Store />, detail: `${dists.length} distributor${dists.length === 1 ? "" : "s"}`, alert: { count: dists.filter((d) => d.status === "pending").length, label: "waiting" } },
           { key: "dealers", label: "Dealers", icon: <Users />, detail: `${dlrs.length} dealer${dlrs.length === 1 ? "" : "s"}`, alert: { count: dlrs.filter((d) => d.status === "pending").length, label: "waiting" } },
           { key: "salespeople", label: "Salespeople", icon: <UserRound />, detail: `${sps.length} ${sps.length === 1 ? "salesperson" : "salespeople"}` },
+          { key: "points", label: "Points", icon: <Award />, detail: "Ranking" },
         ]}
       />
+
+      {list === "points" ? (
+        <div className="mt-6">
+          <PointsRanking distributors={dists} points={points} onOpen={(id) => setOpenTarget({ kind: "distributors", id })} />
+        </div>
+      ) : null}
+
+      {list === "points" ? null : (
+      <>
 
       <div className="mt-6 mb-4 flex flex-wrap items-center gap-3">
         <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch("")} placeholder="Name, mobile, email or PIN code" aria-label="Search" />
@@ -175,6 +196,8 @@ export function WebsiteAccountsScreen() {
           </Table>
           <TableFooter shown={ordered.length} total={rows.length} noun={rows.length === 1 ? noun : tab === "salespeople" ? "salespeople" : tab} />
         </>
+      )}
+      </>
       )}
 
       {open && open.id !== "new" && ![...dists, ...dlrs, ...sps].some((x) => x.id === open.id) ? null : open?.kind === "distributors" ? (
