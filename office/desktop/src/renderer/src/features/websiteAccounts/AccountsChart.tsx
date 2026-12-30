@@ -1,6 +1,6 @@
 import clsx from "clsx";
-import { Store, UserRound, Users } from "lucide-react";
-import type { ReactNode } from "react";
+import { ChevronDown, Store, UserRound } from "lucide-react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { Badge, EmptyState } from "@/components/ui";
 import type { Salesperson, WebsiteDealer, WebsiteDistributor } from "@/services/websiteAccountService";
 import { AccountStatusBadge } from "./parts";
@@ -8,9 +8,39 @@ import { AccountStatusBadge } from "./parts";
 export type OpenTarget = { kind: "distributors" | "dealers" | "salespeople"; id: string };
 
 /**
- * Who is under whom, as a chart (Sharnya, 29 Dec 2026): salesperson → the distributors they
- * added → each distributor's dealers; or distributor → dealers. Every box opens that account.
+ * Who is under whom, as a full-width tree table (Sharnya, 30 Dec 2026, like Aromex's inventory
+ * browse): one column per level (salesperson → distributor → dealer, or distributor → dealer)
+ * joined by tree lines, then the details in their own columns. A row opens that account; the
+ * arrow folds its branch.
  */
+
+type Kind = "sp" | "dist" | "dealer" | "group" | "none";
+
+interface Node {
+  key: string;
+  kind: Kind;
+  title: string;
+  mobile?: string;
+  email?: string;
+  detail?: string;
+  under?: string;
+  status?: ReactNode;
+  open?: OpenTarget;
+  children: Node[];
+}
+
+interface Row {
+  node: Node;
+  depth: number;
+  /** For each level above this row's parent: does a line pass straight down through this row? */
+  through: boolean[];
+  last: boolean;
+  expanded: boolean;
+  topIndex: number;
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
 export function AccountsChart({
   top,
   salespeople,
@@ -26,145 +56,281 @@ export function AccountsChart({
   words: string[];
   onOpen: (t: OpenTarget) => void;
 }) {
-  const hit = (text: string) => words.length === 0 || words.every((w) => text.toLowerCase().includes(w));
-  const textOf = (a: { name: string; phone: string; email: string }) => `${a.name} ${a.phone} ${a.email}`;
+  const [folded, setFolded] = useState<Set<string>>(new Set());
+  const searching = words.length > 0;
+
+  const hit = (text: string) => !searching || words.every((w) => text.toLowerCase().includes(w));
+  const textOf = (a: { name: string; phone: string; email: string; pincode?: string }) => `${a.name} ${a.phone} ${a.email} ${a.pincode ?? ""}`;
   const dealersOf = (distId: string) => dealers.filter((d) => d.distributorId === distId);
 
+  const dealerNode = (d: WebsiteDealer): Node => ({
+    key: `dealer:${d.id}`,
+    kind: "dealer",
+    title: d.name || "No name",
+    mobile: d.phone,
+    email: d.email,
+    detail: d.pincode ? `PIN ${d.pincode}` : "",
+    status: <AccountStatusBadge status={d.status} isActive={d.isActive} />,
+    open: { kind: "dealers", id: d.id },
+    children: [],
+  });
+  const none = (key: string, text: string): Node => ({ key, kind: "none", title: text, children: [] });
+
   // A distributor's branch, kept when it or any of its dealers matches the search.
-  const distBranch = (d: WebsiteDistributor, parentHit: boolean) => {
+  const distNode = (d: WebsiteDistributor, parentHit: boolean): Node | null => {
     const own = parentHit || hit(textOf(d));
-    const kids = dealersOf(d.id).filter((x) => own || hit(textOf(x)));
+    const all = dealersOf(d.id);
+    const kids = all.filter((x) => own || hit(textOf(x)));
     if (!own && kids.length === 0) return null;
-    return (
-      <Branch key={d.id} node={<DistributorBox d={d} dealerCount={dealersOf(d.id).length} onOpen={onOpen} />}>
-        {kids.length ? kids.map((x) => <Branch key={x.id} node={<DealerBox d={x} onOpen={onOpen} />} />) : <NoneUnder text="No dealers yet" />}
-      </Branch>
-    );
+    return {
+      key: `dist:${d.id}`,
+      kind: "dist",
+      title: d.name || "No name",
+      mobile: d.phone,
+      email: d.email,
+      detail: d.segment ?? "",
+      under: plural(all.length, "dealer", "dealers"),
+      status: <AccountStatusBadge status={d.status} isActive={d.isActive} />,
+      open: { kind: "distributors", id: d.id },
+      children: kids.length ? kids.map(dealerNode) : [none(`none:${d.id}`, "No dealers yet")],
+    };
   };
 
+  const roots: Node[] = [];
   if (top === "distributors") {
-    const branches = distributors.map((d) => distBranch(d, false)).filter(Boolean);
+    for (const d of distributors) {
+      const n = distNode(d, false);
+      if (n) roots.push(n);
+    }
     const orphans = dealers.filter((x) => !distributors.some((d) => d.id === x.distributorId) && hit(textOf(x)));
-    if (!branches.length && !orphans.length) return <EmptyState icon={<Store />} title={words.length ? "Nothing matches" : "No distributors yet"} />;
-    return (
-      <div className="space-y-3">
-        {branches}
-        {orphans.length ? (
-          <Branch node={<GroupBox label="Dealers whose distributor is gone" />}>{orphans.map((x) => <Branch key={x.id} node={<DealerBox d={x} onOpen={onOpen} />} />)}</Branch>
-        ) : null}
-      </div>
+    if (orphans.length) roots.push({ key: "group:orphans", kind: "group", title: "Dealers whose distributor is gone", children: orphans.map(dealerNode) });
+  } else {
+    const spIds = new Set(salespeople.map((s) => s.id));
+    for (const s of salespeople) {
+      const own = hit(textOf(s));
+      const mine = distributors.filter((d) => d.createdBy === s.id);
+      const kids = mine.map((d) => distNode(d, own)).filter((n): n is Node => n !== null);
+      if (!own && kids.length === 0) continue;
+      const dealerCount = mine.reduce((n, d) => n + dealersOf(d.id).length, 0);
+      roots.push({
+        key: `sp:${s.id}`,
+        kind: "sp",
+        title: s.name || "No name",
+        mobile: s.phone,
+        email: s.email,
+        under: `${plural(mine.length, "distributor", "distributors")} · ${plural(dealerCount, "dealer", "dealers")}`,
+        status: s.isActive ? <Badge tone="success">Active</Badge> : <Badge tone="neutral">Switched off</Badge>,
+        open: { kind: "salespeople", id: s.id },
+        children: kids.length ? kids : [none(`none:${s.id}`, "No distributors added yet")],
+      });
+    }
+    const office = distributors
+      .filter((d) => !spIds.has(d.createdBy))
+      .map((d) => distNode(d, false))
+      .filter((n): n is Node => n !== null);
+    if (office.length) roots.push({ key: "group:office", kind: "group", title: "Not added by a salesperson", under: "Office or website sign-up", children: office });
+  }
+
+  if (!roots.length) {
+    return top === "distributors" ? (
+      <EmptyState icon={<Store />} title={searching ? "Nothing matches" : "No distributors yet"} />
+    ) : (
+      <EmptyState icon={<UserRound />} title={searching ? "Nothing matches" : "No salespeople yet"} />
     );
   }
 
-  const spIds = new Set(salespeople.map((s) => s.id));
-  const branches = salespeople
-    .map((s) => {
-      const own = hit(textOf(s));
-      const mine = distributors.filter((d) => d.createdBy === s.id);
-      const kids = mine.map((d) => distBranch(d, own)).filter(Boolean);
-      if (!own && kids.length === 0) return null;
-      const dealerCount = mine.reduce((n, d) => n + dealersOf(d.id).length, 0);
-      return (
-        <Branch key={s.id} node={<SalespersonBox s={s} distributorCount={mine.length} dealerCount={dealerCount} onOpen={onOpen} />}>
-          {kids.length ? kids : <NoneUnder text="No distributors added yet" />}
-        </Branch>
-      );
-    })
-    .filter(Boolean);
-  const office = distributors.filter((d) => !spIds.has(d.createdBy));
-  const officeKids = office.map((d) => distBranch(d, false)).filter(Boolean);
-  if (!branches.length && !officeKids.length) return <EmptyState icon={<UserRound />} title={words.length ? "Nothing matches" : "No salespeople yet"} />;
+  const isOpen = (n: Node) => n.children.length > 0 && (searching || !folded.has(n.key));
+  const rows: Row[] = [];
+  const walk = (n: Node, depth: number, through: boolean[], last: boolean, topIndex: number) => {
+    const expanded = isOpen(n);
+    rows.push({ node: n, depth, through, last, expanded, topIndex });
+    if (!expanded) return;
+    n.children.forEach((c, i) => walk(c, depth + 1, depth === 0 ? [] : [...through, !last], i === n.children.length - 1, topIndex));
+  };
+  roots.forEach((r, i) => walk(r, 0, [], i === roots.length - 1, i));
+
+  const levels = top === "salespeople" ? ["Salesperson", "Distributor", "Dealer"] : ["Distributor", "Dealer"];
+  const grid = { gridTemplateColumns: `repeat(${levels.length}, minmax(6rem, 1fr)) minmax(9rem, 1.4fr) minmax(6rem, 0.7fr) 9.5rem` };
+
+  const foldable = (n: Node, out: string[] = []): string[] => {
+    if (n.children.length && n.kind !== "none") out.push(n.key);
+    n.children.forEach((c) => foldable(c, out));
+    return out;
+  };
+  const allKeys = roots.flatMap((r) => foldable(r));
+  const anyOpen = !searching && allKeys.some((k) => !folded.has(k));
+  const toggle = (key: string) =>
+    setFolded((f) => {
+      const next = new Set(f);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
   return (
-    <div className="space-y-3">
-      {branches}
-      {officeKids.length ? <Branch node={<GroupBox label="Not added by a salesperson" detail="Added by the office, or signed up on the website" />}>{officeKids}</Branch> : null}
+    <div className="w-full">
+      <div className="mb-2 flex justify-end">
+        {!searching ? (
+          <button
+            type="button"
+            onClick={() => setFolded(anyOpen ? new Set(allKeys) : new Set())}
+            className="inline-flex items-center gap-1 rounded text-label font-medium text-accent hover:text-accent-hover"
+          >
+            <ChevronDown className={clsx("size-4 transition-transform", anyOpen && "rotate-180")} aria-hidden />
+            {anyOpen ? "Collapse all" : "Expand all"}
+          </button>
+        ) : null}
+      </div>
+
+      <div className="w-full overflow-x-auto">
+        <div className="min-w-[42rem]" role="tree">
+          {/* Headings: each sits over the name text, not over the arrow. */}
+          <div className="sticky top-0 z-10 grid h-10 items-center border-b border-line bg-surface text-label font-medium text-ink-muted" style={grid}>
+            {levels.map((l) => (
+              <span key={l} className="truncate pl-[25px]">
+                {l}
+              </span>
+            ))}
+            <span className="px-3">Mobile and email</span>
+            <span className="truncate px-3">Segment / PIN</span>
+            <span className="px-3">Status</span>
+          </div>
+
+          {rows.map((r, i) => {
+            const n = r.node;
+            const nextTop = rows[i + 1]?.depth === 0;
+            return (
+              <div key={n.key}>
+                <TreeRow row={r} levels={levels.length} grid={grid} onOpen={onOpen} onToggle={() => toggle(n.key)} canFold={!searching} />
+                {nextTop ? <div className="h-2 border-b-2 border-line" aria-hidden /> : null}
+              </div>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }
 
-/** A box and, under it, its children joined by lines. */
-function Branch({ node, children }: { node: ReactNode; children?: ReactNode }) {
-  return (
-    <div>
-      {node}
-      {children ? (
-        <ul className="ml-5">
-          {(Array.isArray(children) ? children : [children]).map((c, i) => (
-            // A line down the left (stopping at the last box) and a short line across to each box.
-            <li
-              key={i}
-              className="relative pt-2 pl-6 before:absolute before:top-[1.75rem] before:left-0 before:h-0.5 before:w-5 before:bg-line after:absolute after:top-0 after:left-0 after:h-full after:w-0.5 after:bg-line last:after:h-[1.85rem]"
-            >
-              {c}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </div>
-  );
-}
+// Tree lines: every level's line runs 14px in from its column's left edge, through the middle
+// of that level's arrow. Lines from the top level are tinted with the accent; the rest are grey.
+const LINE_X = "left-[14px]";
+const lineTone = (level: number) => (level === 0 ? "border-accent/35" : "border-ink-faint/50");
 
-function Box({ icon, tone, title, lines, status, onClick }: { icon: ReactNode; tone: "sp" | "dist" | "dealer" | "group"; title: string; lines: ReactNode[]; status?: ReactNode; onClick?: () => void }) {
-  const Tag = onClick ? "button" : "div";
+function TreeRow({
+  row,
+  levels,
+  grid,
+  onOpen,
+  onToggle,
+  canFold,
+}: {
+  row: Row;
+  levels: number;
+  grid: CSSProperties;
+  onOpen: (t: OpenTarget) => void;
+  onToggle: () => void;
+  canFold: boolean;
+}) {
+  const { node: n, depth, through, last, expanded } = row;
+  const hasKids = n.children.length > 0;
+  const topRow = depth === 0;
+  const open = n.open;
+
   return (
-    <Tag
-      type={onClick ? "button" : undefined}
-      onClick={onClick}
+    <div
+      role="treeitem"
+      aria-level={depth + 1}
+      aria-expanded={hasKids ? expanded : undefined}
+      tabIndex={open ? 0 : -1}
+      onClick={open ? () => onOpen(open) : undefined}
+      onKeyDown={
+        open
+          ? (e) => {
+              if (e.key === "Enter") onOpen(open);
+            }
+          : undefined
+      }
       className={clsx(
-        "flex w-[26rem] max-w-full items-center gap-3 rounded-sheet border px-3 py-2 text-left",
-        tone === "sp" && "border-accent bg-accent-50",
-        tone === "dist" && "border-line-strong bg-surface",
-        tone === "dealer" && "border-line bg-surface",
-        tone === "group" && "border-dashed border-line bg-transparent",
-        onClick && "transition-colors hover:border-accent hover:bg-hover",
+        "group/row relative grid items-stretch text-body text-ink outline-none",
+        topRow ? "h-[52px]" : "h-12",
+        n.kind === "sp" || n.kind === "dist" ? (topRow ? "bg-accent-50" : "") : "",
+        n.kind === "group" && "bg-surface-alt",
+        open && (topRow ? "cursor-pointer hover:bg-accent-100/60 focus-visible:bg-accent-100/60" : "cursor-pointer hover:bg-surface-alt focus-visible:bg-surface-alt"),
       )}
+      style={grid}
     >
-      <span className={clsx("flex size-8 shrink-0 items-center justify-center rounded-full [&_svg]:size-4", tone === "sp" ? "bg-accent text-white" : "bg-hover text-ink-muted")}>{icon}</span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate font-medium text-ink">{title}</span>
-        <span className="block truncate text-caption text-ink-muted">{lines.filter(Boolean).map((l, i) => (i ? <span key={i}> · {l}</span> : <span key={i}>{l}</span>))}</span>
+      {/* The accent bar down the left of a top-level row. */}
+      {topRow && n.kind !== "group" ? <span className="absolute inset-y-0 left-0 w-1 bg-accent" aria-hidden /> : null}
+      {topRow && n.kind === "group" ? <span className="absolute inset-y-0 left-0 w-1 bg-line-strong" aria-hidden /> : null}
+
+      {/* Line-only cells for the levels above this row. */}
+      {Array.from({ length: depth }, (_, level) => (
+        <div key={level} className="relative" aria-hidden>
+          {level < depth - 1 ? (
+            through[level] ? <span className={clsx("absolute inset-y-0 border-l-[1.5px]", LINE_X, lineTone(level))} /> : null
+          ) : (
+            <>
+              {/* The elbow: down from the parent, a rounded turn, across to this row. */}
+              <span className={clsx("absolute top-0 -right-[3px] h-1/2 rounded-bl-[9px] border-b-[1.5px] border-l-[1.5px]", LINE_X, lineTone(level))} />
+              {!last ? <span className={clsx("absolute top-1/2 bottom-0 border-l-[1.5px]", LINE_X, lineTone(level))} /> : null}
+            </>
+          )}
+        </div>
+      ))}
+
+      {/* This row's name, spanning the rest of the level columns. */}
+      <div className="relative flex min-w-0 items-center gap-1 pr-3 pl-[7px]" style={{ gridColumn: `span ${levels - depth}` }}>
+        {hasKids && expanded ? <span className={clsx("absolute top-[calc(50%+9px)] bottom-0 border-l-[1.5px]", LINE_X, lineTone(depth))} aria-hidden /> : null}
+        {hasKids ? (
+          <button
+            type="button"
+            aria-label={expanded ? "Fold" : "Unfold"}
+            disabled={!canFold}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggle();
+            }}
+            className={clsx("-m-1 flex size-[22px] shrink-0 items-center justify-center rounded p-1 hover:bg-black/5 disabled:hover:bg-transparent", topRow && n.kind !== "group" ? "text-accent" : "text-ink-muted")}
+          >
+            <ChevronDown className={clsx("size-3.5 transition-transform", !expanded && "-rotate-90")} aria-hidden />
+          </button>
+        ) : null}
+        <span
+          title={n.title}
+          className={clsx(
+            "min-w-0 shrink truncate",
+            hasKids ? "pl-1" : "pl-[2px]",
+            n.kind === "none" && "text-label text-ink-subtle",
+            n.kind === "group" && "font-semibold text-ink-muted",
+            n.kind !== "none" && n.kind !== "group" && (depth === 0 ? "font-semibold" : depth === 1 && hasKids ? "font-medium" : ""),
+          )}
+        >
+          {n.title}
+        </span>
+        {n.under ? <span className="ml-2 shrink-[2] truncate text-caption text-ink-subtle">{n.under}</span> : null}
+      </div>
+
+      <div className="flex min-w-0 flex-col justify-center px-3 leading-tight">
+        {n.mobile ? <span className="num truncate">{n.mobile}</span> : null}
+        {n.email ? (
+          <span title={n.email} className="truncate text-caption text-ink-muted">
+            {n.email}
+          </span>
+        ) : null}
+      </div>
+      <Cell className="text-ink-muted">{n.detail}</Cell>
+      <div className="flex items-center px-3">{n.status}</div>
+    </div>
+  );
+}
+
+function Cell({ className, children }: { className?: string; children?: ReactNode }) {
+  return (
+    <div className="flex min-w-0 items-center px-3">
+      <span title={typeof children === "string" ? children : undefined} className={clsx("truncate", className)}>
+        {children}
       </span>
-      {status ? <span className="shrink-0">{status}</span> : null}
-    </Tag>
+    </div>
   );
-}
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-function SalespersonBox({ s, distributorCount, dealerCount, onOpen }: { s: Salesperson; distributorCount: number; dealerCount: number; onOpen: (t: OpenTarget) => void }) {
-  return (
-    <Box
-      icon={<UserRound />}
-      tone="sp"
-      title={s.name || "No name"}
-      lines={["Salesperson", plural(distributorCount, "distributor", "distributors"), plural(dealerCount, "dealer", "dealers"), s.phone]}
-      status={s.isActive ? <Badge tone="success">Active</Badge> : <Badge tone="neutral">Switched off</Badge>}
-      onClick={() => onOpen({ kind: "salespeople", id: s.id })}
-    />
-  );
-}
-
-function DistributorBox({ d, dealerCount, onOpen }: { d: WebsiteDistributor; dealerCount: number; onOpen: (t: OpenTarget) => void }) {
-  return (
-    <Box
-      icon={<Store />}
-      tone="dist"
-      title={d.name || "No name"}
-      lines={["Distributor", plural(dealerCount, "dealer", "dealers"), d.segment ?? "", d.phone]}
-      status={<AccountStatusBadge status={d.status} isActive={d.isActive} />}
-      onClick={() => onOpen({ kind: "distributors", id: d.id })}
-    />
-  );
-}
-
-function DealerBox({ d, onOpen }: { d: WebsiteDealer; onOpen: (t: OpenTarget) => void }) {
-  return <Box icon={<Users />} tone="dealer" title={d.name || "No name"} lines={["Dealer", d.phone, d.pincode]} status={<AccountStatusBadge status={d.status} isActive={d.isActive} />} onClick={() => onOpen({ kind: "dealers", id: d.id })} />;
-}
-
-function GroupBox({ label, detail }: { label: string; detail?: string }) {
-  return <Box icon={<Users />} tone="group" title={label} lines={[detail ?? ""]} />;
-}
-
-function NoneUnder({ text }: { text: string }) {
-  return <p className="py-1 text-label text-ink-subtle">{text}</p>;
 }

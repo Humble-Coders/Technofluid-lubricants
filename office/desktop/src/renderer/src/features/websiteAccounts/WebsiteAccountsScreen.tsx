@@ -118,7 +118,7 @@ export function WebsiteAccountsScreen() {
           ]}
         />
         ) : (
-          <span className="text-label text-ink-muted">{tab === "salespeople" ? "Salesperson → their distributors → each distributor's dealers" : "Distributor → their dealers"}. Click a box to open it.</span>
+          <span className="text-label text-ink-muted">{tab === "salespeople" ? "Salesperson → their distributors → each distributor's dealers" : "Distributor → their dealers"}. Click a row to open it.</span>
         )}
       </div>
 
