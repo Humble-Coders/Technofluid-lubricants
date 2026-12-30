@@ -1,3 +1,4 @@
+import {logger} from "firebase-functions";
 import * as admin from "firebase-admin";
 import {onCall} from "../logging/log";
 import {FieldValue} from "firebase-admin/firestore";
@@ -44,10 +45,21 @@ export const approveAccount = onCall({region: "us-central1"}, async (request) =>
   if (!rec || rec.deleted === true) throw new HttpsError("not-found", `That ${kind} doesn't exist.`);
   if (rec.status === "approved" && rec.authCreated !== false) throw new HttpsError("failed-precondition", `This ${kind} is already approved.`);
 
+  // The record's id becomes (or is) the login's id. Never touch a login that belongs to
+  // someone else (30 Dec 2026, H1): only one made for this same record, still waiting.
+  const user = (await db.collection("users").doc(id).get()).data();
+  const sameAccount = !user || (user.role === kind && user.status !== "approved");
+  if (!sameAccount) {
+    logger.warn("approveAccount: id belongs to another login", {kind: "access", id, recordKind: kind, userRole: user?.role ?? null});
+    throw new HttpsError("failed-precondition", `This ${kind} record can't be approved: its id belongs to another login. Remove it and add the ${kind} again.`, {code: "ID_IN_USE"});
+  }
+
   // Signed up on the website with their own password: approve, no password needed.
   if (kind === "distributor" && rec.authCreated !== false) {
     const login = await admin.auth().getUser(id).catch(() => null);
     if (!login) throw new HttpsError("failed-precondition", "This distributor's own login is missing. Ask them to sign up again.");
+    // A sign-up writes its own users record as a pending distributor first.
+    if (!user) throw new HttpsError("failed-precondition", "This sign-up isn't complete. Ask them to sign up again.");
     await admin.auth().updateUser(id, {disabled: false});
     const now = FieldValue.serverTimestamp();
     const approval = {status: "approved", isActive: true, approvedBy: caller.uid, approvedAt: now, updatedAt: now};
@@ -75,6 +87,11 @@ export const approveAccount = onCall({region: "us-central1"}, async (request) =>
 
   // The login, with the record's own id.
   const existing = await admin.auth().getUser(id).catch(() => null);
+  // A login with this id but no users record: only an earlier, half-finished approval of this
+  // same record (same email) may be finished; anything else is someone else's login.
+  if (existing && !user && (existing.email ?? "").toLowerCase() !== email) {
+    throw new HttpsError("failed-precondition", `This ${kind} record can't be approved: its id belongs to another login. Remove it and add the ${kind} again.`, {code: "ID_IN_USE"});
+  }
   try {
     if (existing) await admin.auth().updateUser(id, {email, password, displayName: name, disabled: false});
     else await admin.auth().createUser({uid: id, email, password, displayName: name});

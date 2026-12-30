@@ -1,6 +1,6 @@
 import * as admin from "firebase-admin";
 import {onCall} from "../logging/log";
-import {HttpsError} from "firebase-functions/v2/https";
+import {requireWorker} from "../auth/requireWorker";
 
 type ConflictRequest = {
   distributorId?: string;
@@ -26,9 +26,8 @@ type ConflictResponse = {
 export const checkTerritoryConflict = onCall(
   { region: "us-central1" },
   async (request): Promise<ConflictResponse> => {
-    if (!request.auth) {
-      throw new HttpsError("unauthenticated", "unauthenticated");
-    }
+    // Office staff and salespeople only (30 Dec 2026, M5): it reads every distributor.
+    await requireWorker(request);
 
     const { distributorId, states, cities, assignedProductIds } =
       request.data as ConflictRequest;

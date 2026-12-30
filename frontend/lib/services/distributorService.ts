@@ -1,4 +1,5 @@
 // File: frontend/lib/services/distributorService.ts
+import { httpsCallable } from "firebase/functions";
 import { logError } from "@/lib/log";
 import {
   collection,
@@ -16,7 +17,7 @@ import {
 } from "firebase/firestore";
 
 import { COLLECTIONS, USER_STATUS } from "@/lib/constants";
-import { db } from "@/lib/firebase";
+import { db, functions } from "@/lib/firebase";
 import { checkTerritoryConflict } from "@/lib/api/admin";
 import { saveDistributorFirmData, saveDistributorFirmDataNoGst } from "@/lib/services/firmService";
 import type { AssignedProduct, CreateDistributorInput, Distributor, Territory, DistributorType } from "@/types/distributor";
@@ -149,7 +150,7 @@ export async function createDistributorInFirestore(
     ...(input.territory?.states.length ? { territory: input.territory } : {}),
     ...(input.linkedFirmId ? { linkedFirmId: input.linkedFirmId } : {}),
     status: USER_STATUS.PENDING,
-    isActive: true,
+    isActive: false, // switched on only by the office's approval (rules insist, 30 Dec 2026)
     deleted: false,
     createdBy: input.createdBy,
     approvedBy: null,
@@ -176,7 +177,7 @@ export async function createDistributorInFirestore(
     phone: input.phone,
     email: input.email,
     status: USER_STATUS.PENDING,
-    isActive: true,
+    isActive: false,
     deleted: false,
     createdBy: input.createdBy,
     approvedBy: null,
@@ -191,32 +192,41 @@ export async function createDistributorInFirestore(
 export async function getDistributorByGst(
   gstNumber: string,
 ): Promise<{ name: string; address?: string } | null> {
-  const normalized = gstNumber.trim().toUpperCase();
-  const snap = await getDocs(
-    query(
-      collection(db, COLLECTIONS.DISTRIBUTORS),
-      where("gstNumber", "==", normalized),
-      where("deleted", "!=", true),
-    ),
-  );
-  if (snap.empty) return null;
-  const data = snap.docs[0].data();
-  return {
-    name: String(data.name ?? ""),
-    address: data.address ? String(data.address) : undefined,
-  };
+  const found = await findDistributorByGst(gstNumber);
+  return found ? { name: found.distributor.name, address: found.distributor.address || undefined } : null;
 }
 
-/** The full distributor with this GSTIN, if one exists (not deleted). */
-export async function findDistributorByGst(gstNumber: string): Promise<Distributor | null> {
-  const snap = await getDocs(
-    query(
-      collection(db, COLLECTIONS.DISTRIBUTORS),
-      where("gstNumber", "==", gstNumber.trim().toUpperCase()),
-      where("deleted", "!=", true),
-    ),
-  );
-  return snap.empty ? null : mapDistributor(snap.docs[0]);
+export type FoundDistributor = { distributor: Distributor; owner: "you" | "other_salesperson" | "nobody" };
+
+/**
+ * The distributor with this GSTIN, if one exists, through the findDistributorByGst function:
+ * salespeople can't read other distributors directly (30 Dec 2026).
+ */
+export async function findDistributorByGst(gstNumber: string): Promise<FoundDistributor | null> {
+  type Res = { found: boolean; owner?: FoundDistributor["owner"]; distributor?: Record<string, unknown> };
+  const res = (await httpsCallable<{ gstNumber: string }, Res>(functions, "findDistributorByGst")({ gstNumber: gstNumber.trim().toUpperCase() })).data;
+  if (!res.found || !res.distributor) return null;
+  const d = res.distributor;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  return {
+    owner: res.owner ?? "nobody",
+    distributor: {
+      uid: str(d.id),
+      name: str(d.name),
+      email: str(d.email),
+      phone: str(d.phone),
+      address: str(d.address),
+      pincode: str(d.pincode) || undefined,
+      gstNumber: str(d.gstNumber) || undefined,
+      distributorType: (str(d.distributorType) || undefined) as Distributor["distributorType"],
+      territory: (d.territory as Distributor["territory"]) ?? undefined,
+      assignedProducts: Array.isArray(d.assignedProducts) ? (d.assignedProducts as Distributor["assignedProducts"]) : [],
+      status: (str(d.status) || "pending") as Distributor["status"],
+      isActive: false,
+      createdBy: "",
+      contactInfo: str(d.phone),
+    },
+  };
 }
 
 /**

@@ -57,9 +57,11 @@ export default function SalespersonCreateDistributorPage() {
   // The GST number belongs to a distributor already (Sharnya, 30 Dec 2026): its details are
   // filled in and locked, and the button links it to this salesperson instead of creating it.
   const [existing, setExisting] = useState<Distributor | null>(null);
+  const [owner, setOwner] = useState<"you" | "other_salesperson" | "nobody">("nobody");
   const lookupId = useRef(0);
   const filled = useRef(false);
-  const mine = existing !== null && existing.createdBy === userData?.uid;
+  const mine = existing !== null && owner === "you";
+  const taken = existing !== null && owner === "other_salesperson";
 
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -107,10 +109,12 @@ export default function SalespersonCreateDistributorPage() {
       return;
     }
     try {
-      const d = await findDistributorByGst(gst);
+      const found = await findDistributorByGst(gst);
       if (id !== lookupId.current) return;
-      if (d) showExisting(d);
-      else clearExisting();
+      if (found) {
+        setOwner(found.owner);
+        showExisting(found.distributor);
+      } else clearExisting();
     } catch {
       // Lookup failed: the form still creates; the office sees any duplicate when approving.
     }
@@ -168,7 +172,7 @@ export default function SalespersonCreateDistributorPage() {
   const handleSubmit = async () => {
     if (!userData?.uid) return;
     if (existing) {
-      if (mine) return;
+      if (mine || taken) return;
       setIsSubmitting(true);
       setSubmitError(null);
       try {
@@ -232,12 +236,16 @@ export default function SalespersonCreateDistributorPage() {
       {existing && (
         <div
           className={`rounded-xl border px-4 py-3 text-sm ${
-            mine ? "border-border bg-page text-textSecondary" : "border-success/40 bg-success/5 text-textPrimary"
+            mine || taken ? "border-border bg-page text-textSecondary" : "border-success/40 bg-success/5 text-textPrimary"
           }`}
         >
           {mine ? (
             <>
               <span className="font-semibold text-textPrimary">{existing.name}</span> is already in your distributors.
+            </>
+          ) : taken ? (
+            <>
+              <span className="font-semibold">{existing.name}</span> is with another salesperson. Ask the office to move it to you.
             </>
           ) : (
             <>
@@ -346,10 +354,10 @@ export default function SalespersonCreateDistributorPage() {
             type="button"
             onClick={handleSubmit}
             isLoading={isSubmitting}
-            disabled={(existing ? mine : hasConflict) || isSubmitting}
+            disabled={(existing ? mine || taken : hasConflict) || isSubmitting}
             className="flex-1"
           >
-            {existing ? (mine ? "Already yours" : "Link to me") : "Create Distributor"}
+            {existing ? (mine ? "Already yours" : taken ? "With another salesperson" : "Link to me") : "Create Distributor"}
           </Button>
         </div>
       </div>

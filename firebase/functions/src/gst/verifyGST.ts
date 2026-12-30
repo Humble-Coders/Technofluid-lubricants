@@ -1,4 +1,5 @@
 import * as admin from "firebase-admin";
+import {requireWorker, withinDailyCap} from "../auth/requireWorker";
 import {FieldValue} from "firebase-admin/firestore";
 import {onCall} from "../logging/log";
 import {HttpsError} from "firebase-functions/v2/https";
@@ -36,18 +37,17 @@ async function getGstApiSettings(): Promise<GstApiSettings> {
   }
 
   const data = snap.data() as Partial<GstApiSettings>;
-  // The keys live apart, where no app can read them back (29 Dec 2026, office Settings);
-  // older settings kept them in this doc, which is still read as a fallback. A key typed in
-  // Settings is now really used (before, the AppyFlow key there was dropped here).
+  // The keys live apart, where no app can read them back (29 Dec 2026, office Settings).
+  // Keys left in the readable doc by old website settings are ignored (30 Dec 2026, H2).
   const priv = (await admin.firestore().collection("admin_settings_private").doc("gst").get()).data() ?? {};
   const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
   return {
     enabled: data.enabled !== false,
     provider: data.provider ?? "appyflow",
-    appyflowKey: str(priv.appyflowKey) ?? str(data.appyflowKey),
+    appyflowKey: str(priv.appyflowKey),
     customProvider: {
       endpoint: data.customProvider?.endpoint,
-      apiKey: str(priv.customApiKey) ?? str(data.customProvider?.apiKey),
+      apiKey: str(priv.customApiKey),
     },
   };
 }
@@ -85,14 +85,16 @@ async function writeToCache(
     });
 }
 
+/** Paid provider lookups per login per day (cached GSTINs don't count). */
+const LOOKUPS_PER_DAY = 150;
+
 // ─── Callable ─────────────────────────────────────────────────────────────────
 
 export const verifyGST = onCall(
   { region: "us-central1", secrets: [APPYFLOW_API_KEY] },
   async (request): Promise<GstVerifiedData> => {
-    if (!request.auth) {
-      throw new HttpsError("unauthenticated", "You must be logged in.");
-    }
+    // Office staff and salespeople only: each lookup costs money (30 Dec 2026, M5).
+    const worker = await requireWorker(request);
 
     const { gstNumber } = request.data as GstVerifyRequest;
 
@@ -123,7 +125,10 @@ export const verifyGST = onCall(
     const cached = await getFromCache(normalized);
     if (cached) return cached;
 
-    // 3. Fetch from configured provider
+    // 3. Fetch from configured provider (a paid call: capped per login per day)
+    if (!(await withinDailyCap("gst_lookup_limits", worker.uid, LOOKUPS_PER_DAY))) {
+      throw new HttpsError("resource-exhausted", "That's a lot of GST lookups today. Please enter the details by hand, or try again tomorrow.");
+    }
     let data: GstVerifiedData;
 
     if (settings.provider === "custom") {

@@ -4,7 +4,7 @@ import crosswalkData from "@/content/catalogue-crosswalk.json";
 import productImagesData from "@/content/product-images.json";
 import productDataSheetsData from "@/content/product-datasheets.json";
 import { BRAND } from "@/content/brand";
-import { slugify } from "@/lib/services/productImport";
+import { slugify } from "@/lib/slugify";
 import type {
   CatalogueCategory,
   CatalogueContent,

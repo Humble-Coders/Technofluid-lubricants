@@ -13,33 +13,38 @@ import {onCall} from "../logging/log";
  *    that distributor (all of them when PIN lists overlap) and they get a notification. Else it
  *    goes to the office. The office sees every enquiry either way.
  *  - The answer never names the distributor: their details stay private.
- *  - Limits against spam: 3 a day per mobile number, 200 a day in all. Over a limit nothing is
- *    saved and the visitor is asked to call or WhatsApp. `website` is a hidden field people
- *    never fill: when a bot fills it, the answer is {ok: true} and nothing is saved.
+ *  - Limits against spam: 3 a day per mobile number and 10 a day per connection (IP); over
+ *    those nothing is saved and the visitor is asked to call or WhatsApp. Past 200 a day in
+ *    all, enquiries are still saved for the office (marked) but no distributor is notified,
+ *    so a flood can't turn real customers away (30 Dec 2026, M7). `website` is a hidden field
+ *    people never fill: when a bot fills it, the answer is {ok: true} and nothing is saved.
  */
 
 export const ENQUIRIES = "enquiries";
 const LIMITS = "enquiry_limits";
 const PER_PHONE_PER_DAY = 3;
+const PER_IP_PER_DAY = 10;
 const ALL_PER_DAY = 200;
 
 const today = () => new Date().toISOString().slice(0, 10);
 const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 40);
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
-async function withinLimits(phone: string): Promise<boolean> {
+/** Counts this enquiry. "refuse" over a per-phone or per-IP limit; "busy" past the day's total. */
+async function countIt(phone: string, ip: string): Promise<"ok" | "busy" | "refuse"> {
   const db = admin.firestore();
   const day = today();
   const mine = db.doc(`${LIMITS}/${hash(phone)}`);
+  const conn = db.doc(`${LIMITS}/ip_${hash(ip || "unknown")}`);
   const all = db.doc(`${LIMITS}/_all`);
   return db.runTransaction(async (tx) => {
-    const [m, a] = await Promise.all([tx.get(mine), tx.get(all)]);
-    const mCount = m.get("day") === day ? Number(m.get("count") ?? 0) : 0;
-    const aCount = a.get("day") === day ? Number(a.get("count") ?? 0) : 0;
-    if (mCount >= PER_PHONE_PER_DAY || aCount >= ALL_PER_DAY) return false;
-    tx.set(mine, {day, count: mCount + 1, lastAt: new Date()});
-    tx.set(all, {day, count: aCount + 1, lastAt: new Date()});
-    return true;
+    const [m, c, a] = await Promise.all([tx.get(mine), tx.get(conn), tx.get(all)]);
+    const n = (d: admin.firestore.DocumentSnapshot) => (d.get("day") === day ? Number(d.get("count") ?? 0) : 0);
+    if (n(m) >= PER_PHONE_PER_DAY || (ip && n(c) >= PER_IP_PER_DAY)) return "refuse";
+    tx.set(mine, {day, count: n(m) + 1, lastAt: new Date()});
+    if (ip) tx.set(conn, {day, count: n(c) + 1, lastAt: new Date()});
+    tx.set(all, {day, count: n(a) + 1, lastAt: new Date()});
+    return n(a) >= ALL_PER_DAY ? "busy" : "ok";
   });
 }
 
@@ -58,13 +63,17 @@ export const submitAreaEnquiry = onCall({region: "us-central1"}, async (request)
   if (message.length < 5) throw new HttpsError("invalid-argument", "Please write a short message.", {code: "BAD_MESSAGE"});
   if (pincode && !/^[1-9]\d{5}$/.test(pincode)) throw new HttpsError("invalid-argument", "Enter a 6-digit PIN code, or leave it empty.", {code: "BAD_PIN"});
 
-  if (!(await withinLimits(phone))) {
+  const ip = typeof request.rawRequest?.ip === "string" ? request.rawRequest.ip : "";
+  const counted = await countIt(phone, ip);
+  if (counted === "refuse") {
     logger.warn("submitAreaEnquiry: limit reached", {kind: "activity"});
     throw new HttpsError("resource-exhausted", "You've sent a few messages today. Please call or WhatsApp us instead.", {code: "LIMIT"});
   }
+  const busy = counted === "busy";
+  if (busy) logger.warn("submitAreaEnquiry: over the day's total, saved for the office only", {kind: "activity"});
 
   const db = admin.firestore();
-  const covering = pincode
+  const covering = pincode && !busy
     ? (await db.collection("distributors").where("servicePincodes", "array-contains", pincode).get()).docs.filter((d) => {
         const x = d.data();
         return x.deleted !== true && x.status === "approved" && x.isActive === true;
@@ -84,6 +93,7 @@ export const submitAreaEnquiry = onCall({region: "us-central1"}, async (request)
     handledBy: null,
     handledAt: null,
     source: "website",
+    overDailyLimit: busy,
     deleted: false,
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),

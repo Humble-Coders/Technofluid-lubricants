@@ -1,0 +1,39 @@
+rules_version = '2';
+
+// Firebase Storage rules (30 Dec 2026, security review M8). Kept in the repo so they can be
+// reviewed. The only uploads are salespeople's visit photos and videos, under their own
+// folder: visits/{uid}/media/{file}. Everything else is closed.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function user() {
+      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+    }
+    function activeSalesperson() {
+      return request.auth != null
+          && user().get("role", "") == "salesperson"
+          && user().get("status", "") == "approved"
+          && user().get("isActive", false) == true;
+    }
+    function isAdmin() {
+      return request.auth != null
+          && user().get("role", "") == "admin"
+          && user().get("status", "") == "approved"
+          && user().get("isActive", false) == true;
+    }
+
+    match /visits/{uid}/media/{file} {
+      // Download links carry their own token; direct reads are the owner's or an Admin's.
+      allow read: if request.auth != null && (request.auth.uid == uid || isAdmin());
+      // A photo or video up to 100 MB, only into your own folder.
+      allow create: if request.auth != null && request.auth.uid == uid && activeSalesperson()
+                    && request.resource.size < 100 * 1024 * 1024
+                    && request.resource.contentType.matches('(image|video)/.*');
+      allow delete: if request.auth != null && ((request.auth.uid == uid && activeSalesperson()) || isAdmin());
+      allow update: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
