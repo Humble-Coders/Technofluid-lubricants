@@ -1,4 +1,5 @@
 import * as admin from "firebase-admin";
+import {logger} from "firebase-functions/v2";
 import {HttpsError, type CallableRequest} from "firebase-functions/v2/https";
 
 /**
@@ -12,6 +13,7 @@ import {HttpsError, type CallableRequest} from "firebase-functions/v2/https";
 export const RIGHTS = [
   "sales", "salesChange", "customers", "purchases", "purchasesChange", "money", "reports",
   "stockView", "prices", "stock", "production", "recipes", "products", "costs", "approvals",
+  "orders", "ordersChange", "ordersProduction",
 ] as const;
 
 export type Right = (typeof RIGHTS)[number];
@@ -30,13 +32,13 @@ interface RoleSettings {
 export const BUILT_IN_ROLES: Readonly<Record<"accounts" | "supervisor", RoleSettings>> = {
   accounts: {
     name: "Accounts",
-    rights: ["sales", "salesChange", "customers", "purchases", "purchasesChange", "money", "reports", "stockView", "prices"],
+    rights: ["sales", "salesChange", "customers", "purchases", "purchasesChange", "money", "reports", "stockView", "prices", "orders", "ordersChange"],
     saleChangeDays: 3,
     purchaseChangeDays: 2,
   },
   supervisor: {
     name: "Stock & Production",
-    rights: ["stockView", "stock", "production", "recipes"],
+    rights: ["stockView", "stock", "production", "recipes", "ordersProduction"],
     saleChangeDays: null,
     purchaseChangeDays: null,
   },
@@ -76,7 +78,10 @@ export async function requireRight(request: CallableRequest, ...anyOf: Right[]):
   if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in again.");
   const db = admin.firestore();
   const user = (await db.collection("users").doc(request.auth.uid).get()).data();
-  const denied = () => new HttpsError("permission-denied", "You don't have permission to do this.");
+  const denied = () => {
+    logger.warn("access refused (office right)", {kind: "access", fn: process.env.FUNCTION_TARGET ?? null, uid: request.auth?.uid ?? null, role: user?.role ?? null, status: user?.status ?? null, isActive: user?.isActive ?? null, needed: anyOf});
+    return new HttpsError("permission-denied", "You don't have permission to do this.");
+  };
   if (!user || user.deleted === true || user.isActive !== true || user.status !== "approved" || typeof user.role !== "string") throw denied();
   const name = typeof user.name === "string" ? user.name : "";
   const role = user.role;
@@ -84,7 +89,7 @@ export async function requireRight(request: CallableRequest, ...anyOf: Right[]):
     return {uid: request.auth.uid, name, role, isAdmin: true, rights: new Set(RIGHTS), saleChangeDays: null, purchaseChangeDays: null};
   }
   // Website roles never reach the office rights.
-  if (role === "salesperson" || role === "distributor") throw denied();
+  if (role === "salesperson" || role === "distributor" || role === "dealer") throw denied();
   const roleDoc = (await db.collection(OFFICE_ROLES).doc(role).get()).data();
   const settings = roleFromDoc(role, roleDoc);
   if (!settings) throw denied();

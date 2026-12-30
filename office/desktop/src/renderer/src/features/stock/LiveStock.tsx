@@ -53,10 +53,13 @@ export function LiveStock({
   items,
   products,
   canEdit,
+  allocated = null,
 }: {
   items: LoadState<StockItem[]>;
   products: Product[];
   canEdit: boolean;
+  /** Set aside for orders per product (milli), or null when not known / not shown. */
+  allocated?: Map<string, number> | null;
 }) {
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState<KindFilter>("all");
@@ -134,6 +137,7 @@ export function LiveStock({
         ) : (
           <StockTable
             rows={filtered}
+            allocated={allocated}
             products={products}
             selectedId={selectedId}
             onSelect={(id) => {
@@ -170,11 +174,13 @@ export function LiveStock({
 
 function StockTable({
   rows,
+  allocated,
   products,
   selectedId,
   onSelect,
 }: {
   rows: StockItem[];
+  allocated: Map<string, number> | null;
   products: Product[];
   selectedId: string | null;
   onSelect: (id: string | null) => void;
@@ -195,9 +201,14 @@ function StockTable({
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+  // Total = free + set aside (30 Dec 2026), when orders are known.
+  const split = allocated !== null;
   const cols = compact
     ? "grid-cols-[minmax(160px,1fr)_128px]"
-    : "grid-cols-[minmax(200px,2fr)_112px_128px_minmax(180px,2fr)]";
+    : split
+      ? "grid-cols-[minmax(200px,2fr)_104px_120px_112px_120px_minmax(160px,2fr)]"
+      : "grid-cols-[minmax(200px,2fr)_112px_128px_minmax(180px,2fr)]";
+  const setAside = (item: StockItem) => (allocated && item.kind === "product_pool" && item.productKey ? (allocated.get(item.productKey) ?? 0) : 0);
 
   return (
     <div ref={scrollRef} className="-ml-3 min-h-0 flex-1 overflow-auto pl-3">
@@ -209,8 +220,10 @@ function StockTable({
       >
         <span>Item</span>
         {compact ? null : <span>Kind</span>}
-        <span className="text-right">On hand</span>
-        {compact ? null : <span>Packs that could be filled</span>}
+        <span className="text-right">{split && !compact ? "Total" : "On hand"}</span>
+        {split && !compact ? <span className="text-right">Set aside</span> : null}
+        {split && !compact ? <span className="text-right">Free</span> : null}
+        {compact ? null : <span>{split ? "Packs from free stock" : "Packs that could be filled"}</span>}
       </div>
       <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
         {virtualizer.getVirtualItems().map((v) => {
@@ -247,8 +260,16 @@ function StockTable({
                   </>
                 )}
               </span>
+              {split && !compact ? (
+                <span className="num text-right whitespace-nowrap text-ink-muted">{setAside(item) > 0 ? formatQuantity(setAside(item), item.baseUnit) : "-"}</span>
+              ) : null}
+              {split && !compact ? (
+                <span className={clsx("num text-right font-medium whitespace-nowrap", item.onHandMilli - setAside(item) < 0 ? "text-danger" : "text-ink")}>
+                  {item.unitSet ? formatQuantity(item.onHandMilli - setAside(item), item.baseUnit) : "-"}
+                </span>
+              ) : null}
               {compact ? null : (
-                <span className="truncate text-label text-ink-muted">{packsSummary(item, products).join(" · ") || "-"}</span>
+                <span className="truncate text-label text-ink-muted">{packsSummary(split ? { ...item, onHandMilli: item.onHandMilli - setAside(item) } : item, products).join(" · ") || "-"}</span>
               )}
             </div>
           );

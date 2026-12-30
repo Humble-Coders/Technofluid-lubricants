@@ -18,7 +18,7 @@ export function Button({
     <button
       type={type}
       disabled={isLoading || disabled}
-      className={`inline-flex w-full items-center justify-center rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accentContrast shadow-sm transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent/30 disabled:cursor-not-allowed disabled:opacity-60 ${className}`}
+      className={`inline-flex w-full items-center justify-center rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-accentContrast shadow-sm transition hover:bg-accentHover focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brandOrange/40 disabled:cursor-not-allowed disabled:opacity-60 ${className}`}
       {...props}
     >
       {isLoading ? "Please wait..." : children}

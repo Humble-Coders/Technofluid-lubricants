@@ -246,16 +246,23 @@ export default function ContactScreen() {
                       >
                         Phone number
                       </label>
-                      <input
-                        id="contact-phone"
-                        type="tel"
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        placeholder="+91 XXXXX XXXXX"
-                        autoComplete="tel"
-                        className={inputClasses}
-                        style={{ ["--tw-ring-color" as string]: `${BRAND.orange}66` }}
-                      />
+                      <div className="relative">
+                        <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4 text-sm text-textSecondary" aria-hidden>
+                          +91
+                        </span>
+                        <input
+                          id="contact-phone"
+                          type="tel"
+                          inputMode="numeric"
+                          value={phone}
+                          onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                          placeholder="98765 43210"
+                          maxLength={10}
+                          autoComplete="tel-national"
+                          className={`${inputClasses} !pl-12`}
+                          style={{ ["--tw-ring-color" as string]: `${BRAND.orange}66` }}
+                        />
+                      </div>
                       {fieldErrors.phone && (
                         <p className="mt-1.5 text-[12px] font-medium" style={{ color: BRAND.red }}>
                           {fieldErrors.phone}

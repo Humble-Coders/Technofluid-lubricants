@@ -1,6 +1,8 @@
 // File: frontend/app/(dashboard)/salesperson/page.tsx
 "use client";
 
+import { formatPaise, formatRupees } from "@/lib/format";
+import { orderStatusLabel, orderStatusTone } from "@/lib/orderStatus";
 import { Timestamp } from "firebase/firestore";
 
 import { useAuth } from "@/lib/useAuth";
@@ -83,7 +85,7 @@ export default function SalespersonDashboardPage() {
     {
       id: "value",
       label: "Total Order Value",
-      value: isLoading ? "—" : `₹${totalValue.toLocaleString()}`,
+      value: isLoading ? "—" : formatRupees(totalValue),
       accent: "bg-success/10 text-success",
     },
   ];
@@ -153,19 +155,9 @@ export default function SalespersonDashboardPage() {
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">
                     <span className="text-sm font-semibold text-textPrimary">
-                      ₹{order.totalAmount.toLocaleString()}
+                      {typeof order.totalPaise === "number" ? formatPaise(order.totalPaise) : formatRupees(order.totalAmount)}
                     </span>
-                    <Badge
-                      variant={
-                        order.status === "approved"
-                          ? "approved"
-                          : order.status === "processing"
-                            ? "processing"
-                            : "pending"
-                      }
-                    >
-                      {order.status}
-                    </Badge>
+                    <Badge variant={orderStatusTone(order.status)}>{orderStatusLabel(order.status)}</Badge>
                   </div>
                 </div>
               ))

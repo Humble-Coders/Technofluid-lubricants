@@ -1,6 +1,7 @@
 import * as admin from "firebase-admin";
+import {onCall} from "../logging/log";
 import {FieldValue} from "firebase-admin/firestore";
-import {onCall, HttpsError} from "firebase-functions/v2/https";
+import {HttpsError} from "firebase-functions/v2/https";
 
 import {requireRight, type OfficeCaller} from "../auth/rights";
 import {ENTITIES, WALK_IN_ENTITY_ID} from "../entities/entityModel";
@@ -42,6 +43,7 @@ import {
   type SalePaymentInput,
   type SaleProduct,
 } from "./saleModel";
+import {linkFromOrder, linkRecord, readOrderForLink, writeOrderLink, type OrderLink} from "./orderLink";
 import {MAIN_COMPANY_ID, MAIN_LINE} from "../companies/companyModel";
 import {routeToCompany} from "../companies/companyStore";
 import {chargesTotal, parseCharges, type Charge} from "./charges";
@@ -86,7 +88,7 @@ function parsePayments(raw: unknown): SalePaymentInput[] {
 }
 
 /** Products and their prices, for the SKUs on the sale. Deleted products are left out. */
-async function loadProducts(db: admin.firestore.Firestore, skus: string[]): Promise<Record<string, SaleProduct>> {
+export async function loadProducts(db: admin.firestore.Firestore, skus: string[]): Promise<Record<string, SaleProduct>> {
   const out: Record<string, SaleProduct> = {};
   const ids = [...new Set(skus.filter(Boolean))];
   if (ids.length === 0) return out;
@@ -160,6 +162,8 @@ export interface PreparedSale {
   /** Using a number skipped as "not used" after all (same month only), and the Admin's tick. */
   reuseSeq: number | null;
   reuseConfirmed: boolean;
+  /** Made from a website order's dispatch (priced at the order's prices; linked both ways). */
+  orderLink: OrderLink | null;
 }
 
 /**
@@ -167,7 +171,7 @@ export interface PreparedSale {
  * `carried` = money already received on an invoice this one replaces: it counts as paid
  * here (and is posted again on this invoice), on top of any new payments.
  */
-export async function prepareSale(db: admin.firestore.Firestore, caller: OfficeCaller, data: Record<string, unknown>, carried: CarriedPayment[] = []): Promise<PreparedSale> {
+export async function prepareSale(db: admin.firestore.Firestore, caller: OfficeCaller, data: Record<string, unknown>, carried: CarriedPayment[] = [], replacingSaleId: string | null = null): Promise<PreparedSale> {
   const day = today();
   // The seller.
   const company = (await companyRef(db).get()).data() as CompanyProfile | undefined;
@@ -192,6 +196,8 @@ export async function prepareSale(db: admin.firestore.Firestore, caller: OfficeC
   if (caller.role !== "admin" && lines.some((l) => l.manualPackPricePaise !== null)) {
     throw new HttpsError("permission-denied", "Only an Admin can set a price for one sale.");
   }
+  // From a website order's dispatch: its products and packs, at the order's prices.
+  const orderLink = await linkFromOrder(db, caller, data.fromOrder, c, lines, replacingSaleId);
   const obj = (v: unknown) => (v && typeof v === "object" ? v as Record<string, unknown> : null);
   const dispatch = cleanDispatch(obj(data.dispatch));
   const shipTo = cleanShipTo(obj(data.shipTo));
@@ -265,7 +271,8 @@ export async function prepareSale(db: admin.firestore.Firestore, caller: OfficeC
     pools.set(id, {qtyMilli: (prev?.qtyMilli ?? 0) + l.qtyMilli, name: prev?.name ?? own, baseUnit: l.baseUnit, productKey: l.productKey});
   }
 
-  return {company, customerId, customer, isWalkIn, priceTier, placeOfSupply, priced, paymentRows, pools, invoiceDate, fy: financialYear(invoiceDate), booksId: books.id, dispatch, shipTo, buyer, note, charges, chosenSeq, numberReason, skipKind, outsideSeq, reuseSeq, reuseConfirmed};
+  // A dispatch whose stock already left (30 Dec 2026): the invoice takes no stock.
+  return {company, customerId, customer, isWalkIn, priceTier, placeOfSupply, priced, paymentRows, pools: orderLink?.stockOut ? new Map() : pools, invoiceDate, fy: financialYear(invoiceDate), booksId: books.id, dispatch, shipTo, buyer, note, charges, chosenSeq, numberReason, skipKind, outsideSeq, reuseSeq, reuseConfirmed, orderLink};
 }
 
 /** What a sale's transaction reads (all before any write). */
@@ -465,8 +472,10 @@ export const createSale = onCall({region: "us-central1"}, async (request) => {
     const prev = await tx.get(reqRef);
     if (prev.exists) return {...(prev.data()?.result as Record<string, unknown>), alreadyDone: true};
     const reads = await readForSale(tx, db, prepared);
+    const link = prepared.orderLink ? await readOrderForLink(tx, db, linkRecord(prepared.orderLink), null) : null;
     // ── All reads done; now writes. ──
-    const result = writeSale(tx, db, prepared, reads, caller, saleRef);
+    const result = writeSale(tx, db, prepared, reads, caller, saleRef, prepared.orderLink ? {fromOrder: linkRecord(prepared.orderLink)} : {});
+    if (link && prepared.orderLink) writeOrderLink(tx, link, linkRecord(prepared.orderLink), {saleId: saleRef.id, invoiceNo: result.invoiceNo});
     reads.tally.write(tx, db, FieldValue.serverTimestamp());
     tx.create(reqRef, {fn: "createSale", result, at: FieldValue.serverTimestamp()});
     return {...result, alreadyDone: false};

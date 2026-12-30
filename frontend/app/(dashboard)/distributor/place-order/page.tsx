@@ -1,241 +1,90 @@
 // File: frontend/app/(dashboard)/distributor/place-order/page.tsx
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 
-import { Button } from "@/components/ui/button";
+import { OrderBuilder, type StartLine } from "@/components/orders/OrderBuilder";
 import { Card } from "@/components/ui/card";
+import { useDealerOrders } from "@/lib/hooks/useDealerOrders";
 import { useAuth } from "@/lib/useAuth";
-import { useProducts } from "@/lib/useProducts";
-import { useRateList } from "@/lib/useRateList";
-import { createOrder } from "@/lib/services/orderService";
-import { incrementCouponUsage } from "@/lib/services/couponService";
-import type { OrderItem } from "@/types/product";
-import { ProductSelector } from "./_components/ProductSelector";
-import { CouponInput } from "./_components/CouponInput";
+import { mostUrgent } from "@/lib/urgency";
 
+/**
+ * A distributor places an order for themselves. Prices come from the server (the product
+ * master's Distributor price); the order is saved as pending (placeOrder, 26 Dec 2026).
+ * Opened from "Dealer orders" (?from=list1,list2) it starts with those dealer lists put
+ * together: the same product adds up and keeps the most urgent need. Everything can be
+ * changed before placing; placing the order gives the dealers' lists permission.
+ */
 export default function PlaceOrderPage() {
-  const router = useRouter();
-  const { userData } = useAuth();
-  const { products, loading: productsLoading } = useProducts();
-  const { entries: rateEntries, loading: rateLoading } = useRateList();
-
-  const [items, setItems] = useState<OrderItem[]>([]);
-  const [appliedCouponCode, setAppliedCouponCode] = useState<string | null>(
-    null,
+  return (
+    <Suspense fallback={<p className="py-6 text-sm text-textSecondary">Loading…</p>}>
+      <PlaceOrder />
+    </Suspense>
   );
-  const [appliedCouponId, setAppliedCouponId] = useState<string | null>(null);
-  const [discountAmount, setDiscountAmount] = useState(0);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [submitSuccess, setSubmitSuccess] = useState(false);
+}
 
-  // Build global special-rate price map
-  const rateMap: Record<string, number> = {};
-  for (const entry of rateEntries) {
-    rateMap[entry.productId] = entry.price;
-  }
+function PlaceOrder() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const { userData } = useAuth();
+  const [placed, setPlaced] = useState(false);
+  const fromIds = useMemo(() => (params.get("from") ?? "").split(",").filter(Boolean), [params]);
+  const { dealerOrders, isLoading } = useDealerOrders(fromIds.length && userData?.uid ? { distributorId: userData.uid } : null);
 
-  const rawTotal = items.reduce((sum, item) => sum + item.subtotal, 0);
-  const finalTotal = Math.max(0, rawTotal - discountAmount);
-  const totalQty = items.reduce((sum, item) => sum + item.quantity, 0);
-
-  const handleCouponApply = (
-    code: string,
-    couponId: string,
-    discount: number,
-  ) => {
-    setAppliedCouponCode(code);
-    setAppliedCouponId(couponId);
-    setDiscountAmount(discount);
-  };
-
-  const handleCouponRemove = () => {
-    setAppliedCouponCode(null);
-    setAppliedCouponId(null);
-    setDiscountAmount(0);
-  };
-
-  const handleSubmit = async () => {
-    if (items.length === 0) {
-      setSubmitError("Please select at least one product.");
-      return;
-    }
-    if (!userData) return;
-
-    setIsSubmitting(true);
-    setSubmitError(null);
-
-    const itemsSummary = items
-      .map((item) => `${item.productName} x${item.quantity}`)
-      .join(", ");
-
-    try {
-      await createOrder({
-        distributorId: userData.uid,
-        distributorName: userData.name,
-        salespersonId: userData.createdBy ?? "",
-        itemsSummary,
-        totalQty,
-        totalAmount: finalTotal,
-        discount: discountAmount,
-        couponCode: appliedCouponCode ?? undefined,
-      });
-
-      // Increment coupon usage counter atomically
-      if (appliedCouponId) {
-        await incrementCouponUsage(appliedCouponId);
-      }
-
-      setSubmitSuccess(true);
-      setItems([]);
-      setAppliedCouponCode(null);
-      setAppliedCouponId(null);
-      setDiscountAmount(0);
-
-      setTimeout(() => {
-        router.push("/distributor/orders");
-      }, 1500);
-    } catch (err) {
-      console.error("Failed to place order:", err);
-      setSubmitError("Failed to place order. Please try again.");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const isLoading = productsLoading || rateLoading;
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        Loading products...
-      </div>
+  const chosen = useMemo(() => dealerOrders.filter((d) => fromIds.includes(d.id) && d.status === "sent"), [dealerOrders, fromIds]);
+  const startLines = useMemo(() => {
+    const bySku = new Map<string, StartLine>();
+    chosen.forEach((d) =>
+      d.lines.forEach((l) => {
+        const had = bySku.get(l.sku);
+        bySku.set(l.sku, had ? { sku: l.sku, packs: had.packs + l.packs, urgency: mostUrgent(had.urgency, l.urgency) } : { sku: l.sku, packs: l.packs, urgency: l.urgency });
+      }),
     );
-  }
+    return [...bySku.values()];
+  }, [chosen]);
 
-  if (submitSuccess) {
+  if (placed) {
     return (
       <div className="flex flex-col items-center justify-center py-16 text-center">
         <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-success/15">
-          <svg
-            viewBox="0 0 24 24"
-            className="h-7 w-7 text-success"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-          >
+          <svg viewBox="0 0 24 24" className="h-7 w-7 text-success" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
             <path d="M20 6L9 17l-5-5" />
           </svg>
         </div>
-        <h2 className="text-xl font-semibold text-textPrimary">
-          Order Placed Successfully!
-        </h2>
-        <p className="mt-2 text-sm text-textSecondary">
-          Redirecting to your orders...
-        </p>
+        <h2 className="text-xl font-semibold text-textPrimary">Order placed</h2>
+        <p className="mt-2 text-sm text-textSecondary">Redirecting to your orders…</p>
       </div>
     );
   }
+
+  if (fromIds.length && isLoading) return <p className="py-6 text-sm text-textSecondary">Loading the dealer lists…</p>;
 
   return (
     <section className="space-y-5">
       <Card>
-        <h3 className="mb-4 text-base font-semibold text-textPrimary">
-          Select Products
-        </h3>
-        <ProductSelector
-          products={products}
-          rateMap={rateMap}
-          items={items}
-          onItemsChange={setItems}
-        />
-      </Card>
-
-      {items.length > 0 ? (
-        <Card>
-          <h3 className="mb-4 text-base font-semibold text-textPrimary">
-            Apply Coupon
-          </h3>
-          <CouponInput
-            userId={userData?.uid ?? ""}
-            userRole="distributor"
-            orderTotal={rawTotal}
-            onApply={handleCouponApply}
-            onRemove={handleCouponRemove}
-            appliedCode={appliedCouponCode}
-          />
-        </Card>
-      ) : null}
-
-      <Card>
-        <h3 className="mb-4 text-base font-semibold text-textPrimary">
-          Order Summary
-        </h3>
-
-        {items.length === 0 ? (
-          <p className="text-sm text-textSecondary">
-            No items selected. Add products above to place an order.
-          </p>
+        <h3 className="mb-1 text-base font-semibold text-textPrimary">New order</h3>
+        {fromIds.length ? (
+          chosen.length ? (
+            <p className="mb-4 text-sm text-textSecondary">
+              From {chosen.map((d) => d.dealerName).join(", ")}&apos;s {chosen.length === 1 ? "list" : "lists"}. Change anything you need, then place the order: that gives {chosen.length === 1 ? "the dealer" : "the dealers"} your permission.
+            </p>
+          ) : (
+            <p className="mb-4 text-sm text-danger">Those dealer lists are no longer waiting (already ordered, declined or cancelled).</p>
+          )
         ) : (
-          <div className="space-y-3">
-            {items.map((item) => (
-              <div
-                key={item.productId}
-                className="flex items-center justify-between border-b border-border pb-2 last:border-0"
-              >
-                <div>
-                  <p className="text-sm font-medium text-textPrimary">
-                    {item.productName}
-                  </p>
-                  <p className="text-xs text-textSecondary">
-                    {item.quantity} × ${item.unitPrice.toLocaleString()}
-                  </p>
-                </div>
-                <p className="text-sm font-semibold text-textPrimary">
-                  ${item.subtotal.toLocaleString()}
-                </p>
-              </div>
-            ))}
-
-            <div className="space-y-1 border-t border-border pt-3">
-              <div className="flex justify-between text-sm text-textSecondary">
-                <span>Subtotal</span>
-                <span>${rawTotal.toLocaleString()}</span>
-              </div>
-              {discountAmount > 0 ? (
-                <div className="flex justify-between text-sm text-success">
-                  <span>
-                    Discount
-                    {appliedCouponCode ? ` (${appliedCouponCode})` : ""}
-                  </span>
-                  <span>-${discountAmount.toLocaleString()}</span>
-                </div>
-              ) : null}
-              <div className="flex justify-between text-base font-bold text-textPrimary">
-                <span>Total</span>
-                <span>${finalTotal.toLocaleString()}</span>
-              </div>
-            </div>
-          </div>
+          <div className="mb-4" />
         )}
-
-        {submitError ? (
-          <p className="mt-3 text-sm font-medium text-danger" role="alert">
-            {submitError}
-          </p>
-        ) : null}
-
-        <div className="mt-5 flex justify-end">
-          <Button
-            onClick={handleSubmit}
-            isLoading={isSubmitting}
-            disabled={items.length === 0}
-          >
-            Place Order · ${finalTotal.toLocaleString()}
-          </Button>
-        </div>
+        <OrderBuilder
+          key={chosen.map((d) => d.id).join(",")}
+          initialLines={startLines}
+          fromDealerOrders={chosen.map((d) => d.id)}
+          onPlaced={() => {
+            setPlaced(true);
+            setTimeout(() => router.push(chosen.length ? "/distributor/dealer-orders" : "/distributor/orders"), 1500);
+          }}
+        />
       </Card>
     </section>
   );

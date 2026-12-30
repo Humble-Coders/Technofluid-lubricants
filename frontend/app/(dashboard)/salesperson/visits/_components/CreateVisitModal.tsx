@@ -1,6 +1,7 @@
 // File: frontend/app/(dashboard)/salesperson/visits/_components/CreateVisitModal.tsx
 "use client";
 
+import { logError } from "@/lib/log";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -73,7 +74,7 @@ export function CreateVisitModal({
       reset();
       onClose();
     } catch (error) {
-      console.error("Error creating visit:", error);
+      logError("Error creating visit:", error);
     } finally {
       setIsLoading(false);
     }

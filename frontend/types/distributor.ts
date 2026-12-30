@@ -28,6 +28,8 @@ export type Distributor = {
   email?: string;
   phone?: string;
   address?: string;
+  /** The firm's 6-digit PIN code (26 Dec 2026). */
+  pincode?: string;
   gstNumber?: string;
   /** @deprecated Use territory instead */
   serviceArea?: string;
@@ -60,6 +62,8 @@ export type CreateDistributorInput = {
   createdBy: string;
   gstNumber?: string;
   address?: string;
+  /** The firm's 6-digit PIN code (26 Dec 2026). */
+  pincode?: string;
   assignedProducts?: AssignedProduct[];
   distributorType?: DistributorType;
   territory?: Territory;

@@ -106,6 +106,9 @@ export function ProductForm({
     toFormValues(product),
   );
   const [error, setError] = useState<string | null>(null);
+  // Editing: Save is enabled only once something really differs from the saved product.
+  const [startValues] = useState(() => JSON.stringify(toFormValues(product)));
+  const changed = !product || JSON.stringify(values) !== startValues;
 
   const set = <K extends keyof ProductFormValues>(key: K, value: string) =>
     setValues((prev) => ({ ...prev, [key]: value }));
@@ -243,7 +246,7 @@ export function ProductForm({
         <Button type="button" variant="secondary" onClick={onCancel} disabled={isSubmitting}>
           Cancel
         </Button>
-        <Button type="submit" isLoading={isSubmitting}>
+        <Button type="submit" isLoading={isSubmitting} disabled={!changed} title={changed ? undefined : "Nothing changed yet"}>
           Save
         </Button>
       </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { CATEGORY_LABELS } from "@/lib/productFieldOptions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { checkTerritoryProductConflict } from "@/lib/services/distributorService";
 import { DISTRIBUTOR_TYPE_CATEGORIES } from "@/lib/constants";
@@ -444,12 +445,14 @@ export function DistributorCoverageSection({
         <div className="space-y-3">
           <div>
             <p className="text-sm font-medium text-textPrimary">
-              Assigned Products <span className="text-danger">*</span>
+              Products they can order <span className="font-normal text-textSecondary">(optional)</span>
             </p>
             <p className="mt-0.5 text-xs text-textSecondary">
-              {distributorType
-                ? "Select the products this distributor is authorized to sell."
-                : "Select a distributor type first to see available products."}
+              {!distributorType
+                ? "Select a distributor type first."
+                : assignedProducts.length
+                  ? `They can order only these ${assignedProducts.length}.`
+                  : "None chosen: they can order every product of their type."}
             </p>
           </div>
 
@@ -468,8 +471,38 @@ export function DistributorCoverageSection({
           )}
 
           {distributorType && filteredProducts.length > 0 && (
+            <div className="space-y-4">
+            {byCategory(filteredProducts).map(([category, items]) => {
+              const ids = items.map((p) => p.id);
+              const onCount = assignedProducts.filter((p) => ids.includes(p.productId)).length;
+              const all = onCount === ids.length;
+              return (
+            <div key={category}>
+              <label className={`mb-2 flex items-center gap-2 text-sm ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}>
+                <input
+                  type="checkbox"
+                  checked={all}
+                  ref={(el) => {
+                    if (el) el.indeterminate = onCount > 0 && !all;
+                  }}
+                  disabled={disabled}
+                  onChange={() =>
+                    onProductsChange(
+                      all
+                        ? assignedProducts.filter((p) => !ids.includes(p.productId))
+                        : [...assignedProducts.filter((p) => !ids.includes(p.productId)), ...items.map((p) => ({ productId: p.id, productName: p.name, category: p.category ?? "" }))],
+                    )
+                  }
+                  className="h-4 w-4 rounded border-border accent-[color:var(--color-accent)]"
+                />
+                <span className="font-medium text-textPrimary">{(CATEGORY_LABELS as Record<string, string>)[category] ?? category}</span>
+                <span className="text-xs text-textSecondary">
+                  All {ids.length}
+                  {onCount && !all ? ` · ${onCount} chosen` : ""}
+                </span>
+              </label>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {filteredProducts.map((product) => {
+              {items.map((product) => {
                 const isSelected = assignedProducts.some((p) => p.productId === product.id);
                 return (
                   <label
@@ -493,13 +526,14 @@ export function DistributorCoverageSection({
                     />
                     <div className="min-w-0">
                       <p className="truncate text-sm text-textPrimary">{product.name}</p>
-                      {product.category && (
-                        <p className="text-xs text-textSecondary">{product.category}</p>
-                      )}
                     </div>
                   </label>
                 );
               })}
+            </div>
+            </div>
+              );
+            })}
             </div>
           )}
 
@@ -548,4 +582,14 @@ export function DistributorCoverageSection({
       </div>
     </CreateFormSection>
   );
+}
+
+/** Products grouped by category (A to Z), for the "All in a category" ticks (30 Dec 2026). */
+function byCategory<T extends { name: string; category?: string }>(list: T[]): [string, T[]][] {
+  const m = new Map<string, T[]>();
+  for (const p of list) {
+    const c = p.category?.trim() || "Other";
+    m.set(c, [...(m.get(c) ?? []), p]);
+  }
+  return [...m.entries()].sort(([a], [b]) => a.localeCompare(b));
 }

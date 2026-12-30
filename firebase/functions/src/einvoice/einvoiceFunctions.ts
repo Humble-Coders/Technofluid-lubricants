@@ -1,8 +1,9 @@
 import * as crypto from "node:crypto";
+import {onCall} from "../logging/log";
 import * as admin from "firebase-admin";
 import {FieldValue} from "firebase-admin/firestore";
 import {logger} from "firebase-functions/v2";
-import {onCall, HttpsError} from "firebase-functions/v2/https";
+import {HttpsError} from "firebase-functions/v2/https";
 
 import {requireRole} from "../auth/requireRole";
 import {millisOf, requireRight} from "../auth/rights";

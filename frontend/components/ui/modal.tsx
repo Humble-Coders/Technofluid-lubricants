@@ -43,7 +43,7 @@ export function Modal({
   if (mode === "workspace") {
     return (
       <div
-        className="fixed top-18.25 right-0 bottom-0 left-0 z-30 bg-page lg:left-(--admin-sidebar-width,16rem)"
+        className="fixed top-13 right-0 bottom-0 left-0 z-30 bg-page lg:left-(--admin-sidebar-width,16rem)"
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -92,7 +92,7 @@ export function Modal({
       aria-label={title}
     >
       <div
-        className="w-full max-w-lg rounded-2xl border border-border bg-surface p-6 shadow-md"
+        className="w-full max-w-lg rounded-[14px] border border-border bg-surface p-6 shadow-xl"
         onClick={(event) => event.stopPropagation()}
       >
         <h2 className="text-lg font-semibold text-textPrimary">{title}</h2>

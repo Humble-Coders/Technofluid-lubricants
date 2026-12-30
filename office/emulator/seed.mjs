@@ -26,6 +26,7 @@ const STAFF = [
   { uid: "staff-accounts", email: "accounts@technofluid.test", name: "Priya Sharma", role: "accounts" },
   { uid: "staff-stock", email: "stock@technofluid.test", name: "Ramesh Kumar", role: "supervisor" },
   { uid: "dist-demo", email: "distributor@technofluid.test", name: "Karnal Auto Spares", role: "distributor" },
+  { uid: "staff-sales", email: "salesperson@technofluid.test", name: "Vikas Yadav", role: "salesperson" },
 ];
 
 async function seedStaff() {
@@ -47,6 +48,26 @@ async function seedStaff() {
       updatedAt: FieldValue.serverTimestamp(),
     });
   }
+}
+
+/** The demo distributor's own record, signed up by the demo salesperson (so they can order for it). */
+async function seedDistributorRecord() {
+  await db.doc("distributors/dist-demo").set(
+    {
+      name: "Karnal Auto Spares",
+      nameLower: "karnal auto spares",
+      email: "distributor@technofluid.test",
+      phone: "",
+      status: "approved",
+      isActive: true,
+      deleted: false,
+      authCreated: true,
+      createdBy: "staff-sales",
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    },
+    { merge: true },
+  );
 }
 
 async function seedProducts() {
@@ -78,6 +99,7 @@ async function seedProducts() {
 }
 
 await seedStaff();
+await seedDistributorRecord();
 const count = await seedProducts();
 console.log(`Seeded ${STAFF.length} logins and ${count} products into the emulator.`);
 console.log(`Log in with any of: ${STAFF.map((s) => s.email).join(", ")}  (password: ${PASSWORD})`);

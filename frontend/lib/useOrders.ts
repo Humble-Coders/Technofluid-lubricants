@@ -1,6 +1,7 @@
 // File: frontend/lib/useOrders.ts
 "use client";
 
+import { logError } from "@/lib/log";
 import { useEffect, useState } from "react";
 
 import type { OrderRow } from "@/app/(dashboard)/admin/_data/mockData";
@@ -34,6 +35,9 @@ export function useOrders() {
             itemsSummary: order.itemsSummary,
             totalQty: order.totalQty,
             totalAmount: order.totalAmount,
+            totalPaise: order.totalPaise,
+            lines: order.lines,
+            urgencyBySku: order.urgencyBySku,
             status: order.status as OrderRow["status"],
             createdAt: toDisplayDate(order.createdAt),
           }));
@@ -42,7 +46,7 @@ export function useOrders() {
           setError(null);
           setLoading(false);
         } catch (err) {
-          console.error("Error processing orders:", err);
+          logError("Error processing orders:", err);
           setError(
             err instanceof Error ? err.message : "Failed to process orders",
           );
@@ -50,7 +54,7 @@ export function useOrders() {
         }
       },
       (err) => {
-        console.error("Error listening to orders:", err);
+        logError("Error listening to orders:", err);
         setError(err instanceof Error ? err.message : "Failed to fetch orders");
         setLoading(false);
       },

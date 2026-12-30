@@ -1,7 +1,11 @@
 // File: frontend/app/(dashboard)/salesperson/orders/page.tsx
 "use client";
 
+import { formatPaise } from "@/lib/format";
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+
+import { ORDER_STATUSES, orderStatusKey, type OrderStatusKey } from "@/lib/orderStatus";
 
 const PAGE_SIZE = 10;
 
@@ -11,16 +15,14 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useAuth } from "@/lib/useAuth";
 import { useSalespersonOrders } from "@/lib/useSalespersonOrders";
-import { CreateOrderModal } from "./_components/CreateOrderModal";
 import { OrdersTable } from "./_components/OrdersTable";
+import { DealerLists } from "@/components/dealerOrders/DealerLists";
 
 export default function SalespersonOrdersPage() {
   const { userData } = useAuth();
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const router = useRouter();
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<
-    "all" | "pending" | "approved" | "rejected" | "dispatched" | "delivered"
-  >("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | OrderStatusKey>("all");
   const [page, setPage] = useState(1);
 
   const resetPage = () => setPage(1);
@@ -43,7 +45,7 @@ export default function SalespersonOrdersPage() {
     }
 
     if (statusFilter !== "all") {
-      filtered = filtered.filter((order) => order.status === statusFilter);
+      filtered = filtered.filter((order) => orderStatusKey(order.status) === statusFilter);
     }
 
     return filtered;
@@ -66,13 +68,11 @@ export default function SalespersonOrdersPage() {
   return (
     <section className="space-y-5">
       <div className="flex justify-end">
-        <Button onClick={() => setIsCreateOpen(true)}>Place Order</Button>
+        <Button onClick={() => router.push("/dashboard/orders/new")}>Place Order</Button>
       </div>
 
-      <CreateOrderModal
-        open={isCreateOpen}
-        onClose={() => setIsCreateOpen(false)}
-      />
+      {/* Lists made for dealers, waiting for (or decided by) their distributor (30 Dec 2026). */}
+      <DealerLists mine="salesperson" />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Card>
@@ -107,10 +107,7 @@ export default function SalespersonOrdersPage() {
               Total Value
             </p>
             <p className="mt-1 text-2xl font-bold text-textPrimary">
-              $
-              {orders
-                .reduce((sum, o) => sum + o.totalAmount, 0)
-                .toLocaleString()}
+              {formatPaise(Math.round(orders.reduce((sum, o) => sum + o.totalAmount, 0) * 100))}
             </p>
           </div>
         </Card>
@@ -133,22 +130,12 @@ export default function SalespersonOrdersPage() {
             label="Filter by Status"
             options={[
               { label: "All", value: "all" },
-              { label: "Pending", value: "pending" },
-              { label: "Approved", value: "approved" },
-              { label: "Rejected", value: "rejected" },
-              { label: "Dispatched", value: "dispatched" },
-              { label: "Delivered", value: "delivered" },
+              ...ORDER_STATUSES.map((s) => ({ label: s.label, value: s.value })),
             ]}
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(
-                e.target.value as
-                  | "all"
-                  | "pending"
-                  | "approved"
-                  | "rejected"
-                  | "dispatched"
-                  | "delivered",
+                e.target.value as "all" | OrderStatusKey,
               );
               resetPage();
             }}

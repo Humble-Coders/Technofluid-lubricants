@@ -1,6 +1,7 @@
 "use client";
 
 import { Input } from "@/components/ui/input";
+import { PhoneInput } from "@/components/ui/PhoneInput";
 import { CreateFormSection } from "./CreateFormSection";
 
 type DistributorContactSectionProps = {
@@ -23,19 +24,11 @@ export function DistributorContactSection({
   return (
     <CreateFormSection step={2} title="Account Details">
       <div className="grid gap-4 sm:grid-cols-2">
-        <Input
-          id="dist-phone"
-          label="Phone"
-          placeholder="+91 98765 43210"
-          value={phone}
-          onChange={(e) => onPhoneChange(e.target.value)}
-          error={errors.phone}
-          disabled={disabled}
-        />
+        <PhoneInput id="dist-phone" label="Mobile number" value={phone} onChange={onPhoneChange} error={errors.phone} disabled={disabled} required />
         <Input
           id="dist-email"
           type="email"
-          label="Email"
+          label="Email (login ID)"
           placeholder="name@company.com"
           value={email}
           onChange={(e) => onEmailChange(e.target.value)}
@@ -44,7 +37,7 @@ export function DistributorContactSection({
         />
       </div>
       <p className="mt-3 text-xs text-textSecondary">
-        A password-reset link will be sent to this email so the distributor can set their password.
+        The email is the distributor&apos;s login ID. An Admin sets the password when approving and sends it on WhatsApp.
       </p>
     </CreateFormSection>
   );

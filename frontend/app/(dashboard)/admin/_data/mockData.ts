@@ -1,9 +1,6 @@
 // File: frontend/app/(dashboard)/admin/_data/mockData.ts
 export type ApprovalStatus = "pending" | "approved";
-export type OrderStatus = "pending" | "processing" | "approved";
-export type CouponType = "global" | "targeted";
-export type CouponStatus = "active" | "inactive";
-export type CouponTargetRole = "salesperson" | "distributor";
+export type OrderStatus = string;
 
 export type DashboardStat = {
   id: string;
@@ -32,6 +29,7 @@ export type DistributorRow = {
   phone?: string;
   email?: string;
   address?: string;
+  pincode?: string;
   gstNumber?: string;
   distributorType?: string;
   territory?: { states: string[]; districts: string[]; cities: string[] };
@@ -48,22 +46,12 @@ export type OrderRow = {
   itemsSummary: string;
   totalQty: number;
   totalAmount: number;
+  /** Orders placed through placeOrder carry their total in paise. */
+  totalPaise?: number;
+  lines?: import("@/types/order").OrderLine[];
+  urgencyBySku?: Record<string, string>;
   status: OrderStatus;
   createdAt: string;
-};
-
-export type CouponRow = {
-  id: string;
-  code: string;
-  type: CouponType;
-  targetRole?: CouponTargetRole;
-  targetIds?: string[];
-  discountType: "percentage" | "flat";
-  discountValue: number;
-  usageLimit: number; // 0 = unlimited
-  usageCount: number;
-  status: CouponStatus;
-  validTill: string;
 };
 
 export const dashboardStats: DashboardStat[] = [
@@ -175,29 +163,3 @@ export const ordersSeed: OrderRow[] = [
   },
 ];
 
-export const couponsSeed: CouponRow[] = [
-  {
-    id: "c1",
-    code: "SPRING10",
-    type: "global",
-    discountType: "percentage",
-    discountValue: 10,
-    usageLimit: 0,
-    usageCount: 0,
-    status: "active",
-    validTill: "2026-04-15",
-  },
-  {
-    id: "c2",
-    code: "DISTRO25",
-    type: "targeted",
-    targetRole: "distributor",
-    targetIds: [],
-    discountType: "flat",
-    discountValue: 25,
-    usageLimit: 50,
-    usageCount: 3,
-    status: "inactive",
-    validTill: "2026-05-01",
-  },
-];

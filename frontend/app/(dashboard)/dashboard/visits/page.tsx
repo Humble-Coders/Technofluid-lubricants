@@ -13,6 +13,7 @@ import { Table, TableBody, TD, TH, TableHead } from "@/components/ui/table";
 import { useAuth } from "@/lib/useAuth";
 import { USER_ROLES } from "@/lib/constants";
 import { useAdminLogVisits } from "@/lib/useAdminLogVisits";
+import { useSalespersons } from "@/lib/useSalespersons";
 import type { LogVisit } from "@/types/visit";
 
 function toMillis(value: LogVisit["createdAt"]): number {
@@ -67,8 +68,11 @@ export default function DashboardVisitsPage() {
     }
   }, [userData, loading, router]);
 
+  // Every salesperson on the team, plus anyone who logged a visit (even if since removed).
+  const { salespersons } = useSalespersons();
   const salespersonOptions = useMemo(() => {
     const seen = new Map<string, string>();
+    salespersons.forEach((s) => seen.set(s.id, s.name || s.id));
 
     visits.forEach((visit) => {
       if (!visit.salespersonId) return;
@@ -84,7 +88,7 @@ export default function DashboardVisitsPage() {
         .map(([value, label]) => ({ label, value }))
         .sort((a, b) => a.label.localeCompare(b.label)),
     ];
-  }, [visits]);
+  }, [visits, salespersons]);
 
   const filteredVisits = useMemo(() => {
     const query = search.trim().toLowerCase();

@@ -1,6 +1,7 @@
 import * as admin from "firebase-admin";
+import {onCall} from "../logging/log";
 import {FieldValue} from "firebase-admin/firestore";
-import {onCall, HttpsError} from "firebase-functions/v2/https";
+import {HttpsError} from "firebase-functions/v2/https";
 
 import {assertWithinChangeWindow, requireRight} from "../auth/rights";
 import {MAIN_COMPANY_ID} from "../companies/companyModel";
@@ -9,6 +10,7 @@ import {MONEY_ENTRIES, REGISTERS} from "../money/moneyModel";
 import {MOVEMENTS, requestId as parseRequestId} from "../stock/stockModel";
 import {prepareSale, readForSale, writeSale, type CarriedPayment} from "./createSale";
 import {SALES, SALE_REQUESTS, assertNoLiveEInvoice, bad} from "./saleModel";
+import {linkRecord, linkRequest, readOrderForLink, savedLink, writeOrderLink} from "./orderLink";
 
 /**
  * Change an invoice (Sharnya + Gaurav, 22 Dec 2026; the way Aromex does it — Ansh). Humble
@@ -76,8 +78,11 @@ export const editSale = onCall({region: "us-central1"}, async (request) => {
     return {registerId: id, kind: r!.kind === "BANK" ? "BANK" : "CASH", name: String(r!.name), amountPaise: received.get(id)!};
   });
 
+  // An invoice made from an order's dispatch stays linked to it: the new one takes the link.
+  const oldLink = savedLink(old!.fromOrder);
+  const withLink = oldLink && !input!.fromOrder ? {...input!, fromOrder: linkRequest(oldLink)} : input!;
   // Price the new invoice once to know its total, then move up to that much across.
-  const dry = await prepareSale(db, caller, {...input, payments: []});
+  const dry = await prepareSale(db, caller, {...withLink, payments: []}, [], saleId);
   // Billed to someone else now → their money doesn't follow: it stays as the old customer's credit.
   const sameCustomer = dry.customerId === String(old!.customer?.entityId ?? "");
   let room = sameCustomer ? dry.priced.totals.grandTotalPaise : 0;
@@ -87,7 +92,7 @@ export const editSale = onCall({region: "us-central1"}, async (request) => {
     if (take > 0) carried.push({...g, amountPaise: take});
     room -= take;
   }
-  const prepared = await prepareSale(db, caller, input, carried);
+  const prepared = await prepareSale(db, caller, withLink, carried, saleId);
   // Given back on the old invoice: what moves across — and, for a walk-in buyer, the rest too
   // (they get it back); a customer's extra stays with them as credit.
   const refunds = (sameCustomer && prepared.isWalkIn ? got : carried).map((g) => ({...g, hlTxnId: null}));
@@ -100,11 +105,13 @@ export const editSale = onCall({region: "us-central1"}, async (request) => {
     checkChangeable(o, saleId);
     const moves = (await Promise.all(((o!.stockMovementIds ?? []) as string[]).map((id) => tx.get(db.collection(MOVEMENTS).doc(id))))).map((s) => s.data());
     const reads = await readForSale(tx, db, prepared, moves.map((m) => String(m?.itemId ?? "")).filter(Boolean));
+    const link = prepared.orderLink ? await readOrderForLink(tx, db, linkRecord(prepared.orderLink), saleId) : null;
 
     // ── All reads done; now writes. ──
     const now = FieldValue.serverTimestamp();
     const by = {uid: caller.uid, name: caller.name};
-    const result = writeSale(tx, db, prepared, reads, caller, newRef, {replaces: {saleId, invoiceNo: o!.invoiceNo, reason}});
+    const result = writeSale(tx, db, prepared, reads, caller, newRef, {replaces: {saleId, invoiceNo: o!.invoiceNo, reason}, ...(prepared.orderLink ? {fromOrder: linkRecord(prepared.orderLink)} : {})});
+    if (link && prepared.orderLink) writeOrderLink(tx, link, linkRecord(prepared.orderLink), {saleId: newRef.id, invoiceNo: result.invoiceNo});
     const day = String(o!.invoiceDate);
     moves.forEach((m, i) => {
       if (!m) return;

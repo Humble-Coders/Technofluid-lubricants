@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PhoneInput } from "@/components/ui/PhoneInput";
+import { GSTIN_ERROR, MOBILE_ERROR, PINCODE_ERROR, isValidGstin, isValidMobile, isValidPincode, mobileDigits } from "@/lib/validation/contact";
 import { Modal } from "@/components/ui/modal";
 import { useProducts } from "@/lib/useProducts";
 import { DISTRIBUTOR_TYPE_CATEGORIES } from "@/lib/constants";
@@ -16,6 +18,7 @@ export type EditDistributorFields = {
   phone: string;
   gstNumber?: string;
   address?: string;
+  pincode?: string;
   assignedProducts?: AssignedProduct[];
 };
 
@@ -39,6 +42,7 @@ export function EditDistributorModal({
   const [phone, setPhone] = useState(initial.phone);
   const [gstNumber, setGstNumber] = useState(initial.gstNumber ?? "");
   const [address, setAddress] = useState(initial.address ?? "");
+  const [pincode, setPincode] = useState(initial.pincode ?? "");
   const [assignedProducts, setAssignedProducts] = useState<AssignedProduct[]>(
     initial.assignedProducts ?? [],
   );
@@ -63,20 +67,30 @@ export function EditDistributorModal({
       setPhone(initial.phone);
       setGstNumber(initial.gstNumber ?? "");
       setAddress(initial.address ?? "");
+      setPincode(initial.pincode ?? "");
       setAssignedProducts(initial.assignedProducts ?? []);
       setErrors({});
     }
   }, [open, initial]);
 
+  // Save is enabled only once something really differs from what is saved.
+  const sameProducts = (a: AssignedProduct[], b: AssignedProduct[]) =>
+    a.length === b.length && a.every((x) => b.some((y) => y.productId === x.productId));
+  const changed =
+    name.trim() !== initial.name.trim() ||
+    mobileDigits(phone) !== mobileDigits(initial.phone) ||
+    gstNumber.trim() !== (initial.gstNumber ?? "").trim() ||
+    address.trim() !== (initial.address ?? "").trim() ||
+    pincode.trim() !== (initial.pincode ?? "").trim() ||
+    !sameProducts(assignedProducts, initial.assignedProducts ?? []);
+
   const validate = (): boolean => {
     const next: Record<string, string> = {};
     if (!name.trim()) next.name = "Name is required.";
-    const phoneClean = phone.trim();
-    if (!phoneClean) {
-      next.phone = "Phone is required.";
-    } else if (!/^[+\d\s\-()]{7,15}$/.test(phoneClean)) {
-      next.phone = "Enter a valid phone number.";
-    }
+    if (!phone.trim()) next.phone = "Mobile number is required.";
+    else if (!isValidMobile(phone)) next.phone = MOBILE_ERROR;
+    if (gstNumber.trim() && !isValidGstin(gstNumber)) next.gstin = GSTIN_ERROR;
+    if (pincode.trim() && !isValidPincode(pincode)) next.pincode = PINCODE_ERROR;
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -100,9 +114,10 @@ export function EditDistributorModal({
     try {
       const fields: EditDistributorFields = {
         name: name.trim(),
-        phone: phone.trim(),
+        phone: mobileDigits(phone),
         gstNumber: gstNumber.trim() || undefined,
         address: address.trim() || undefined,
+        pincode: pincode.trim(),
         assignedProducts: assignedProducts.length > 0 ? assignedProducts : undefined,
       };
 
@@ -131,7 +146,7 @@ export function EditDistributorModal({
           <Button variant="secondary" onClick={onClose} disabled={isLoading}>
             Cancel
           </Button>
-          <Button onClick={handleSave} disabled={isLoading}>
+          <Button onClick={handleSave} disabled={isLoading || !changed} title={changed ? undefined : "Nothing changed yet"}>
             {isLoading ? "Saving..." : "Save Changes"}
           </Button>
         </>
@@ -157,12 +172,12 @@ export function EditDistributorModal({
             error={errors.name}
             disabled={isLoading}
           />
-          <Input
+          <PhoneInput
             id="edit-dist-phone"
-            label="Phone"
+            label="Mobile number"
             value={phone}
-            onChange={(e) => {
-              setPhone(e.target.value);
+            onChange={(v) => {
+              setPhone(v);
               setErrors((p) => ({ ...p, phone: undefined }));
             }}
             error={errors.phone}
@@ -175,11 +190,32 @@ export function EditDistributorModal({
           gstNumber={gstNumber}
           firmName={name}
           address={address}
-          onGstChange={setGstNumber}
+          onGstChange={(v) => {
+            setGstNumber(v);
+            setErrors((p) => ({ ...p, gstin: undefined }));
+          }}
           onNameChange={setName}
           onAddressChange={setAddress}
+          gstError={errors.gstin}
           disabled={isLoading}
         />
+
+        <div className="max-w-xs">
+          <Input
+            id="edit-dist-pincode"
+            label="PIN code"
+            value={pincode}
+            onChange={(e) => {
+              setPincode(e.target.value.replace(/\D/g, "").slice(0, 6));
+              setErrors((p) => ({ ...p, pincode: undefined }));
+            }}
+            inputMode="numeric"
+            maxLength={6}
+            placeholder="132001"
+            error={errors.pincode}
+            disabled={isLoading}
+          />
+        </div>
 
         {/* Assigned products */}
         {filteredProducts.length > 0 && (

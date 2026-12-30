@@ -1,6 +1,10 @@
 // File: frontend/app/(dashboard)/distributor/page.tsx
 "use client";
 
+import { useEffect, useState } from "react";
+import { subscribePointBalance, type PointBalance } from "@/lib/services/pointsService";
+import { formatPaise, formatRupees } from "@/lib/format";
+import { orderStatusKey, orderStatusLabel, orderStatusTone } from "@/lib/orderStatus";
 import Link from "next/link";
 import { useAuth } from "@/lib/useAuth";
 import { useDistributorOrders } from "@/lib/useDistributorOrders";
@@ -29,27 +33,15 @@ function formatDate(value: Order["createdAt"]): string {
   });
 }
 
-function getStatusVariant(status: string) {
-  switch (status) {
-    case "pending":
-      return "pending" as const;
-    case "approved":
-      return "approved" as const;
-    case "dispatched":
-      return "info" as const;
-    case "delivered":
-      return "success" as const;
-    default:
-      return "secondary" as const;
-  }
-}
 
 export default function DistributorDashboardPage() {
   const { userData } = useAuth();
   const { orders, loading } = useDistributorOrders(userData?.uid ?? null);
+  const [points, setPoints] = useState<PointBalance | null>(null);
+  useEffect(() => (userData?.uid ? subscribePointBalance(userData.uid, setPoints) : undefined), [userData?.uid]);
 
-  const pendingOrders = orders.filter((o) => o.status === "pending");
-  const deliveredOrders = orders.filter((o) => o.status === "delivered");
+  const pendingOrders = orders.filter((o) => orderStatusKey(o.status) === "pending");
+  const deliveredOrders = orders.filter((o) => orderStatusKey(o.status) === "delivered");
   const totalValue = orders.reduce((sum, o) => sum + o.totalAmount, 0);
 
   const recentOrders = [...orders]
@@ -75,20 +67,29 @@ export default function DistributorDashboardPage() {
     },
     {
       id: "delivered",
-      label: "Delivered",
+      label: "Received",
       value: loading ? "—" : deliveredOrders.length.toString(),
       accent: "bg-success/10 text-success",
     },
     {
       id: "value",
       label: "Total Order Value",
-      value: loading ? "—" : `₹${totalValue.toLocaleString()}`,
+      value: loading ? "—" : formatRupees(totalValue),
       accent: "bg-info/10 text-info",
     },
   ];
 
   return (
     <section className="space-y-6">
+      {/* Points for patience (30 Dec 2026): earned when goods are received. */}
+      <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-brandOrange/20 bg-brandOrange/5 px-5 py-4">
+        <div>
+          <p className="text-xs font-medium text-textSecondary">Your points</p>
+          <p className="text-3xl font-bold text-textPrimary">{points ? points.points.toLocaleString("en-IN") : "—"}</p>
+        </div>
+        <p className="text-sm text-textSecondary">Per pack received: Regular 2 · Urgent 1 · Very urgent 0</p>
+      </div>
+
       {/* Welcome */}
       <div>
         <h2 className="text-2xl font-semibold tracking-tight text-textPrimary">
@@ -147,11 +148,9 @@ export default function DistributorDashboardPage() {
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">
                     <span className="text-sm font-semibold text-textPrimary">
-                      ₹{order.totalAmount.toLocaleString()}
+                      {typeof order.totalPaise === "number" ? formatPaise(order.totalPaise) : formatRupees(order.totalAmount)}
                     </span>
-                    <Badge variant={getStatusVariant(order.status)}>
-                      {order.status}
-                    </Badge>
+                    <Badge variant={orderStatusTone(order.status)}>{orderStatusLabel(order.status)}</Badge>
                   </div>
                 </div>
               ))

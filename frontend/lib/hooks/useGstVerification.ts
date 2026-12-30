@@ -1,5 +1,6 @@
 "use client";
 
+import { logError } from "@/lib/log";
 import { useCallback, useReducer } from "react";
 import { verifyGstNumber } from "@/lib/services/gstVerificationService";
 import { saveFirmGstData } from "@/lib/services/firmService";
@@ -55,7 +56,7 @@ export function useGstVerification(): UseGstVerificationReturn {
         dispatch({ type: "SUCCESS", payload: data });
         // Persist to Firestore in the background — doesn't block the UI
         saveFirmGstData(data).catch((err) =>
-          console.error("Failed to save GST data to Firestore:", err)
+          logError("Failed to save GST data to Firestore:", err)
         );
         return data;
       } catch (err) {

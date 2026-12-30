@@ -1,6 +1,7 @@
 // File: frontend/lib/useDistributors.ts
 "use client";
 
+import { logError } from "@/lib/log";
 import { useEffect, useState } from "react";
 
 import { sendPasswordResetEmail } from "firebase/auth";
@@ -34,6 +35,7 @@ export function useDistributors() {
             phone: row.phone || "",
             email: row.email || "",
             address: row.address || "",
+            pincode: row.pincode || "",
             gstNumber: row.gstNumber || "",
             distributorType: row.distributorType,
             territory: row.territory,
@@ -48,7 +50,7 @@ export function useDistributors() {
           setError(null);
           setLoading(false);
         } catch (err) {
-          console.error("Error processing distributors:", err);
+          logError("Error processing distributors:", err);
           setError(
             err instanceof Error
               ? err.message
@@ -58,7 +60,7 @@ export function useDistributors() {
         }
       },
       (err) => {
-        console.error("Error listening to distributors:", err);
+        logError("Error listening to distributors:", err);
         setError(
           err instanceof Error ? err.message : "Failed to fetch distributors",
         );
@@ -83,7 +85,7 @@ export function useDistributors() {
         await approveDistributor(distributorId);
       }
     } catch (err) {
-      console.error("Error approving distributor:", err);
+      logError("Error approving distributor:", err);
       throw err;
     }
   };
@@ -103,7 +105,7 @@ export function useDistributors() {
         contactInfo: newDistributor.contactInfo,
       } as DistributorRow;
     } catch (err) {
-      console.error("Error creating distributor:", err);
+      logError("Error creating distributor:", err);
       throw err;
     }
   };
@@ -115,6 +117,7 @@ export function useDistributors() {
       phone?: string;
       gstNumber?: string;
       address?: string;
+      pincode?: string;
       assignedProducts?: AssignedProduct[];
       distributorType?: DistributorType;
       territory?: Territory;
@@ -123,7 +126,7 @@ export function useDistributors() {
     try {
       await updateDistributor(id, fields);
     } catch (err) {
-      console.error("Error updating distributor:", err);
+      logError("Error updating distributor:", err);
       throw err;
     }
   };
@@ -139,7 +142,7 @@ export function useDistributors() {
         await deleteUser({ uid: id });
       }
     } catch (err) {
-      console.error("Error deleting distributor:", err);
+      logError("Error deleting distributor:", err);
       throw err;
     }
   };

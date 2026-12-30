@@ -1,5 +1,5 @@
 import * as admin from "firebase-admin";
-import {onCall} from "firebase-functions/v2/https";
+import {onCall} from "../logging/log";
 
 import {requireRight} from "../auth/rights";
 import {parseJournalLines, readJournalItems, writeJournal} from "./journalWriter";

@@ -1,6 +1,7 @@
 // File: frontend/lib/hooks/useContactForm.ts
 "use client";
 
+import { MOBILE_ERROR, isValidMobile } from "@/lib/validation/contact";
 import { useState } from "react";
 import {
   submitContactMessage,
@@ -22,8 +23,8 @@ export function validateContactInput(
   if (input.name.trim().length < 2) {
     errors.name = "Please enter your name.";
   }
-  if (!/^[0-9+\-() ]{7,15}$/.test(input.phone.trim())) {
-    errors.phone = "Please enter a valid phone number.";
+  if (!isValidMobile(input.phone)) {
+    errors.phone = MOBILE_ERROR;
   }
   if (input.message.trim().length < 5) {
     errors.message = "Please write a short message.";

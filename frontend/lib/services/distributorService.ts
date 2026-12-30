@@ -1,7 +1,7 @@
 // File: frontend/lib/services/distributorService.ts
+import { logError } from "@/lib/log";
 import {
   collection,
-  deleteDoc,
   doc,
   getDocs,
   onSnapshot,
@@ -30,6 +30,7 @@ function mapDistributor(docSnap: QueryDocumentSnapshot): Distributor {
     email: data.email ? String(data.email) : "",
     phone: data.phone ? String(data.phone) : "",
     address: data.address ? String(data.address) : "",
+    pincode: data.pincode ? String(data.pincode) : undefined,
     gstNumber: data.gstNumber ? String(data.gstNumber) : undefined,
     serviceArea: data.serviceArea ? String(data.serviceArea) : undefined,
     productCategories: Array.isArray(data.productCategories) ? data.productCategories : [],
@@ -80,6 +81,7 @@ export async function updateDistributor(
     phone?: string;
     gstNumber?: string;
     address?: string;
+    pincode?: string;
     assignedProducts?: AssignedProduct[];
     distributorType?: DistributorType;
     territory?: Territory;
@@ -97,6 +99,7 @@ export async function updateDistributor(
   }
   if (fields.gstNumber !== undefined) payload.gstNumber = fields.gstNumber;
   if (fields.address !== undefined) payload.address = fields.address;
+  if (fields.pincode !== undefined) payload.pincode = fields.pincode;
   if (fields.assignedProducts !== undefined) payload.assignedProducts = fields.assignedProducts;
   if (fields.distributorType !== undefined) payload.distributorType = fields.distributorType;
   if (fields.territory !== undefined) payload.territory = fields.territory;
@@ -110,6 +113,7 @@ export async function approveDistributor(uid: string, approvedBy?: string) {
   const distributorRef = doc(db, COLLECTIONS.DISTRIBUTORS, uid);
   batch.update(distributorRef, {
     status: USER_STATUS.APPROVED,
+    isActive: true,
     approvedBy: approvedBy ?? null,
     approvedAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -118,6 +122,7 @@ export async function approveDistributor(uid: string, approvedBy?: string) {
   const userRef = doc(db, COLLECTIONS.USERS, uid);
   batch.update(userRef, {
     status: USER_STATUS.APPROVED,
+    isActive: true,
     approvedBy: approvedBy ?? null,
     approvedAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -138,6 +143,7 @@ export async function createDistributorInFirestore(
     email: input.email,
     ...(input.gstNumber ? { gstNumber: input.gstNumber } : {}),
     ...(input.address ? { address: input.address } : {}),
+    ...(input.pincode ? { pincode: input.pincode } : {}),
     ...(input.assignedProducts?.length ? { assignedProducts: input.assignedProducts } : {}),
     ...(input.distributorType ? { distributorType: input.distributorType } : {}),
     ...(input.territory?.states.length ? { territory: input.territory } : {}),
@@ -161,7 +167,7 @@ export async function createDistributorInFirestore(
       await saveDistributorFirmDataNoGst(input.name, input.address);
     }
   } catch (err) {
-    console.error("Failed to save firm data for distributor:", err);
+    logError("Failed to save firm data for distributor:", err);
   }
 
   return {

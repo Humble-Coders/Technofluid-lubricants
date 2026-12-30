@@ -1,3 +1,5 @@
+import { logError } from "@/lib/log";
+
 export type GstLookupResult = {
   gstNumber: string;
   firmName: string;
@@ -47,7 +49,7 @@ export async function lookupGstNumber(
     // For testing - return null if not found (user can enter manually)
     return null;
   } catch (error) {
-    console.error("Error looking up GST:", error);
+    logError("Error looking up GST:", error);
     return null;
   }
 }

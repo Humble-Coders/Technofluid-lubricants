@@ -1,6 +1,7 @@
 // File: frontend/app/(dashboard)/admin/salespersons/page.tsx
 "use client";
 
+import { logError } from "@/lib/log";
 import { useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -69,7 +70,7 @@ export default function SalespersonsPage() {
       setErrorMessage(null);
       setIsCreateOpen(false);
     } catch (err) {
-      console.error("Failed to create salesperson");
+      logError("Failed to create salesperson");
     }
   };
 

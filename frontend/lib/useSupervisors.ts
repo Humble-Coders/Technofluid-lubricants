@@ -1,6 +1,7 @@
 // File: frontend/lib/useSupervisors.ts
 "use client";
 
+import { logError } from "@/lib/log";
 import { useEffect, useState } from "react";
 
 import type { SupervisorRow } from "@/app/(dashboard)/admin/_data/mockData";
@@ -56,7 +57,7 @@ export function useSupervisors() {
           setError(null);
           setLoading(false);
         } catch (err) {
-          console.error("Error processing supervisors:", err);
+          logError("Error processing supervisors:", err);
           setError(
             err instanceof Error
               ? err.message
@@ -66,7 +67,7 @@ export function useSupervisors() {
         }
       },
       (err) => {
-        console.error("Error listening to supervisors:", err);
+        logError("Error listening to supervisors:", err);
         setError(
           err instanceof Error ? err.message : "Failed to fetch supervisors",
         );
@@ -81,7 +82,7 @@ export function useSupervisors() {
     try {
       await approveUser(supervisorId);
     } catch (err) {
-      console.error("Error approving supervisor:", err);
+      logError("Error approving supervisor:", err);
       throw err;
     }
   };
@@ -105,7 +106,7 @@ export function useSupervisors() {
         createdAt: new Date().toISOString().slice(0, 10),
       } as SupervisorRow;
     } catch (err) {
-      console.error("Error creating supervisor:", err);
+      logError("Error creating supervisor:", err);
       throw err;
     }
   };
@@ -117,7 +118,7 @@ export function useSupervisors() {
     try {
       await updateUser(id, fields);
     } catch (err) {
-      console.error("Error updating supervisor:", err);
+      logError("Error updating supervisor:", err);
       throw err;
     }
   };
@@ -126,7 +127,7 @@ export function useSupervisors() {
     try {
       await deleteUser({ uid: id });
     } catch (err) {
-      console.error("Error deleting supervisor:", err);
+      logError("Error deleting supervisor:", err);
       throw err;
     }
   };

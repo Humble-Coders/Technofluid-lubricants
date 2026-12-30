@@ -1,6 +1,7 @@
 // File: frontend/lib/useVisits.ts
 "use client";
 
+import { logError } from "@/lib/log";
 import { useEffect, useState } from "react";
 
 import type { Visit } from "@/types/visit";
@@ -32,7 +33,7 @@ export function useVisits(salespersonId: string | null) {
         setLoading(false);
       },
       (err) => {
-        console.error("Error listening to visits:", err);
+        logError("Error listening to visits:", err);
         setError(err instanceof Error ? err.message : "Failed to fetch visits");
         setLoading(false);
       },
@@ -55,7 +56,7 @@ export function useVisits(salespersonId: string | null) {
       );
       return newVisit;
     } catch (err) {
-      console.error("Error creating visit:", err);
+      logError("Error creating visit:", err);
       throw err;
     }
   };
@@ -64,7 +65,7 @@ export function useVisits(salespersonId: string | null) {
     try {
       await updateVisitInFirestore(visitId, input);
     } catch (err) {
-      console.error("Error updating visit:", err);
+      logError("Error updating visit:", err);
       throw err;
     }
   };
@@ -73,7 +74,7 @@ export function useVisits(salespersonId: string | null) {
     try {
       await deleteVisitInFirestore(visitId);
     } catch (err) {
-      console.error("Error deleting visit:", err);
+      logError("Error deleting visit:", err);
       throw err;
     }
   };

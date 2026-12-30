@@ -1,5 +1,6 @@
 "use client";
 
+import { logError } from "@/lib/log";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Product } from "@/types/product";
@@ -168,7 +169,7 @@ export function RelatedFirmCard({
           onPrioritiesChange(index, priorities.monthly, priorities.annually);
         }
       } catch (err) {
-        console.error("Error loading priorities for address:", err);
+        logError("Error loading priorities for address:", err);
       }
     }
   };

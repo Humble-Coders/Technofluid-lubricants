@@ -3,7 +3,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Product } from "@/types/product";
-import { MOCK_PRODUCTS } from "@/lib/mockProducts";
 
 type ProductSelectProps = {
   id: string;
@@ -32,7 +31,7 @@ export function ProductSelect({
   const [query, setQuery] = useState(productName);
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
-  const availableProducts = products.length > 0 ? products : MOCK_PRODUCTS;
+  const availableProducts = products;
 
   // Sync input text when the parent updates productName (e.g. on reset)
   useEffect(() => {

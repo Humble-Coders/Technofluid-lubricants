@@ -1,5 +1,7 @@
 import * as admin from "firebase-admin";
-import { onCall, HttpsError } from "firebase-functions/v2/https";
+import {FieldValue} from "firebase-admin/firestore";
+import {onCall} from "../logging/log";
+import {HttpsError} from "firebase-functions/v2/https";
 
 /**
  * Approves a salesperson-created distributor:
@@ -67,7 +69,7 @@ export const approveDistributorCallable = onCall(
       throw new HttpsError("internal", error.message);
     }
 
-    const now = admin.firestore.FieldValue.serverTimestamp();
+    const now = FieldValue.serverTimestamp();
     const batch = admin.firestore().batch();
 
     const distName: string = distributorData.name ?? "";

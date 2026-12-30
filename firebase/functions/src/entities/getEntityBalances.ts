@@ -1,4 +1,5 @@
-import {onCall, HttpsError} from "firebase-functions/v2/https";
+import {HttpsError} from "firebase-functions/v2/https";
+import {onCall} from "../logging/log";
 
 import {requireRight} from "../auth/rights";
 import {getHlClient, HL_SECRETS} from "../ledger/getHlClient";

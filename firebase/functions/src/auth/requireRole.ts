@@ -1,4 +1,5 @@
 import * as admin from "firebase-admin";
+import {logger} from "firebase-functions/v2";
 import {HttpsError, type CallableRequest} from "firebase-functions/v2/https";
 
 export type StaffRole =
@@ -6,7 +7,8 @@ export type StaffRole =
   | "accounts"
   | "supervisor"
   | "salesperson"
-  | "distributor";
+  | "distributor"
+  | "dealer";
 
 export interface Caller {
   uid: string;
@@ -43,6 +45,7 @@ export async function requireRole(
     user.status === "approved" &&
     (roles as readonly string[]).includes(user.role);
   if (!allowed) {
+    logger.warn("access refused (role)", {kind: "access", fn: process.env.FUNCTION_TARGET ?? null, uid: request.auth.uid, role: user?.role ?? null, status: user?.status ?? null, isActive: user?.isActive ?? null, deleted: user?.deleted ?? null, needed: roles});
     throw new HttpsError(
       "permission-denied",
       "You don't have permission to do this.",

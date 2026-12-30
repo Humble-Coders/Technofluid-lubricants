@@ -1,6 +1,7 @@
 // File: frontend/app/(dashboard)/admin/supervisors/page.tsx
 "use client";
 
+import { logError } from "@/lib/log";
 import { useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -68,7 +69,7 @@ export default function SupervisorsPage() {
       await createSupervisorAction(supervisorData);
       setIsCreateOpen(false);
     } catch (err) {
-      console.error("Failed to create supervisor:", err);
+      logError("Failed to create supervisor:", err);
     }
   };
 

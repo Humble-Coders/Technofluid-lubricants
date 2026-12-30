@@ -31,6 +31,8 @@ import {
 import { useStaff } from "@/features/auth/session";
 import { useEntities, useEntityBalances } from "@/hooks/useEntities";
 import { useMoneyEntries, useMoneyEntry, useRegisterBalances, useRegisters } from "@/hooks/useMoney";
+import { usePurchases } from "@/hooks/usePurchases";
+import { useSales } from "@/hooks/useSales";
 import { retryMoneyEntrySync, reverseMoneyEntry, type MoneyEntryRow } from "@/services/moneyService";
 import { MoneyEntryPanel } from "./MoneyEntryPanel";
 import { amountClass, amountSign, CorrectionDialog } from "./MoneyForms";
@@ -65,6 +67,22 @@ export function dayLabel(ymd: string): string {
 type Sort = { key: "date" | "amount"; dir: "asc" | "desc" };
 
 /** Everything a search can find in a row: both sides, the note, the bill / invoice and the amount (as typed or as shown). */
+/**
+ * A payment taken on an invoice or a supplier's bill (Sharnya, 29 Dec 2026): listed here with the
+ * other money so cash and bank movements are all in one place. It lives on the invoice or bill,
+ * so it opens there and is changed there (never reversed from this list).
+ */
+type DocLink = { kind: "sale" | "purchase"; id: string; cancelled: boolean };
+type Row = MoneyEntryRow & { doc?: DocLink };
+
+function docRow(id: string, doc: DocLink, from: MoneyAccountRef, to: MoneyAccountRef, amountPaise: number, day: string, extra: Partial<MoneyEntryRow>): Row {
+  return {
+    id, from, to, amountPaise, businessDay: day, note: null, isCorrection: false, gst: null,
+    reversesEntryId: null, reversedByEntryId: null, saleId: null, invoiceNo: null, purchaseId: null, purchaseRef: null,
+    syncStatus: "SYNCED", hlSyncError: null, createdBy: "", createdAt: null, hlTxnId: null, doc, ...extra,
+  };
+}
+
 function haystack(e: MoneyEntryRow): string {
   const shown = formatINR(e.amountPaise);
   return [sideName(e.from), sideName(e.to), e.note ?? "", e.invoiceNo ?? "", e.purchaseRef ?? "", e.gst?.billNo ?? "", e.gst?.supplier.name ?? "", shown, shown.replace(/[₹,]/g, ""), String(e.amountPaise / 100)]
@@ -96,6 +114,43 @@ export function MoneyScreen() {
   /** Only entries in or out of this cash / bank account ("" = all). */
   const [account, setAccount] = useState("");
   const entries = useMoneyEntries(from, to);
+  // Payments taken on invoices and bills in these dates. A login that can't see sales or
+  // purchases gets none (the rules refuse; nothing breaks).
+  const sales = useSales(from, to);
+  const purchases = usePurchases(from, to);
+  const docRows = useMemo<Row[]>(() => {
+    const out: Row[] = [];
+    if (sales.status === "ready") {
+      for (const sale of sales.data) {
+        // A payment carried over from a changed invoice is counted on the invoice it was taken on.
+        sale.payments.forEach((p, i) => {
+          if (p.carried) return;
+          out.push(
+            docRow(`sale-${sale.id}-${i}`, { kind: "sale", id: sale.id, cancelled: sale.status === "CANCELLED" }, { kind: "PARTY", entityId: sale.customer.entityId, name: sale.customer.name }, { kind: p.kind, registerId: p.registerId, name: p.name }, p.amountPaise, sale.invoiceDate, {
+              saleId: sale.id,
+              invoiceNo: sale.invoiceNo,
+              hlTxnId: p.hlTxnId,
+            }),
+          );
+        });
+      }
+    }
+    if (purchases.status === "ready") {
+      for (const bill of purchases.data) {
+        bill.payments.forEach((p, i) => {
+          if (p.carried) return;
+          out.push(
+            docRow(`purchase-${bill.id}-${i}`, { kind: "purchase", id: bill.id, cancelled: bill.status === "CANCELLED" }, { kind: p.kind, registerId: p.registerId, name: p.name }, { kind: "PARTY", entityId: bill.supplier.entityId, name: bill.supplier.name }, p.amountPaise, bill.billDate, {
+              purchaseId: bill.id,
+              purchaseRef: bill.billNo,
+              hlTxnId: p.hlTxnId,
+            }),
+          );
+        });
+      }
+    }
+    return out;
+  }, [sales, purchases]);
   const [search, setSearch] = useState("");
   const [accounting, setAccounting] = useState(false);
   const [sort, setSort] = useState<Sort>({ key: "date", dir: "desc" });
@@ -140,8 +195,9 @@ export function MoneyScreen() {
   const kept = useRef<{ key: string; rows: MoneyEntryRow[] } | null>(null);
   const rangeKey = `${from}|${to}`;
   if (entries.status === "ready") kept.current = { key: rangeKey, rows: entries.data };
-  const loaded =
+  const loadedEntries =
     entries.status === "ready" ? entries.data : kept.current && (entries.status === "loading" || kept.current.key === rangeKey) ? kept.current.rows : null;
+  const loaded: Row[] | null = loadedEntries ? [...loadedEntries, ...docRows] : null;
 
   const rows = useMemo(() => {
     if (!loaded) return [];
@@ -336,7 +392,7 @@ function MoneyTable({
   sort,
   onSort,
 }: {
-  rows: MoneyEntryRow[];
+  rows: Row[];
   isAdmin: boolean;
   canManage: boolean;
   accounting: boolean;
@@ -345,6 +401,7 @@ function MoneyTable({
 }) {
   const [reversing, setReversing] = useState<MoneyEntryRow | null>(null);
   const [opened, setOpened] = useState<MoneyEntryRow | null>(null);
+  const navigate = useNavigate();
   return (
     <>
       <table className={clsx(tableClass.table, "table-fixed")}>
@@ -364,15 +421,24 @@ function MoneyTable({
         <tbody>
           {rows.map((e) => {
             const dir = moneyDirection(e);
-            const struck = !accounting && isCancelled(e, e.mirrorStatus);
+            const struck = e.doc ? e.doc.cancelled : !accounting && isCancelled(e, e.mirrorStatus);
             const state = reversalState(e, e.mirrorStatus);
-            const badge = e.reversesEntryId ? <Badge>Reversal</Badge> : e.reversedByEntryId && (accounting || state !== "done") ? <ReversedBadge entry={e} /> : null;
+            const badge = e.doc ? (
+              <Badge tone="info" title={e.doc.cancelled ? "The invoice or bill was cancelled" : "Taken when the invoice or bill was saved; open it to see or change"}>
+                {e.doc.kind === "sale" ? (e.doc.cancelled ? "Invoice cancelled" : "On invoice") : e.doc.cancelled ? "Bill cancelled" : "On bill"}
+              </Badge>
+            ) : e.reversesEntryId ? (
+              <Badge>Reversal</Badge>
+            ) : e.reversedByEntryId && (accounting || state !== "done") ? (
+              <ReversedBadge entry={e} />
+            ) : null;
             const from = sideName(e.from);
             const to = sideName(e.to);
             const note = noteText(e);
-            const why = cannotReverse(e, isAdmin);
+            const why = e.doc ? `Change it on the ${e.doc.kind === "sale" ? "invoice" : "bill"}` : cannotReverse(e, isAdmin);
+            const doc = e.doc;
             return (
-              <Tr key={e.id} onOpen={() => setOpened(e)}>
+              <Tr key={e.id} onOpen={() => (doc ? navigate(doc.kind === "sale" ? `/sales/${doc.id}` : `/purchases/${doc.id}`) : setOpened(e))}>
                 <Td className={clsx("num whitespace-nowrap", struck ? "text-ink-subtle line-through" : "text-ink-muted")}>{dayLabel(e.businessDay)}</Td>
                 <th scope="row" className={clsx(tableClass.td, "text-left font-normal")}>
                   <span className="flex min-w-0 items-center gap-2">

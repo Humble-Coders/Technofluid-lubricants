@@ -1,4 +1,5 @@
 import clsx from "clsx";
+import { useWebsiteWaiting } from "@/features/approvals/WebsiteApprovals";
 import { ChevronsUpDown, Download, FlaskConical, LogOut, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, WifiOff } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
@@ -267,14 +268,15 @@ function Sidebar({
   );
 }
 
-/** Whoever approves requests: how many are waiting (shown on the Approvals row). */
+/** Whoever approves requests: how many are waiting (shown on the Approvals row), website sign-ups and orders included. */
 function useApprovalsWaiting(): number {
   const { access } = useStaff();
   const approves = access.rights.has("approvals");
   const pending = useRecipeRequests(approves ? { pending: true } : null);
   const runs = useProductionRequests(approves ? { pending: true } : null);
+  const web = useWebsiteWaiting(approves);
   if (!approves) return 0;
-  return (pending.status === "ready" ? pending.data.length : 0) + (runs.status === "ready" ? runs.data.length : 0);
+  return (pending.status === "ready" ? pending.data.length : 0) + (runs.status === "ready" ? runs.data.length : 0) + web.count;
 }
 
 /**

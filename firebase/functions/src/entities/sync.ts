@@ -1,5 +1,5 @@
 import * as admin from "firebase-admin";
-import {FieldValue} from "firebase-admin/firestore";
+import {FieldValue, Timestamp} from "firebase-admin/firestore";
 import {logger} from "firebase-functions/v2";
 
 import {platformRedelivers} from "../ledger/getHlClient";
@@ -165,7 +165,7 @@ export const backoffMinutes = (attempts: number) => Math.min(2 ** Math.max(attem
 export async function reconcileOnce(db: admin.firestore.Firestore, hl: HlClient, now = Date.now()) {
   if (hl.mode === "off") return {checked: 0, tried: 0, synced: 0, failed: 0, notConnected: true};
   const snap = await db.collection(ENTITIES).where("syncStatus", "in", ["PENDING", "FAILED"]).limit(400).get();
-  const ms = (t: unknown) => (t instanceof admin.firestore.Timestamp ? t.toMillis() : 0);
+  const ms = (t: unknown) => (t instanceof Timestamp ? t.toMillis() : 0);
   const due = snap.docs.filter((doc) => {
     const d = doc.data();
     if (d.deleted === true) return false;

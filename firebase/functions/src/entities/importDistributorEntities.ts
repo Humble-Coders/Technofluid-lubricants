@@ -1,18 +1,20 @@
 import * as admin from "firebase-admin";
+import {onCall} from "../logging/log";
 import {FieldValue} from "firebase-admin/firestore";
-import {onCall} from "firebase-functions/v2/https";
 
 import {requireRole} from "../auth/requireRole";
 import {actorOf} from "./common";
-import {ENTITIES, checkEntityInput, checkGstin, normalizePhone} from "./entityModel";
+import {ENTITIES} from "./entityModel";
+import {newCustomerDoc, planDistributorCustomer} from "./distributorCustomer";
 
 /**
  * Admin: make a customer for every approved, active website distributor that doesn't
  * have one yet (brief §4). Reads `distributors` only — nothing on the website changes.
  *
  *  - kinds customer; name, phone, email copied; the website's `gstNumber` becomes the
- *    GSTIN (if it's a valid one) and gives the state; the free-text address goes to line 1.
- *  - No GSTIN → the state is left empty and flagged "state needed" for Accounts.
+ *    GSTIN (if it's a valid one) and gives the state, else the territory's state; the
+ *    free-text address goes to line 1 (planDistributorCustomer, shared with approval).
+ *  - No GSTIN or territory → the state is left empty and flagged "state needed" for Accounts.
  *  - priceTier stays empty ("choose a price list") — Sales won't bill until it's set.
  *  - {dryRun: true} shows exactly what would happen and writes nothing. Re-running skips
  *    distributors that already have a customer.
@@ -55,70 +57,19 @@ export const importDistributorEntities = onCall({region: "us-central1"}, async (
       skipped.push({distributorId: doc.id, name, reason: "Already has a customer"});
       continue;
     }
-    const notes: string[] = [];
-    const phone = typeof d.phone === "string" ? normalizePhone(d.phone) : null;
-    if (d.phone && !phone) notes.push(`Phone "${d.phone}" left out (not a 10-digit number)`);
-    let gstin: string | null = null;
-    if (typeof d.gstNumber === "string" && d.gstNumber.trim()) {
-      const c = checkGstin(d.gstNumber);
-      if (c.valid) gstin = c.gstin;
-      else notes.push(`GSTIN "${d.gstNumber}" left out (${c.reason})`);
+    const plan = planDistributorCustomer(d, null);
+    if (!plan.ok) {
+      skipped.push({distributorId: doc.id, name, reason: plan.reason});
+      continue;
     }
+    const {gstin, notes} = plan;
     if (gstin && gstinOwner.has(gstin)) {
       skipped.push({distributorId: doc.id, name, reason: `GSTIN ${gstin} is already used by ${gstinOwner.get(gstin)}`});
       continue;
     }
-    const email = typeof d.email === "string" && d.email.trim() ? d.email.trim() : null;
-    const inputFor = (withEmail: string | null) => ({
-      name,
-      kinds: ["customer"],
-      phones: phone ? [phone] : [],
-      email: withEmail,
-      gstin,
-      address: {line1: typeof d.address === "string" ? d.address.slice(0, 300) : "", stateCode: gstin ? gstin.slice(0, 2) : null},
-      priceTier: null,
-      creditLimitPaise: null,
-      notes: null,
-    });
-    let check = checkEntityInput(inputFor(email), {allowMissingState: true});
-    // A bad email shouldn't stop the import — drop it and say so.
-    if (!check.ok && email && check.errors.every((e) => e.field === "email")) {
-      notes.push(`Email "${email}" left out (doesn't look right)`);
-      check = checkEntityInput(inputFor(null), {allowMissingState: true});
-    }
-    if (!check.ok) {
-      skipped.push({distributorId: doc.id, name, reason: check.errors.map((e) => e.message).join(" ")});
-      continue;
-    }
-    const v = check.value;
-    const stateFrom = v.address.stateCode ? "gstin" : "needed";
-    if (stateFrom === "needed") notes.push("State needed. No valid GSTIN to take it from");
-    notes.push("Price list not chosen yet");
-    planned.push({
-      distributorId: doc.id,
-      name: v.name,
-      stateFrom,
-      notes,
-      doc: {
-        ...v,
-        nameLower: v.name.toLowerCase(),
-        gstVerified: null,
-        distributorId: doc.id,
-        isWalkIn: false,
-        isActive: true,
-        deleted: false,
-        opening: null,
-        importNotes: notes,
-        syncStatus: "PENDING",
-        hlCustomerId: null,
-        hlAccountId: null,
-        hlSyncedAt: null,
-        hlSyncError: null,
-        syncAttempts: 0,
-        createdBy: by,
-        updatedBy: by,
-      },
-    });
+    const v = plan.input;
+    const stateFrom = plan.stateFrom === "needed" ? "needed" : "gstin";
+    planned.push({distributorId: doc.id, name: v.name, stateFrom, notes, doc: newCustomerDoc(doc.id, v, notes, by)});
     if (gstin) gstinOwner.set(gstin, v.name);
   }
 

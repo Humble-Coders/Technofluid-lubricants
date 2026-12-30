@@ -1,5 +1,5 @@
 import * as admin from "firebase-admin";
-import {onDocumentWritten} from "firebase-functions/v2/firestore";
+import {onDocumentWritten} from "../logging/log";
 
 import {getHlClient, HL_SECRETS} from "../ledger/getHlClient";
 import {hlProfileChanged} from "./entityModel";

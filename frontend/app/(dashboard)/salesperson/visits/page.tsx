@@ -1,6 +1,7 @@
 // File: frontend/app/(dashboard)/salesperson/visits/page.tsx
 "use client";
 
+import { logError } from "@/lib/log";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
@@ -79,7 +80,7 @@ export default function SalespersonVisitsPage() {
     } catch (err) {
       const errorMessage =
         err instanceof Error ? err.message : "Failed to delete visit";
-      console.error("Delete error:", errorMessage, err);
+      logError("Delete error:", errorMessage, err);
       setDeleteError(errorMessage);
       setIsDeleting(false);
     }

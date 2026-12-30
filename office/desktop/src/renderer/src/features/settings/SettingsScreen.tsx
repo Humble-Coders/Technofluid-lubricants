@@ -5,6 +5,7 @@ import { Banner, Button, Field, Input, LoadingState, Page, PageHeader, Section, 
 import { useCompany } from "@/hooks/useSales";
 import { saveCompanyProfile } from "@/services/saleService";
 import { EInvoiceSettings } from "./EInvoiceSettings";
+import { GstSettings } from "./GstSettings";
 
 type Form = Omit<CompanyProfile, "stateCode" | "tradeName" | "phone" | "email" | "bank" | "invoiceTerms"> & { tradeName: string; phone: string; email: string; bank: CompanyBank; terms: string };
 
@@ -179,6 +180,7 @@ export function SettingsScreen() {
         </div>
 
         <EInvoiceSettings />
+        <GstSettings />
 
         <p className="mt-10 text-label text-ink-muted">Staff logins and what each person can do: Accounts & roles in the sidebar.</p>
       </div>

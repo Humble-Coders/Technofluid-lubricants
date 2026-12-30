@@ -1,6 +1,7 @@
 // File: frontend/app/(dashboard)/admin/orders/_components/OrdersFilters.tsx
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { ORDER_STATUSES } from "@/lib/orderStatus";
 
 type OrdersFiltersProps = {
   searchQuery: string;
@@ -32,12 +33,7 @@ export function OrdersFilters({
       <Select
         id="order-status-filter"
         label="Status"
-        options={[
-          { label: "All", value: "all" },
-          { label: "Pending", value: "pending" },
-          { label: "Processing", value: "processing" },
-          { label: "Approved", value: "approved" },
-        ]}
+        options={[{ label: "All", value: "all" }, ...ORDER_STATUSES.map((s) => ({ label: s.label, value: s.value }))]}
         value={statusFilter}
         onChange={(event) => onStatusChange(event.target.value)}
       />

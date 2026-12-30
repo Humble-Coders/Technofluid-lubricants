@@ -94,16 +94,18 @@ const controlBase =
 const controlEdge = (invalid?: boolean) => (invalid ? "border-danger-fill" : "border-line-strong hover:border-ink-faint");
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
+  /** A text prefix (e.g. "+91") rather than an icon: more room before the typed text. */
+  leadingWide?: boolean;
   invalid?: boolean;
   /** Something small in front of the text: a 16px icon, or "₹". */
   leading?: ReactNode;
 }
 
-export const Input = forwardRef<HTMLInputElement, InputProps>(function Input({ invalid, leading, className, ...rest }, ref) {
+export const Input = forwardRef<HTMLInputElement, InputProps>(function Input({ invalid, leading, leadingWide, className, ...rest }, ref) {
   return (
     <div className={clsx("relative flex items-center", className)}>
       {leading ? <span className="pointer-events-none absolute left-2.5 flex items-center text-body text-ink-subtle [&_svg]:size-4">{leading}</span> : null}
-      <input ref={ref} aria-invalid={invalid || undefined} className={clsx(controlBase, controlEdge(invalid), "h-8 px-2.5", leading ? "pl-8" : null)} {...rest} />
+      <input ref={ref} aria-invalid={invalid || undefined} className={clsx(controlBase, controlEdge(invalid), "h-8 px-2.5", leading ? (leadingWide ? "pl-11" : "pl-8") : null)} {...rest} />
     </div>
   );
 });

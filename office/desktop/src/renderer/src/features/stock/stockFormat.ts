@@ -22,10 +22,11 @@ export const TYPE_LABEL: Record<MovementType, string> = {
   SALE_CANCEL: "Sale cancelled",
   PURCHASE: "Bought",
   PURCHASE_CANCEL: "Purchase cancelled",
+  DISPATCH: "Dispatched",
 };
 
 /** Lines that only change through their document — an invoice or a supplier's bill (cancel that instead). */
-export const isDocumentLine = (type: MovementType) => type === "SALE" || type === "SALE_CANCEL" || type === "PURCHASE" || type === "PURCHASE_CANCEL";
+export const isDocumentLine = (type: MovementType) => type === "SALE" || type === "SALE_CANCEL" || type === "PURCHASE" || type === "PURCHASE_CANCEL" || type === "DISPATCH";
 
 /** Lines that can be edited (undo + corrected line); counts and undos can't. */
 export const EDITABLE_TYPES: readonly MovementType[] = ["OPENING", "IN", "OUT", "PRODUCTION_IN", "PRODUCTION_CONSUME"];

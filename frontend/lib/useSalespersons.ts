@@ -1,6 +1,7 @@
 // File: frontend/lib/useSalespersons.ts
 "use client";
 
+import { logError } from "@/lib/log";
 import { useEffect, useState } from "react";
 
 import type { SalespersonRow } from "@/app/(dashboard)/admin/_data/mockData";
@@ -56,7 +57,7 @@ export function useSalespersons() {
           setError(null);
           setLoading(false);
         } catch (err) {
-          console.error("Error processing salespersons:", err);
+          logError("Error processing salespersons:", err);
           setError(
             err instanceof Error
               ? err.message
@@ -66,7 +67,7 @@ export function useSalespersons() {
         }
       },
       (err) => {
-        console.error("Error listening to salespersons:", err);
+        logError("Error listening to salespersons:", err);
         setError(
           err instanceof Error ? err.message : "Failed to fetch salespersons",
         );
@@ -81,7 +82,7 @@ export function useSalespersons() {
     try {
       await approveUser(salespersonId);
     } catch (err) {
-      console.error("Error approving salesperson:", err);
+      logError("Error approving salesperson:", err);
       throw err;
     }
   };
@@ -105,7 +106,7 @@ export function useSalespersons() {
         createdAt: new Date().toISOString().slice(0, 10),
       } as SalespersonRow;
     } catch (err) {
-      console.error("Error creating salesperson:", err);
+      logError("Error creating salesperson:", err);
       throw err;
     }
   };
@@ -117,7 +118,7 @@ export function useSalespersons() {
     try {
       await updateUser(id, fields);
     } catch (err) {
-      console.error("Error updating salesperson:", err);
+      logError("Error updating salesperson:", err);
       throw err;
     }
   };
@@ -126,7 +127,7 @@ export function useSalespersons() {
     try {
       await deleteUser({ uid: id });
     } catch (err) {
-      console.error("Error deleting salesperson:", err);
+      logError("Error deleting salesperson:", err);
       throw err;
     }
   };

@@ -1,6 +1,7 @@
 // File: frontend/app/(dashboard)/admin/distributors/page.tsx
 "use client";
 
+import { ApproveAccountModal } from "@/components/accounts/ApproveAccountModal";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
@@ -26,6 +27,8 @@ export default function DistributorsPage() {
   const [editTarget, setEditTarget] = useState<DistributorRow | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DistributorRow | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // A distributor added by a salesperson has no login yet: approving sets their password.
+  const [approveTarget, setApproveTarget] = useState<DistributorRow | null>(null);
   const { distributors, approveDistributor, updateDistributor, deleteDistributor } =
     useDistributors();
   const { salespersons } = useSalespersons();
@@ -56,6 +59,11 @@ export default function DistributorsPage() {
   }, [distributors, searchQuery, statusFilter]);
 
   const handleApprove = async (distributorId: string) => {
+    const row = distributors.find((d) => d.id === distributorId);
+    if (row && row.authCreated === false) {
+      setApproveTarget(row);
+      return;
+    }
     try {
       await approveDistributor(distributorId);
       setErrorMessage(null);
@@ -149,6 +157,7 @@ export default function DistributorsPage() {
             phone: editTarget.phone ?? "",
             gstNumber: editTarget.gstNumber ?? "",
             address: editTarget.address ?? "",
+            pincode: editTarget.pincode ?? "",
             distributorType: editTarget.distributorType as DistributorType | undefined,
             assignedProducts: editTarget.assignedProducts ?? [],
           }}
@@ -163,6 +172,9 @@ export default function DistributorsPage() {
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
       />
+      {approveTarget ? (
+        <ApproveAccountModal kind="distributor" id={approveTarget.id} name={approveTarget.name} phone={approveTarget.phone ?? ""} onClose={() => setApproveTarget(null)} />
+      ) : null}
     </section>
   );
 }

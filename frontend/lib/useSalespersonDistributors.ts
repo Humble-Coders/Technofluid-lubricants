@@ -1,6 +1,7 @@
 // File: frontend/lib/useSalespersonDistributors.ts
 "use client";
 
+import { logError } from "@/lib/log";
 import { useEffect, useState } from "react";
 
 import type { Distributor } from "@/types/distributor";
@@ -30,7 +31,7 @@ export function useSalespersonDistributors(salespersonId: string | null) {
           setError(null);
           setLoading(false);
         } catch (err) {
-          console.error("Error processing distributors:", err);
+          logError("Error processing distributors:", err);
           setError(
             err instanceof Error
               ? err.message
@@ -40,7 +41,7 @@ export function useSalespersonDistributors(salespersonId: string | null) {
         }
       },
       (err) => {
-        console.error("Error listening to distributors:", err);
+        logError("Error listening to distributors:", err);
         setError(
           err instanceof Error ? err.message : "Failed to fetch distributors",
         );
@@ -64,7 +65,7 @@ export function useSalespersonDistributors(salespersonId: string | null) {
 
       return newDistributor;
     } catch (err) {
-      console.error("Error creating distributor:", err);
+      logError("Error creating distributor:", err);
       throw err;
     }
   };

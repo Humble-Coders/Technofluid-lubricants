@@ -53,7 +53,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setRoleDoc(undefined);
-    if (!user || !roleId || roleId === "admin" || roleId === "salesperson" || roleId === "distributor") return;
+    if (!user || !roleId || roleId === "admin" || roleId === "salesperson" || roleId === "distributor" || roleId === "dealer") return;
     return watchOfficeRole(
       roleId,
       (doc) => setRoleDoc({ id: roleId, doc }),
@@ -72,7 +72,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (profile.status !== "approved" || !profile.isActive) {
       return { status: "blocked", user, reason: "This account is not active. Ask the admin to activate it." };
     }
-    const websiteOnly = profile.role === "salesperson" || profile.role === "distributor";
+    const websiteOnly = profile.role === "salesperson" || profile.role === "distributor" || profile.role === "dealer";
     if (!websiteOnly && profile.role !== "admin" && roleDoc?.id !== profile.role) return { status: "loading" };
     const access = websiteOnly ? null : accessOf(profile.role, profile.role === "admin" ? null : roleDoc?.doc, profile.extraRights);
     if (!access) {

@@ -1,5 +1,5 @@
 import * as admin from "firebase-admin";
-import {FieldValue} from "firebase-admin/firestore";
+import {FieldValue, Timestamp} from "firebase-admin/firestore";
 import {logger} from "firebase-functions/v2";
 
 import {ENTITIES, hlAmountToPaise} from "../entities/entityModel";
@@ -379,7 +379,7 @@ export async function syncMoneyEntry(db: admin.firestore.Firestore, home: HlClie
 
 const STALE_MS = 3 * 60_000;
 const MAX_AUTO_ATTEMPTS = 10;
-const ms = (t: unknown) => (t instanceof admin.firestore.Timestamp ? t.toMillis() : 0);
+const ms = (t: unknown) => (t instanceof Timestamp ? t.toMillis() : 0);
 
 async function sweep(
   db: admin.firestore.Firestore,

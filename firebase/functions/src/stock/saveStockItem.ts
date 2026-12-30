@@ -1,6 +1,7 @@
 import * as admin from "firebase-admin";
+import {onCall} from "../logging/log";
 import {FieldValue} from "firebase-admin/firestore";
-import {onCall, HttpsError} from "firebase-functions/v2/https";
+import {HttpsError} from "firebase-functions/v2/https";
 
 import {requireRight} from "../auth/rights";
 import {bad, BASE_UNITS, isMixKind, ITEMS, STOCK_MODES, type BaseUnit, type StockMode} from "./stockModel";

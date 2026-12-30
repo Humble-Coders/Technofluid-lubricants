@@ -1,12 +1,14 @@
 // File: frontend/app/(auth)/signup/page.tsx
 "use client";
 
+import { logError } from "@/lib/log";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/app/(auth)/_components/button";
 import { Input } from "@/app/(auth)/_components/input";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import {
   signupSchema,
   type SignupFormInput,
@@ -82,7 +84,9 @@ export default function SignupPage() {
 
         role: form.role === "distributor" ? "distributor" : "salesperson",
         status: "pending",
-        isActive: true,
+        // Starts inactive and visible to admin lists (deleted: false); approval switches it on.
+        isActive: false,
+        deleted: false,
 
         distributorCount: 0,
         ordersCount: 0,
@@ -103,7 +107,8 @@ export default function SignupPage() {
           name: form.name,
           phone: "",
           status: "pending",
-          isActive: true,
+          isActive: false,
+          deleted: false,
           createdBy: user.uid,
           approvedBy: null,
           approvedAt: null,
@@ -117,15 +122,16 @@ export default function SignupPage() {
       console.log("User created + saved in Firestore");
 
       router.push("/admin");
-    } catch (error: any) {
-      console.error(error.message);
+    } catch (error: unknown) {
+      const err = error as { code?: string; message?: string };
+      logError("Sign-up failed", err.code ?? "", error);
 
-      if (error.code === "auth/email-already-in-use") {
+      if (err.code === "auth/email-already-in-use") {
         setErrors({ email: "Email already in use" });
-      } else if (error.code === "auth/weak-password") {
+      } else if (err.code === "auth/weak-password") {
         setErrors({ password: "Password should be at least 6 characters" });
       } else {
-        setErrors({ email: error.message });
+        setErrors({ email: err.message ?? "Couldn't create the account. Please try again." });
       }
     } finally {
       setIsLoading(false);
@@ -133,7 +139,8 @@ export default function SignupPage() {
   };
 
   return (
-    <section className="rounded-xl border border-border bg-surface p-6 shadow-md sm:p-8">
+    <section className="relative overflow-hidden rounded-2xl border border-border bg-surface p-6 shadow-xl sm:p-8">
+      <span aria-hidden className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-brandRed via-brandOrange to-[#f4c9a0]" />
       <div className="mb-6 space-y-1 text-center">
         <h1 className="text-2xl font-semibold tracking-tight text-textPrimary">
           Create account
@@ -170,10 +177,9 @@ export default function SignupPage() {
           error={errors.email}
         />
 
-        <Input
+        <PasswordInput
           id="password"
           name="password"
-          type="password"
           label="Password"
           placeholder="Create a password"
           autoComplete="new-password"
@@ -188,7 +194,7 @@ export default function SignupPage() {
             Role
           </label>
           <select
-            className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm"
+            className="w-full rounded-lg border border-border bg-surface px-4 py-2.5 text-sm text-textPrimary shadow-sm outline-none transition focus:border-accent focus:ring-4 focus:ring-brandOrange/20"
             value={form.role}
             onChange={(e) => updateField("role", e.target.value as UserRole)}
           >

@@ -13,6 +13,8 @@ const titleMap: Record<string, string> = {
   "/distributor/place-order": "Place Order",
   "/distributor/orders": "My Orders",
   "/distributor/rate-list": "Rate List",
+  "/distributor/dealer-orders": "Dealer Orders",
+  "/distributor/dealers": "My Dealers",
 };
 
 export function DistributorShell({ children }: { children: ReactNode }) {

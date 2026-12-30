@@ -1,12 +1,14 @@
 // File: frontend/app/(auth)/login/page.tsx
 "use client";
 
+import { logError } from "@/lib/log";
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/app/(auth)/_components/button";
 import { Input } from "@/app/(auth)/_components/input";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import { loginSchema, type LoginFormInput } from "@/lib/validation/formSchemas";
 import { ROLE_ROUTES } from "@/lib/constants";
 
@@ -82,7 +84,7 @@ export default function LoginPage() {
       router.push(route);
     } catch (error: unknown) {
       const code = (error as { code?: string }).code;
-      console.error(code);
+      logError("Login failed", code ?? error);
 
       if (
         code === "auth/invalid-credential" ||
@@ -105,7 +107,8 @@ export default function LoginPage() {
   };
 
   return (
-    <section className="rounded-xl border border-border bg-surface p-6 shadow-md sm:p-8">
+    <section className="relative overflow-hidden rounded-2xl border border-border bg-surface p-6 shadow-xl sm:p-8">
+      <span aria-hidden className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-brandRed via-brandOrange to-[#f4c9a0]" />
       <div className="mb-6 space-y-1 text-center">
         <h1 className="text-2xl font-semibold tracking-tight text-textPrimary">
           Welcome back
@@ -129,10 +132,9 @@ export default function LoginPage() {
           error={errors.email}
         />
 
-        <Input
+        <PasswordInput
           id="password"
           name="password"
-          type="password"
           label="Password"
           placeholder="Enter your password"
           autoComplete="current-password"
@@ -141,6 +143,15 @@ export default function LoginPage() {
           onChange={(e) => updateField("password", e.target.value)}
           error={errors.password}
         />
+
+        <div className="-mt-2 text-right">
+          <Link
+            href={form.email ? `/forgot-password?email=${encodeURIComponent(form.email)}` : "/forgot-password"}
+            className="text-sm font-medium text-accent"
+          >
+            Forgot password?
+          </Link>
+        </div>
 
         {error && (
           <p className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">

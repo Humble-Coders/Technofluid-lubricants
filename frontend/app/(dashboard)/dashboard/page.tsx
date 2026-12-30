@@ -1,6 +1,8 @@
 // File: frontend/app/(dashboard)/dashboard/page.tsx
 "use client";
 
+import { formatPaise, formatRupees } from "@/lib/format";
+import { orderStatusLabel, orderStatusTone } from "@/lib/orderStatus";
 import { useAuth } from "@/lib/useAuth";
 import { useOrders } from "@/lib/useOrders";
 import { useSalespersons } from "@/lib/useSalespersons";
@@ -31,6 +33,17 @@ export default function DashboardPage() {
 
   if (userData?.role === USER_ROLES.DISTRIBUTOR) {
     return <DistributorDashboardPage />;
+  }
+
+  // Only an Admin's dashboard reads every order, salesperson and distributor. Office logins
+  // (Accounts, Stock & Production) work in the office app, so they get a note, not
+  // listeners the rules refuse.
+  if (userData?.role !== USER_ROLES.ADMIN) {
+    return (
+      <Card>
+        <p className="text-sm text-textSecondary">Your work is in the Technofluid office app.</p>
+      </Card>
+    );
   }
 
   return <AdminDashboard />;
@@ -120,7 +133,7 @@ function AdminDashboard() {
             Total Revenue
           </p>
           <p className="mt-1 text-3xl font-bold tracking-tight text-textPrimary">
-            ₹{isLoading ? "—" : totalRevenue.toLocaleString()}
+            {isLoading ? "—" : formatRupees(totalRevenue)}
           </p>
         </div>
         <div className="text-right">
@@ -161,19 +174,9 @@ function AdminDashboard() {
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">
                     <span className="text-sm font-semibold text-textPrimary">
-                      ₹{order.totalAmount.toLocaleString()}
+                      {typeof order.totalPaise === "number" ? formatPaise(order.totalPaise) : formatRupees(order.totalAmount)}
                     </span>
-                    <Badge
-                      variant={
-                        order.status === "approved"
-                          ? "approved"
-                          : order.status === "processing"
-                            ? "processing"
-                            : "pending"
-                      }
-                    >
-                      {order.status}
-                    </Badge>
+                    <Badge variant={orderStatusTone(order.status)}>{orderStatusLabel(order.status)}</Badge>
                   </div>
                 </div>
               ))

@@ -1,5 +1,7 @@
 import * as admin from "firebase-admin";
-import { onCall, HttpsError } from "firebase-functions/v2/https";
+import {FieldValue} from "firebase-admin/firestore";
+import {onCall} from "../logging/log";
+import {HttpsError} from "firebase-functions/v2/https";
 import { defineSecret } from "firebase-functions/params";
 import { GST_REGEX, fetchGstFromApi } from "./appyflowClient.js";
 import { fetchGstFromCustomApi } from "./customProviderClient.js";
@@ -34,10 +36,19 @@ async function getGstApiSettings(): Promise<GstApiSettings> {
   }
 
   const data = snap.data() as Partial<GstApiSettings>;
+  // The keys live apart, where no app can read them back (29 Dec 2026, office Settings);
+  // older settings kept them in this doc, which is still read as a fallback. A key typed in
+  // Settings is now really used (before, the AppyFlow key there was dropped here).
+  const priv = (await admin.firestore().collection("admin_settings_private").doc("gst").get()).data() ?? {};
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
   return {
     enabled: data.enabled !== false,
     provider: data.provider ?? "appyflow",
-    customProvider: data.customProvider ?? {},
+    appyflowKey: str(priv.appyflowKey) ?? str(data.appyflowKey),
+    customProvider: {
+      endpoint: data.customProvider?.endpoint,
+      apiKey: str(priv.customApiKey) ?? str(data.customProvider?.apiKey),
+    },
   };
 }
 
@@ -70,7 +81,7 @@ async function writeToCache(
     .doc(gstNumber)
     .set({
       ...data,
-      cachedAt: admin.firestore.FieldValue.serverTimestamp(),
+      cachedAt: FieldValue.serverTimestamp(),
     });
 }
 

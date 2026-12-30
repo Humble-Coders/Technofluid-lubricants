@@ -13,11 +13,12 @@ export default function DashboardRateListPage() {
   const router = useRouter();
 
   useEffect(() => {
-    if (!loading && userData?.role !== USER_ROLES.ADMIN) {
+    if (!loading && userData?.role !== USER_ROLES.ADMIN && userData?.role !== USER_ROLES.SALESPERSON) {
       router.replace("/dashboard");
     }
   }, [userData, loading, router]);
 
-  if (loading || userData?.role !== USER_ROLES.ADMIN) return null;
+  // Admin and salesperson: Dealer and Distributor prices.
+  if (loading || (userData?.role !== USER_ROLES.ADMIN && userData?.role !== USER_ROLES.SALESPERSON)) return null;
   return <AdminRateListPage />;
 }
