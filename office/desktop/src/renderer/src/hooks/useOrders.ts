@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { watchOrder, watchOrders, type WebsiteOrder } from "@/services/orderService";
+import { watchShipment, watchShipments, type Shipment } from "@/services/shipmentService";
 import type { LoadState } from "./useProducts";
 import { useLoadingSignal } from "@/lib/screenLoading";
 
@@ -28,5 +29,33 @@ export function useOrder(orderId: string | null): LoadState<WebsiteOrder | null>
       (err) => setState({ status: "error", message: err.message }),
     );
   }, [orderId]);
+  return state;
+}
+
+/** One dispatch record (30 Dec 2026), live; null id = none. */
+export function useShipment(id: string | null): LoadState<Shipment | null> {
+  const [state, setState] = useState<LoadState<Shipment | null>>({ status: "loading" });
+  useEffect(() => {
+    if (!id) return;
+    return watchShipment(
+      id,
+      (data) => setState({ status: "ready", data }),
+      (err) => setState({ status: "error", message: err.message }),
+    );
+  }, [id]);
+  return state;
+}
+
+/** The latest dispatch records, live (optionally one distributor's). */
+export function useShipments(enabled = true, distributorId?: string): LoadState<Shipment[]> {
+  const [state, setState] = useState<LoadState<Shipment[]>>({ status: "loading" });
+  useEffect(() => {
+    if (!enabled) return;
+    return watchShipments(
+      (data) => setState({ status: "ready", data }),
+      (err) => setState({ status: "error", message: err.message }),
+      distributorId,
+    );
+  }, [enabled, distributorId]);
   return state;
 }

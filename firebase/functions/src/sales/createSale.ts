@@ -43,7 +43,7 @@ import {
   type SalePaymentInput,
   type SaleProduct,
 } from "./saleModel";
-import {linkFromOrder, readOrderForLink, writeOrderLink, type OrderLink} from "./orderLink";
+import {linkFromOrder, linkRecord, readOrderForLink, writeOrderLink, type OrderLink} from "./orderLink";
 import {MAIN_COMPANY_ID, MAIN_LINE} from "../companies/companyModel";
 import {routeToCompany} from "../companies/companyStore";
 import {chargesTotal, parseCharges, type Charge} from "./charges";
@@ -271,7 +271,8 @@ export async function prepareSale(db: admin.firestore.Firestore, caller: OfficeC
     pools.set(id, {qtyMilli: (prev?.qtyMilli ?? 0) + l.qtyMilli, name: prev?.name ?? own, baseUnit: l.baseUnit, productKey: l.productKey});
   }
 
-  return {company, customerId, customer, isWalkIn, priceTier, placeOfSupply, priced, paymentRows, pools, invoiceDate, fy: financialYear(invoiceDate), booksId: books.id, dispatch, shipTo, buyer, note, charges, chosenSeq, numberReason, skipKind, outsideSeq, reuseSeq, reuseConfirmed, orderLink};
+  // A dispatch whose stock already left (30 Dec 2026): the invoice takes no stock.
+  return {company, customerId, customer, isWalkIn, priceTier, placeOfSupply, priced, paymentRows, pools: orderLink?.stockOut ? new Map() : pools, invoiceDate, fy: financialYear(invoiceDate), booksId: books.id, dispatch, shipTo, buyer, note, charges, chosenSeq, numberReason, skipKind, outsideSeq, reuseSeq, reuseConfirmed, orderLink};
 }
 
 /** What a sale's transaction reads (all before any write). */
@@ -471,10 +472,10 @@ export const createSale = onCall({region: "us-central1"}, async (request) => {
     const prev = await tx.get(reqRef);
     if (prev.exists) return {...(prev.data()?.result as Record<string, unknown>), alreadyDone: true};
     const reads = await readForSale(tx, db, prepared);
-    const link = prepared.orderLink ? await readOrderForLink(tx, db, prepared.orderLink, null) : null;
+    const link = prepared.orderLink ? await readOrderForLink(tx, db, linkRecord(prepared.orderLink), null) : null;
     // ── All reads done; now writes. ──
-    const result = writeSale(tx, db, prepared, reads, caller, saleRef, prepared.orderLink ? {fromOrder: prepared.orderLink} : {});
-    if (link && prepared.orderLink) writeOrderLink(tx, link, prepared.orderLink.dispatchId, {saleId: saleRef.id, invoiceNo: result.invoiceNo});
+    const result = writeSale(tx, db, prepared, reads, caller, saleRef, prepared.orderLink ? {fromOrder: linkRecord(prepared.orderLink)} : {});
+    if (link && prepared.orderLink) writeOrderLink(tx, link, linkRecord(prepared.orderLink), {saleId: saleRef.id, invoiceNo: result.invoiceNo});
     reads.tally.write(tx, db, FieldValue.serverTimestamp());
     tx.create(reqRef, {fn: "createSale", result, at: FieldValue.serverTimestamp()});
     return {...result, alreadyDone: false};

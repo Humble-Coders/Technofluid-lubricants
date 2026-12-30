@@ -12,10 +12,12 @@ export interface OrderReadiness {
   /** The name the factory knows each product stock by (its pool's print name). */
   poolName: Map<string, string>;
   /**
-   * Stock free to mark ready, per product (milli base units): on hand minus packs set aside
-   * (ready, not sent) and packs sent but not invoiced. The server checks the same (strict).
+   * Stock free to set aside, per product (milli base units): on hand minus allocated. The
+   * server checks the same (strict).
    */
   free: Map<string, number>;
+  /** Allocated per product: set aside for open orders, not dispatched yet (milli base units). */
+  allocated: Map<string, number>;
 }
 
 /** Which orders are in stock, partly ready or waiting, and what to make: from live stock. */
@@ -24,15 +26,18 @@ export function useReadiness(orders: WebsiteOrder[]): OrderReadiness {
   return useMemo(() => {
     const pools = items.status === "ready" ? items.data.filter((i) => i.kind === "product_pool" && i.productKey) : [];
     const onHand = new Map(pools.map((p) => [p.productKey!, p.onHandMilli]));
-    // Packs already sent but not invoiced yet have left the factory, though stock only goes
-    // down with the invoice: take them off what's in stock so To make stays right.
+    const allocated = new Map<string, number>();
+    const allocate = (key: string, milli: number) => allocated.set(key, (allocated.get(key) ?? 0) + milli);
+    // Older dispatches (before 30 Dec 2026) leave stock only with their invoice: until then
+    // they're out of the factory, so they count as allocated. Newer ones left at dispatch.
     for (const o of orders) {
       for (const d of o.dispatches) {
-        if (d.invoice) continue;
+        if (d.invoice || d.stockOut) continue;
         for (const dl of d.lines) {
           const line = o.lines.find((l) => l.sku === dl.sku);
           if (!line?.productKey || line.packQtyMilli <= 0) continue;
           onHand.set(line.productKey, (onHand.get(line.productKey) ?? 0) - dl.packs * line.packQtyMilli);
+          allocate(line.productKey, dl.packs * line.packQtyMilli);
         }
       }
     }
@@ -45,6 +50,7 @@ export function useReadiness(orders: WebsiteOrder[]): OrderReadiness {
         const set = Math.max(0, l.readyPacks - l.sentPacks);
         if (!l.productKey || l.packQtyMilli <= 0 || set === 0) continue;
         onHand.set(l.productKey, (onHand.get(l.productKey) ?? 0) - set * l.packQtyMilli);
+        allocate(l.productKey, set * l.packQtyMilli);
       }
     }
     const free = new Map(onHand);
@@ -68,7 +74,7 @@ export function useReadiness(orders: WebsiteOrder[]): OrderReadiness {
       if (left.length === 0) r.byOrder.set(o.id, "ready");
       else if (left.length < o.lines.length && r.byOrder.get(o.id) === "waiting") r.byOrder.set(o.id, "partly");
     }
-    return { known: items.status === "ready", ...r, poolName, free };
+    return { known: items.status === "ready", ...r, poolName, free, allocated };
   }, [items, orders]);
 }
 

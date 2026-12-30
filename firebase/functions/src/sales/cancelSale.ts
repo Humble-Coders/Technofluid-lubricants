@@ -67,7 +67,7 @@ export const cancelSale = onCall({region: "us-central1"}, async (request) => {
       });
     });
     for (const id of itemIds) tx.update(db.collection(ITEMS).doc(id), {onHandMilli: onHand.get(id), lastMovementAt: now, updatedAt: now});
-    if (link) writeOrderLink(tx, link, sale.fromOrder.dispatchId, null);
+    if (link) writeOrderLink(tx, link, sale.fromOrder, null);
     tx.update(saleRef, {
       status: "CANCELLED",
       cancel: {reason, by, day, at: now},

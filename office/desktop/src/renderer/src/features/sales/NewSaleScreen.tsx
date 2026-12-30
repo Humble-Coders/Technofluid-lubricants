@@ -43,7 +43,7 @@ import { useStockItems } from "@/hooks/useStock";
 import type { EntityRow } from "@/services/entityService";
 import type { Product } from "@/services/productService";
 import { createSale, editSale, type SaleRow } from "@/services/saleService";
-import { useOrder } from "@/hooks/useOrders";
+import { useOrder, useShipment } from "@/hooks/useOrders";
 import { FromOrderBox } from "./FromOrderBox";
 import { newRequestId } from "@/services/stockService";
 import { ChargesEditor, chargesFromRows, rowsFromCharges, type ChargeRow } from "@/components/ChargesEditor";
@@ -144,10 +144,50 @@ export function NewSaleScreen() {
   // prices, billed to the distributor's customer. The server checks all of it again.
   const fromOrderId = changeId ? null : params.get("order");
   const fromDispatchId = changeId ? null : params.get("dispatch");
-  const fromOrder = Boolean(fromOrderId && fromDispatchId);
-  const source = useOrder(fromOrder ? fromOrderId : null);
-  const srcOrder = fromOrder && source.status === "ready" ? source.data : null;
+  // A dispatch record (30 Dec 2026): one truck, maybe several orders of one distributor.
+  const fromShipmentId = changeId ? null : params.get("shipment");
+  const fromOrder = Boolean((fromOrderId && fromDispatchId) || fromShipmentId);
+  const source = useOrder(fromOrderId && fromDispatchId && !fromShipmentId ? fromOrderId : null);
+  const shipSource = useShipment(fromShipmentId);
+  const srcOrder = fromOrderId && fromDispatchId && !fromShipmentId && source.status === "ready" ? source.data : null;
   const srcDispatch = srcOrder?.dispatches.find((d) => d.id === fromDispatchId) ?? null;
+  const srcShip = fromShipmentId && shipSource.status === "ready" ? shipSource.data : null;
+  /** What the invoice is made from: its distributor, its lines (each at its order's price), and the link. */
+  const src = useMemo(() => {
+    if (srcShip) {
+      return {
+        distributorId: srcShip.distributorId,
+        distributorName: srcShip.distributorName,
+        title: `Dispatch #${srcShip.no}`,
+        orders: srcShip.orders.length,
+        lines: srcShip.lines.map((l) => ({ sku: l.sku, packs: l.packs, price: { pricePer: l.pricePer, listPricePaise: l.listPricePaise, packPricePaise: l.packPricePaise } })),
+        invoice: srcShip.invoice,
+        note: `Dispatch #${srcShip.no}${srcShip.note ? `: ${srcShip.note}` : ""}`,
+        link: { shipmentId: srcShip.id },
+      };
+    }
+    if (srcOrder && srcDispatch) {
+      return {
+        distributorId: srcOrder.distributorId,
+        distributorName: srcOrder.distributorName,
+        title: `Order ${srcOrder.id.slice(0, 8)} · Dispatch ${srcDispatch.no}`,
+        orders: 1,
+        lines: srcDispatch.lines.map((l) => {
+          const ol = srcOrder.lines.find((x) => x.sku === l.sku);
+          return { sku: l.sku, packs: l.packs, price: ol ? { pricePer: ol.pricePer, listPricePaise: ol.listPricePaise, packPricePaise: ol.packPricePaise } : null };
+        }),
+        invoice: srcDispatch.invoice,
+        note: `Order ${srcOrder.id.slice(0, 8)}, Dispatch ${srcDispatch.no}${srcDispatch.note ? `: ${srcDispatch.note}` : ""}`,
+        link: { orderId: srcOrder.id, dispatchId: srcDispatch.id },
+      };
+    }
+    return null;
+  }, [srcShip, srcOrder, srcDispatch]);
+  const srcLoading = fromShipmentId ? shipSource.status === "loading" : source.status === "loading";
+  // A newer order dispatch is part of a dispatch record: invoice the whole record.
+  useEffect(() => {
+    if (srcDispatch?.shipmentNo) navigate(`/sales/new?shipment=${encodeURIComponent(srcDispatch.id)}`, { replace: true });
+  }, [srcDispatch, navigate]);
   const original = useSale(changeId ?? undefined);
   const orig = changeId && original.status === "ready" ? original.data : null;
   const origList = useMemo(() => (orig ? [orig] : []), [orig]);
@@ -207,16 +247,16 @@ export function NewSaleScreen() {
 
   // From a dispatch: the distributor's customer and exactly the dispatch's packs (once).
   useEffect(() => {
-    if (!srcOrder || !srcDispatch || prefilled || products.status !== "ready" || entities.status !== "ready") return;
+    if (!src || prefilled || products.status !== "ready" || entities.status !== "ready") return;
     const bySku = new Map(products.data.map((p) => [p.sku, p]));
-    const cust = entities.data.find((e) => e.isActive && e.distributorId === srcOrder.distributorId);
+    const cust = entities.data.find((e) => e.isActive && e.distributorId === src.distributorId);
     if (cust) setCustomerId(cust.id);
-    const ls = srcDispatch.lines.map((l, i) => ({ key: i, product: bySku.get(l.sku) ?? null, packs: String(l.packs), discount: "", manualPrice: "" }));
+    const ls = src.lines.map((l, i) => ({ key: i, product: bySku.get(l.sku) ?? null, packs: String(l.packs), discount: "", manualPrice: "" }));
     setLines(ls.length ? ls : [{ key: 0, ...EMPTY_LINE }]);
     setNextKey(ls.length + 1);
-    setNote(`Order ${srcOrder.id.slice(0, 8)}, Dispatch ${srcDispatch.no}${srcDispatch.note ? `: ${srcDispatch.note}` : ""}`.slice(0, 300));
+    setNote(src.note.slice(0, 300));
     setPrefilled(true);
-  }, [srcOrder, srcDispatch, prefilled, products, entities]);
+  }, [src, prefilled, products, entities]);
 
   // A product changed while billing (e.g. its HSN code filled in below): the lines show the latest.
   useEffect(() => {
@@ -286,15 +326,11 @@ export function NewSaleScreen() {
 
   /** True when this line's product has no price for the customer's price list. */
   const noListPrice = (p: Product) => (tier ? tierPrice(toSaleProduct(p), tier) === null : false);
-  /** From a dispatch: the price the order was placed at (the server sets the same itself). */
-  const orderPriceOf = (sku: string) => {
-    const ol = srcOrder?.lines.find((x) => x.sku === sku);
-    return ol ? { pricePer: ol.pricePer, listPricePaise: ol.listPricePaise, packPricePaise: ol.packPricePaise } : null;
-  };
   /** The lines as the sale sends them; an Admin's typed price only where there is no list price. */
   const lineInputs = (): SaleLineInput[] =>
-    filled.map((l) => {
-      const orderPrice = fromOrder ? orderPriceOf(l.product!.sku) : null;
+    filled.map((l, i) => {
+      // From a dispatch: line by line, the price its order was placed at (the server sets the same itself).
+      const orderPrice = fromOrder ? (src?.lines[i]?.price ?? null) : null;
       return {
         sku: l.product!.sku,
         packs: packsOf(l.packs),
@@ -318,7 +354,7 @@ export function NewSaleScreen() {
       freightPaise,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- lineInputs reads only what is listed here.
-  }, [filled, tier, placeOfSupply, seller, freightPaise, isAdmin, printNames, srcOrder]);
+  }, [filled, tier, placeOfSupply, seller, freightPaise, isAdmin, printNames, src]);
 
   const lineError = (l: Line): string | null => {
     if (!l.product || !priced || priced.ok) return null;
@@ -353,11 +389,10 @@ export function NewSaleScreen() {
 
   const problem = (() => {
     if (fromOrder) {
-      if (!srcOrder) return source.status === "loading" ? "Loading the order…" : "That order doesn't exist, or you can't see website orders.";
-      if (!srcDispatch) return "That dispatch isn't on the order.";
-      if (srcDispatch.invoice) return `Dispatch ${srcDispatch.no} already has invoice ${srcDispatch.invoice.invoiceNo}.`;
-      if (!prefilled) return "Loading the order…";
-      if (customer && customer.distributorId !== srcOrder.distributorId) return `Bill ${srcOrder.distributorName}'s customer: the dispatch is theirs.`;
+      if (!src) return srcLoading ? "Loading the dispatch…" : srcOrder && !srcDispatch ? "That dispatch isn't on the order." : "That dispatch doesn't exist, or you can't see website orders.";
+      if (src.invoice) return `${src.title} already has invoice ${src.invoice.invoiceNo}.`;
+      if (!prefilled) return "Loading the dispatch…";
+      if (customer && customer.distributorId !== src.distributorId) return `Bill ${src.distributorName}'s customer: the dispatch is theirs.`;
     }
     if (changeBlocked) return changeBlocked;
     if (changing && !prefilled) return "Loading the invoice…";
@@ -416,7 +451,7 @@ export function NewSaleScreen() {
         walkInBuyer: buyer,
         dispatch,
         shipTo,
-        ...(srcOrder && srcDispatch ? { fromOrder: { orderId: srcOrder.id, dispatchId: srcDispatch.id } } : {}),
+        ...(src ? { fromOrder: src.link } : {}),
       };
       const r = changing && orig ? await editSale(requestId, orig.id, reason.trim(), input) : await createSale(requestId, input);
       navigate(`/sales/${r.saleId}`, { state: { justCreated: r } });
@@ -642,7 +677,7 @@ export function NewSaleScreen() {
       <div className="@container px-8 pt-6 pb-10">
         <PageHeader
           back={{ to: "/sales", label: "Sales" }}
-          title={changing ? `Change ${orig?.invoiceNo ?? "invoice"}` : srcDispatch ? `Invoice for Dispatch ${srcDispatch.no}` : "New sale"}
+          title={changing ? `Change ${orig?.invoiceNo ?? "invoice"}` : src ? `Invoice for ${src.title}` : "New sale"}
           badge={loading ? <Spinner /> : null}
           subtitle={
             nextInvoiceNo ? (
@@ -667,13 +702,13 @@ export function NewSaleScreen() {
         ) : null}
         {outsideSeq !== null && series ? <OutsideBillPanel series={series} seq={outsideSeq} options={toRecord} onChange={setOutsideSeq} /> : null}
 
-        {srcOrder && srcDispatch ? (
-          <Banner tone="info" className="mt-3" title={`Order ${srcOrder.id.slice(0, 8)} · Dispatch ${srcDispatch.no} · ${srcOrder.distributorName}`}>
-            The products and packs come from the dispatch and can&apos;t change here. Prices are the ones the order was placed at.
+        {src ? (
+          <Banner tone="info" className="mt-3" title={`${src.title} · ${src.distributorName}${src.orders > 1 ? ` · ${src.orders} orders` : ""}`}>
+            Products and packs come from the dispatch. Prices are the ones each order was placed at. The stock already left at dispatch.
           </Banner>
         ) : null}
-        {srcOrder && srcDispatch && prefilled && entities.status === "ready" && !entities.data.some((e) => e.isActive && e.distributorId === srcOrder.distributorId) ? (
-          <Banner tone="warning" className="mt-3" title={`${srcOrder.distributorName} isn't a customer in accounts yet`}>
+        {src && prefilled && entities.status === "ready" && !entities.data.some((e) => e.isActive && e.distributorId === src.distributorId) ? (
+          <Banner tone="warning" className="mt-3" title={`${src.distributorName} isn't a customer in accounts yet`}>
             Make them one first: Customers & suppliers → ⋯ → Import website distributors. Then come back to this dispatch.
           </Banner>
         ) : null}

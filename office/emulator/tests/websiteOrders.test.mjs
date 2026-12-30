@@ -110,7 +110,7 @@ describe("website orders in the office app", () => {
     await denied(updateDoc(doc(stock.db, "orders", F), { urgencyBySku: {}, urgencyUpdatedBy: { uid: "t-stock", name: "x" }, urgencyUpdatedAt: serverTimestamp(), updatedAt: serverTimestamp() }));
   });
 
-  test("part dispatch: packs ready per product, dispatches in parts, status follows", async () => {
+  test("part dispatch: packs set aside per product, dispatches in parts, status follows", async () => {
     const P = "t-web-order-parts";
     await adminDb.doc(`orders/${P}`).set({
       distributorId: "t-dist", distributorName: "Karnal Auto Spares", status: "accepted", deleted: false, createdAt: new Date(),
@@ -120,30 +120,33 @@ describe("website orders in the office app", () => {
       ],
     });
     const get = async () => (await adminDb.doc(`orders/${P}`).get()).data();
-    await rejectsWith(stock.call("markOrderReady", { orderId: P, ready: { "TEST-A": 3 } }), "invalid-argument", /only 2 ordered/);
-    assert.equal((await stock.call("markOrderReady", { orderId: P, ready: { "TEST-A": 2 } })).status, "partly_ready");
+    // Only the office sets stock aside (30 Dec 2026): the factory sees product totals.
+    await rejectsWith(stock.call("markOrderReady", { orderId: P, ready: { "TEST-A": 2 } }), "permission-denied");
+    await rejectsWith(admin.call("markOrderReady", { orderId: P, ready: { "TEST-A": 3 } }), "invalid-argument", /only 2 ordered/);
+    assert.equal((await admin.call("markOrderReady", { orderId: P, ready: { "TEST-A": 2 } })).status, "partly_ready");
     await rejectsWith(stock.call("createDispatch", { orderId: P, requestId: "req-dispatch-1", send: { "TEST-A": 2 } }), "permission-denied");
-    await rejectsWith(admin.call("createDispatch", { orderId: P, requestId: "req-dispatch-x", send: { "TEST-B": 1 } }), "invalid-argument", /only 0 ready/);
+    await rejectsWith(admin.call("createDispatch", { orderId: P, requestId: "req-dispatch-x", send: { "TEST-B": 1 } }), "invalid-argument", /only 0 set aside/);
     const d1 = await admin.call("createDispatch", { orderId: P, requestId: "req-dispatch-1", send: { "TEST-A": 2 }, note: "Very urgent part" });
-    assert.deepEqual(d1, { dispatchNo: 1, status: "part_dispatched", alreadyDone: false });
+    assert.equal(d1.dispatchNo, 1);
+    assert.equal(d1.status, "part_dispatched");
+    assert.equal(d1.alreadyDone, false);
     assert.equal((await admin.call("createDispatch", { orderId: P, requestId: "req-dispatch-1", send: { "TEST-A": 2 } })).alreadyDone, true, "a retry doesn't send twice");
     // 6 of 10 buckets ready, then sent; the rest later.
-    await stock.call("markOrderReady", { orderId: P, ready: { "TEST-B": 6 } });
-    await rejectsWith(stock.call("markOrderReady", { orderId: P, ready: { "TEST-A": 1 } }), "invalid-argument", /already sent/);
+    await admin.call("markOrderReady", { orderId: P, ready: { "TEST-B": 6 } });
+    await rejectsWith(admin.call("markOrderReady", { orderId: P, ready: { "TEST-A": 1 } }), "invalid-argument", /already sent/);
     assert.equal((await admin.call("createDispatch", { orderId: P, requestId: "req-dispatch-2", send: { "TEST-B": 6 } })).status, "part_dispatched");
     await rejectsWith(admin.call("setOrderStatus", { orderId: P, status: "dispatched" }), "invalid-argument", /Make a dispatch/);
-    await stock.call("markOrderReady", { orderId: P, ready: { "TEST-B": 10 } });
-    // Everything left is ready: the factory's part is done; only the office can change it now.
-    await rejectsWith(stock.call("markOrderReady", { orderId: P, ready: { "TEST-B": 8 } }), "failed-precondition", /Ask the office/);
+    await admin.call("markOrderReady", { orderId: P, ready: { "TEST-B": 10 } });
     const d3 = await admin.call("createDispatch", { orderId: P, requestId: "req-dispatch-3", send: { "TEST-B": 4 } });
-    assert.deepEqual(d3, { dispatchNo: 3, status: "dispatched", alreadyDone: false });
+    assert.equal(d3.dispatchNo, 3);
+    assert.equal(d3.status, "dispatched");
     const o = await get();
     assert.deepEqual(o.dispatchedBySku, { "TEST-A": 2, "TEST-B": 10 });
     assert.deepEqual(o.dispatches.map((d) => [d.no, d.lines.map((l) => [l.sku, l.packs])]), [[1, [["TEST-A", 2]]], [2, [["TEST-B", 6]]], [3, [["TEST-B", 4]]]]);
     assert.deepEqual(o.statusHistory.map((h) => h.to), ["partly_ready", "part_dispatched", "dispatched"]);
     // How much was ready, of how many, at each step.
     assert.deepEqual(o.readyLog.map((r) => r.changes.map((c) => [c.sku, c.from, c.to, c.of])), [[["TEST-A", 0, 2, 2]], [["TEST-B", 0, 6, 10]], [["TEST-B", 6, 10, 10]]]);
-    await rejectsWith(stock.call("markOrderReady", { orderId: P, ready: { "TEST-B": 10 } }), "failed-precondition", /closed|dispatched/);
+    await rejectsWith(admin.call("markOrderReady", { orderId: P, ready: { "TEST-B": 10 } }), "failed-precondition", /closed|dispatched/);
   });
 
   test("Ready to dispatch marks every pack ready", async () => {

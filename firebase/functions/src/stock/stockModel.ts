@@ -58,10 +58,12 @@ export type MovementType =
   | "SALE_CANCEL"
   /** Bought on a supplier's bill (+) and taken back out when the bill is cancelled (−). Only purchases write these. */
   | "PURCHASE"
-  | "PURCHASE_CANCEL";
+  | "PURCHASE_CANCEL"
+  /** Sent to a distributor on a dispatch (−): stock leaves at dispatch (30 Dec 2026). Only dispatches write these. */
+  | "DISPATCH";
 
 /** Lines that change only through their document (an invoice or a supplier's bill) — never undone on the stock screen. */
-export const DOCUMENT_TYPES: readonly string[] = ["SALE", "SALE_CANCEL", "PURCHASE", "PURCHASE_CANCEL"];
+export const DOCUMENT_TYPES: readonly string[] = ["SALE", "SALE_CANCEL", "PURCHASE", "PURCHASE_CANCEL", "DISPATCH"];
 
 /** A product's stock pool id, derived from its productKey (product + grade). */
 export function poolId(productKey: string): string {

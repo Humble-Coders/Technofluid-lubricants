@@ -844,7 +844,7 @@ describe("an invoice from a website order's dispatch (29 Dec 2026)", () => {
     const r = await sell(accounts, punjab, lines, { fromOrder: from });
     const sale = await get("sales", r.saleId);
     assert.equal(sale.lines[0].packPricePaise, 500000, "the order's price, not today's");
-    assert.deepEqual(sale.fromOrder, { orderId: ORDER, dispatchId: "dsp_test1", dispatchNo: 1 });
+    assert.deepEqual(sale.fromOrder, { orderId: ORDER, dispatchId: "dsp_test1", dispatchNo: 1, stockOut: false });
     assert.deepEqual((await get("orders", ORDER)).dispatches[0].invoice, { saleId: r.saleId, invoiceNo: r.invoiceNo });
     await rejectsWith(sell(accounts, punjab, lines, { fromOrder: from }), "failed-precondition", /already has invoice/);
 
@@ -856,3 +856,51 @@ describe("an invoice from a website order's dispatch (29 Dec 2026)", () => {
     await adminDb.doc(`entities/${punjab}`).update({ distributorId: null });
   });
 });
+
+describe("one dispatch of several orders; stock leaves at dispatch (30 Dec 2026)", () => {
+  test("two orders on one truck: stock out once at dispatch; one invoice at each order's price takes no stock; cancelling gives none back", async () => {
+    const POOL = "pool_test-sal-4t";
+    const line = (price) => ({ sku: "TEST-SAL-4T-CASE", productName: "TEST SAL 4T 20W-40", packLabel: "20x1 liter case", packs: 3, productKey: "test-sal-4t", packQtyMilli: 20000, baseUnit: "L", pricePer: "per piece", listPricePaise: price / 20, packPricePaise: price, urgency: "regular" });
+    const order = (price) => ({ distributorId: "t-dist", distributorName: "Karnal Auto Spares", status: "accepted", deleted: false, createdAt: new Date(), lines: [line(price)] });
+    await adminDb.doc(`entities/${punjab}`).update({ distributorId: "t-dist" });
+    await adminDb.doc(`stockItems/${POOL}`).set({ kind: "product_pool", productKey: "test-sal-4t", name: "TEST SAL 4T", baseUnit: "L", onHandMilli: 500000, deleted: false }, { merge: true });
+    await adminDb.doc("orders/t-ship-a").set(order(500000));
+    await adminDb.doc("orders/t-ship-b").set(order(480000));
+    await adminDb.doc("orders/t-ship-other").set({ ...order(500000), distributorId: "t-other-dist", distributorName: "Other" });
+    const onHand = async () => (await adminDb.doc(`stockItems/${POOL}`).get()).data().onHandMilli;
+
+    // Set aside 2 + 1 cases together (one call, both checked against free stock).
+    await admin.call("markOrderReady", { orders: [{ orderId: "t-ship-a", ready: { "TEST-SAL-4T-CASE": 2 } }, { orderId: "t-ship-b", ready: { "TEST-SAL-4T-CASE": 1 } }, { orderId: "t-ship-other", ready: { "TEST-SAL-4T-CASE": 1 } }] });
+    assert.equal(await onHand(), 500000, "setting aside doesn't move stock");
+
+    await rejectsWith(admin.call("createDispatch", { requestId: rid(), orders: [{ orderId: "t-ship-a", send: { "TEST-SAL-4T-CASE": 1 } }, { orderId: "t-ship-other", send: { "TEST-SAL-4T-CASE": 1 } }] }), "invalid-argument", /different distributors/);
+    const shipId = rid();
+    const d = await admin.call("createDispatch", { requestId: shipId, note: "Truck HR55", orders: [{ orderId: "t-ship-a", send: { "TEST-SAL-4T-CASE": 2 } }, { orderId: "t-ship-b", send: { "TEST-SAL-4T-CASE": 1 } }] });
+    assert.equal(d.shipmentId, shipId);
+    assert.equal(await onHand(), 500000 - 3 * 20000, "3 cases left at dispatch");
+    const ship = await get("shipments", shipId);
+    assert.deepEqual(ship.lines.map((l) => [l.orderId, l.packs]), [["t-ship-a", 2], ["t-ship-b", 1]]);
+    assert.equal((await get("orders", "t-ship-a")).status, "part_dispatched");
+    const mv = await get("stockMovements", `ship_${shipId}-0`);
+    assert.equal(mv.type, "DISPATCH");
+    assert.equal(mv.qtyMilli, -60000);
+
+    // One invoice for the whole dispatch: line by line, each at its order's price; no stock again.
+    const lines = [{ sku: "TEST-SAL-4T-CASE", packs: 2, discountBp: 0 }, { sku: "TEST-SAL-4T-CASE", packs: 1, discountBp: 0 }];
+    await rejectsWith(sell(accounts, punjab, [lines[1], lines[0]], { fromOrder: { shipmentId: shipId } }), "invalid-argument", /exactly Dispatch #/);
+    const r = await sell(accounts, punjab, lines, { fromOrder: { shipmentId: shipId } });
+    const sale = await get("sales", r.saleId);
+    assert.deepEqual(sale.lines.map((l) => l.packPricePaise), [500000, 480000]);
+    assert.deepEqual(sale.stockMovementIds, []);
+    assert.equal(await onHand(), 440000, "the invoice took no stock");
+    assert.equal((await get("shipments", shipId)).invoice.saleId, r.saleId);
+    assert.equal((await get("orders", "t-ship-b")).dispatches[0].invoice.saleId, r.saleId);
+
+    await accounts.call("cancelSale", { requestId: rid(), saleId: r.saleId, reason: "Wrong date" });
+    assert.equal(await onHand(), 440000, "cancelling the invoice gives no stock back: the goods have gone");
+    assert.equal((await get("shipments", shipId)).invoice, null);
+    for (const id of ["t-ship-a", "t-ship-b", "t-ship-other"]) await adminDb.doc(`orders/${id}`).delete();
+    await adminDb.doc(`entities/${punjab}`).update({ distributorId: null });
+  });
+});
+

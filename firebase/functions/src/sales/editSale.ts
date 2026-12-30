@@ -10,7 +10,7 @@ import {MONEY_ENTRIES, REGISTERS} from "../money/moneyModel";
 import {MOVEMENTS, requestId as parseRequestId} from "../stock/stockModel";
 import {prepareSale, readForSale, writeSale, type CarriedPayment} from "./createSale";
 import {SALES, SALE_REQUESTS, assertNoLiveEInvoice, bad} from "./saleModel";
-import {readOrderForLink, writeOrderLink} from "./orderLink";
+import {linkRecord, linkRequest, readOrderForLink, savedLink, writeOrderLink} from "./orderLink";
 
 /**
  * Change an invoice (Sharnya + Gaurav, 22 Dec 2026; the way Aromex does it — Ansh). Humble
@@ -79,7 +79,8 @@ export const editSale = onCall({region: "us-central1"}, async (request) => {
   });
 
   // An invoice made from an order's dispatch stays linked to it: the new one takes the link.
-  const withLink = old!.fromOrder && !input!.fromOrder ? {...input!, fromOrder: {orderId: old!.fromOrder.orderId, dispatchId: old!.fromOrder.dispatchId}} : input!;
+  const oldLink = savedLink(old!.fromOrder);
+  const withLink = oldLink && !input!.fromOrder ? {...input!, fromOrder: linkRequest(oldLink)} : input!;
   // Price the new invoice once to know its total, then move up to that much across.
   const dry = await prepareSale(db, caller, {...withLink, payments: []}, [], saleId);
   // Billed to someone else now → their money doesn't follow: it stays as the old customer's credit.
@@ -104,13 +105,13 @@ export const editSale = onCall({region: "us-central1"}, async (request) => {
     checkChangeable(o, saleId);
     const moves = (await Promise.all(((o!.stockMovementIds ?? []) as string[]).map((id) => tx.get(db.collection(MOVEMENTS).doc(id))))).map((s) => s.data());
     const reads = await readForSale(tx, db, prepared, moves.map((m) => String(m?.itemId ?? "")).filter(Boolean));
-    const link = prepared.orderLink ? await readOrderForLink(tx, db, prepared.orderLink, saleId) : null;
+    const link = prepared.orderLink ? await readOrderForLink(tx, db, linkRecord(prepared.orderLink), saleId) : null;
 
     // ── All reads done; now writes. ──
     const now = FieldValue.serverTimestamp();
     const by = {uid: caller.uid, name: caller.name};
-    const result = writeSale(tx, db, prepared, reads, caller, newRef, {replaces: {saleId, invoiceNo: o!.invoiceNo, reason}, ...(prepared.orderLink ? {fromOrder: prepared.orderLink} : {})});
-    if (link && prepared.orderLink) writeOrderLink(tx, link, prepared.orderLink.dispatchId, {saleId: newRef.id, invoiceNo: result.invoiceNo});
+    const result = writeSale(tx, db, prepared, reads, caller, newRef, {replaces: {saleId, invoiceNo: o!.invoiceNo, reason}, ...(prepared.orderLink ? {fromOrder: linkRecord(prepared.orderLink)} : {})});
+    if (link && prepared.orderLink) writeOrderLink(tx, link, linkRecord(prepared.orderLink), {saleId: newRef.id, invoiceNo: result.invoiceNo});
     const day = String(o!.invoiceDate);
     moves.forEach((m, i) => {
       if (!m) return;

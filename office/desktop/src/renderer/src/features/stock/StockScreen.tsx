@@ -2,7 +2,9 @@ import { useSearchParams } from "react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Page, PageHeader, Tabs } from "@/components/ui";
 import { useStaff } from "@/features/auth/session";
-import { canEditStock } from "@/lib/access";
+import { canEditStock, canOpen } from "@/lib/access";
+import { useOrders } from "@/hooks/useOrders";
+import { useReadiness } from "@/features/orders/useReadiness";
 import { useProducts } from "@/hooks/useProducts";
 import { useStockItems } from "@/hooks/useStock";
 import { ensureProductPools } from "@/services/stockService";
@@ -39,6 +41,12 @@ export function StockScreen() {
   const products = useProducts({ withPrices: false });
   const productList = useMemo(() => (products.status === "ready" ? products.data : []), [products]);
   const itemList = useMemo(() => (items.status === "ready" ? items.data : []), [items]);
+  // Total = free + set aside for orders (30 Dec 2026). Shown to those who can see orders.
+  const seesOrders = canOpen(access, "/orders");
+  const orders = useOrders(seesOrders);
+  const orderList = useMemo(() => (orders.status === "ready" ? orders.data : []), [orders]);
+  const readiness = useReadiness(orderList);
+  const allocated = seesOrders && orders.status === "ready" ? readiness.allocated : null;
 
   // Every product + grade needs a stock pool. Create missing ones (once per visit).
   const synced = useRef(false);
@@ -71,7 +79,7 @@ export function StockScreen() {
         }
       />
       {tab === "live" ? (
-        <LiveStock items={items} products={productList} canEdit={canEdit} />
+        <LiveStock items={items} products={productList} canEdit={canEdit} allocated={allocated} />
       ) : tab === "journal" ? (
         <DailyJournal items={itemList} products={productList} canEdit={canEdit} prefill={prefill} />
       ) : (

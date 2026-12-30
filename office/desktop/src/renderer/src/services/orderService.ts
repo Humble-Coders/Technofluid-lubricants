@@ -57,8 +57,12 @@ export interface OrderDispatch {
   by: string;
   at: Date | null;
   note: string | null;
-  /** Its invoice, once made (the invoice takes the stock out). */
+  /** Its invoice, once made. */
   invoice: { saleId: string; invoiceNo: string } | null;
+  /** The stock left when it was dispatched (30 Dec 2026); older dispatches leave with the invoice. */
+  stockOut: boolean;
+  /** The dispatch record (one truck, maybe several orders), and its number (#12). */
+  shipmentNo: number | null;
 }
 
 export interface WebsiteOrder {
@@ -159,6 +163,8 @@ export function toOrder(id: string, d: DocumentData): WebsiteOrder {
           x.invoice && typeof x.invoice === "object" && typeof (x.invoice as Record<string, unknown>).saleId === "string"
             ? { saleId: String((x.invoice as Record<string, unknown>).saleId), invoiceNo: String((x.invoice as Record<string, unknown>).invoiceNo ?? "") }
             : null,
+        stockOut: x.stockOut === true,
+        shipmentNo: typeof x.shipmentNo === "number" ? x.shipmentNo : null,
       }))
       .sort((a, b) => a.no - b.no),
     status: orderStatusOf(d.status),

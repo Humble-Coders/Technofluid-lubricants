@@ -83,7 +83,9 @@ export type MovementType =
   | "SALE_CANCEL"
   /** Bought on a supplier's bill / taken back out when it's cancelled — changed only through the purchase. */
   | "PURCHASE"
-  | "PURCHASE_CANCEL";
+  | "PURCHASE_CANCEL"
+  /** Sent to a distributor on a dispatch (stock leaves at dispatch, 30 Dec 2026). */
+  | "DISPATCH";
 
 export interface StockMovement {
   id: string;

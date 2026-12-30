@@ -30,7 +30,6 @@ export function OrderPanel({ order, readiness, onClose }: { order: WebsiteOrder;
   const { access } = useStaff();
   const { office, showMoney, canEditStock: canLogStock } = useOrderAccess();
   const canChange = access.rights.has("ordersChange");
-  const factory = !canChange && access.rights.has("ordersProduction");
   const closed = isClosedOrder(order.status);
   const status = shownStatus(order, readiness);
   const [cancelling, setCancelling] = useState(false);
@@ -103,7 +102,7 @@ export function OrderPanel({ order, readiness, onClose }: { order: WebsiteOrder;
 
         {order.deletedBy ? null : (
         <div id="order-ready" className="scroll-mt-4">
-        <DispatchSection order={order} readiness={readiness} canMarkReady={canChange || factory} canDispatch={canChange} canInvoice={canChange && access.rights.has("sales")} canLogProduction={canLogStock} office={office} />
+        <DispatchSection order={order} readiness={readiness} canMarkReady={canChange} canDispatch={canChange} canInvoice={canChange && access.rights.has("sales")} canLogProduction={canLogStock} office={office} />
         </div>
 
         )}
