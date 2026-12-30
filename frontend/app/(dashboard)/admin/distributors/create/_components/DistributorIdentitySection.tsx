@@ -18,6 +18,8 @@ type DistributorIdentitySectionProps = {
   onAutoFillCity?: (city: string) => void;
   errors: { gstNumber?: string; firmName?: string; address?: string; pincode?: string };
   disabled?: boolean;
+  /** Name, address and PIN locked (GST stays editable): an existing distributor is shown. */
+  detailsDisabled?: boolean;
 };
 
 export function DistributorIdentitySection({
@@ -34,6 +36,7 @@ export function DistributorIdentitySection({
   onAutoFillCity,
   errors,
   disabled,
+  detailsDisabled,
 }: DistributorIdentitySectionProps) {
   return (
     <CreateFormSection step={1} title="Distributor Identity">
@@ -52,6 +55,7 @@ export function DistributorIdentitySection({
         nameError={errors.firmName}
         addressError={errors.address}
         disabled={disabled}
+        detailsDisabled={detailsDisabled}
       />
       <div className="mt-4 max-w-xs">
         <Input
@@ -63,7 +67,7 @@ export function DistributorIdentitySection({
           placeholder="132001"
           maxLength={6}
           error={errors.pincode}
-          disabled={disabled}
+          disabled={disabled || detailsDisabled}
         />
       </div>
     </CreateFormSection>

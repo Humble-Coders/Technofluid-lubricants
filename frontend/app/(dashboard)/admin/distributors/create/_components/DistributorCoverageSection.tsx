@@ -265,6 +265,8 @@ type DistributorCoverageSectionProps = {
   onConflictChange: (conflicting: boolean) => void;
   errors: { territory?: string; city?: string; assignedProducts?: string };
   disabled?: boolean;
+  /** Showing an existing distributor: don't flag it as clashing with itself. */
+  skipConflictCheck?: boolean;
 };
 
 export function DistributorCoverageSection({
@@ -277,6 +279,7 @@ export function DistributorCoverageSection({
   onConflictChange,
   errors,
   disabled,
+  skipConflictCheck = false,
 }: DistributorCoverageSectionProps) {
   const [conflictWarning, setConflictWarning] = useState<string | null>(null);
   const [isChecking, setIsChecking] = useState(false);
@@ -327,7 +330,7 @@ export function DistributorCoverageSection({
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
 
-    if (!territory.states.length || !assignedProducts.length) {
+    if (skipConflictCheck || !territory.states.length || !assignedProducts.length) {
       setConflictWarning(null);
       onConflictChange(false);
       return;
@@ -360,9 +363,10 @@ export function DistributorCoverageSection({
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [territory.states, territory.cities, assignedProducts]);
+  }, [territory.states, territory.cities, assignedProducts, skipConflictCheck]);
 
   const showConflictSuccess =
+    !skipConflictCheck &&
     !conflictWarning &&
     !isChecking &&
     territory.states.length > 0 &&

@@ -207,6 +207,38 @@ export async function getDistributorByGst(
   };
 }
 
+/** The full distributor with this GSTIN, if one exists (not deleted). */
+export async function findDistributorByGst(gstNumber: string): Promise<Distributor | null> {
+  const snap = await getDocs(
+    query(
+      collection(db, COLLECTIONS.DISTRIBUTORS),
+      where("gstNumber", "==", gstNumber.trim().toUpperCase()),
+      where("deleted", "!=", true),
+    ),
+  );
+  return snap.empty ? null : mapDistributor(snap.docs[0]);
+}
+
+/**
+ * A salesperson takes on a distributor that has no salesperson yet (made by the office or
+ * signed up itself) instead of creating it again (Sharnya, 30 Dec 2026). The rules refuse it
+ * when another salesperson already has the distributor.
+ */
+export async function linkDistributorToSalesperson(distributorId: string, salespersonId: string): Promise<void> {
+  try {
+    await updateDoc(doc(db, COLLECTIONS.DISTRIBUTORS, distributorId), {
+      createdBy: salespersonId,
+      linkedToSalespersonAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    if ((err as { code?: string }).code === "permission-denied") {
+      throw new Error("This distributor is already with another salesperson. Ask the office to move it to you.");
+    }
+    throw err;
+  }
+}
+
 export async function getDistributorsBySalesperson(
   salespersonId: string,
 ): Promise<Distributor[]> {

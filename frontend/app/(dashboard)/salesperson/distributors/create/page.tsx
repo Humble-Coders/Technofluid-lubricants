@@ -2,15 +2,15 @@
 "use client";
 
 import { EMAIL_ERROR, GSTIN_ERROR, MOBILE_ERROR, PINCODE_ERROR, isValidEmail, isValidGstin, isValidMobile, isValidPincode, mobileDigits } from "@/lib/validation/contact";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { State } from "country-state-city";
 
 import { Button } from "@/components/ui/button";
 import { useProducts } from "@/lib/useProducts";
 import { useAuth } from "@/lib/useAuth";
-import { createDistributorInFirestore } from "@/lib/services/distributorService";
-import type { AssignedProduct, DistributorType, Territory } from "@/types/distributor";
+import { createDistributorInFirestore, findDistributorByGst, linkDistributorToSalesperson } from "@/lib/services/distributorService";
+import type { AssignedProduct, Distributor, DistributorType, Territory } from "@/types/distributor";
 import { DistributorIdentitySection } from "../../../admin/distributors/create/_components/DistributorIdentitySection";
 import { DistributorContactSection } from "../../../admin/distributors/create/_components/DistributorContactSection";
 import { DistributorTypeSection } from "../../../admin/distributors/create/_components/DistributorTypeSection";
@@ -54,6 +54,13 @@ export default function SalespersonCreateDistributorPage() {
   const [assignedProducts, setAssignedProducts] = useState<AssignedProduct[]>([]);
   const [hasConflict, setHasConflict] = useState(false);
 
+  // The GST number belongs to a distributor already (Sharnya, 30 Dec 2026): its details are
+  // filled in and locked, and the button links it to this salesperson instead of creating it.
+  const [existing, setExisting] = useState<Distributor | null>(null);
+  const lookupId = useRef(0);
+  const filled = useRef(false);
+  const mine = existing !== null && existing.createdBy === userData?.uid;
+
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -62,6 +69,52 @@ export default function SalespersonCreateDistributorPage() {
     () => products.filter((p) => p.isActive),
     [products],
   );
+
+  const showExisting = (d: Distributor) => {
+    filled.current = true;
+    setExisting(d);
+    setFirmName(d.name);
+    setAddress(d.address ?? "");
+    setPincode(d.pincode ?? "");
+    setPhone(d.phone ?? "");
+    setEmail(d.email ?? "");
+    setDistributorType(d.distributorType ?? "");
+    setTerritory(d.territory ?? EMPTY_TERRITORY);
+    setAssignedProducts(d.assignedProducts ?? []);
+    setLinkedFirmId(null);
+    setErrors({});
+  };
+
+  const clearExisting = () => {
+    setExisting(null);
+    if (!filled.current) return;
+    filled.current = false;
+    setFirmName("");
+    setAddress("");
+    setPincode("");
+    setPhone("");
+    setEmail("");
+    setDistributorType("");
+    setTerritory(EMPTY_TERRITORY);
+    setAssignedProducts([]);
+  };
+
+  const lookUpGst = async (value: string) => {
+    const id = ++lookupId.current;
+    const gst = value.trim().toUpperCase();
+    if (!isValidGstin(gst)) {
+      clearExisting();
+      return;
+    }
+    try {
+      const d = await findDistributorByGst(gst);
+      if (id !== lookupId.current) return;
+      if (d) showExisting(d);
+      else clearExisting();
+    } catch {
+      // Lookup failed: the form still creates; the office sees any duplicate when approving.
+    }
+  };
 
   const handleAutoFillState = (stateName: string) => {
     const normalized = stateName.trim().toLowerCase();
@@ -113,9 +166,22 @@ export default function SalespersonCreateDistributorPage() {
   };
 
   const handleSubmit = async () => {
+    if (!userData?.uid) return;
+    if (existing) {
+      if (mine) return;
+      setIsSubmitting(true);
+      setSubmitError(null);
+      try {
+        await linkDistributorToSalesperson(existing.uid, userData.uid);
+        router.push("/dashboard/distributors");
+      } catch (err) {
+        setSubmitError(err instanceof Error ? err.message : "Couldn't link this distributor. Please try again.");
+        setIsSubmitting(false);
+      }
+      return;
+    }
     if (!validate()) return;
     if (hasConflict) return;
-    if (!userData?.uid) return;
 
     setIsSubmitting(true);
     setSubmitError(null);
@@ -158,10 +224,28 @@ export default function SalespersonCreateDistributorPage() {
             </h1>
           </div>
           <span className="ml-auto rounded-full bg-page px-3 py-1 text-xs font-medium text-textSecondary">
-            New distributor account
+            {existing ? "Existing distributor" : "New distributor account"}
           </span>
         </div>
       </div>
+
+      {existing && (
+        <div
+          className={`rounded-xl border px-4 py-3 text-sm ${
+            mine ? "border-border bg-page text-textSecondary" : "border-success/40 bg-success/5 text-textPrimary"
+          }`}
+        >
+          {mine ? (
+            <>
+              <span className="font-semibold text-textPrimary">{existing.name}</span> is already in your distributors.
+            </>
+          ) : (
+            <>
+              <span className="font-semibold">{existing.name}</span> is already a distributor. Link it to add it to your list.
+            </>
+          )}
+        </div>
+      )}
 
       <div className="grid gap-4 xl:grid-cols-2">
         <DistributorIdentitySection
@@ -176,6 +260,7 @@ export default function SalespersonCreateDistributorPage() {
           onGstChange={(v) => {
             setGstNumber(v);
             setErrors((p) => ({ ...p, gstNumber: undefined }));
+            void lookUpGst(v);
           }}
           onNameChange={(v) => {
             setFirmName(v);
@@ -187,6 +272,7 @@ export default function SalespersonCreateDistributorPage() {
           onAutoFillCity={handleAutoFillCity}
           errors={{ firmName: errors.firmName, gstNumber: errors.gstNumber, pincode: errors.pincode }}
           disabled={isSubmitting}
+          detailsDisabled={existing !== null}
         />
 
         <DistributorContactSection
@@ -201,7 +287,7 @@ export default function SalespersonCreateDistributorPage() {
             setErrors((p) => ({ ...p, email: undefined }));
           }}
           errors={errors}
-          disabled={isSubmitting}
+          disabled={isSubmitting || existing !== null}
         />
 
         <div className="xl:col-span-2">
@@ -213,7 +299,7 @@ export default function SalespersonCreateDistributorPage() {
               setErrors((p) => ({ ...p, distributorType: undefined }));
             }}
             error={errors.distributorType}
-            disabled={isSubmitting}
+            disabled={isSubmitting || existing !== null}
           />
         </div>
 
@@ -233,7 +319,8 @@ export default function SalespersonCreateDistributorPage() {
             }}
             onConflictChange={setHasConflict}
             errors={errors}
-            disabled={isSubmitting}
+            disabled={isSubmitting || existing !== null}
+            skipConflictCheck={existing !== null}
           />
         </div>
       </div>
@@ -259,10 +346,10 @@ export default function SalespersonCreateDistributorPage() {
             type="button"
             onClick={handleSubmit}
             isLoading={isSubmitting}
-            disabled={hasConflict || isSubmitting}
+            disabled={(existing ? mine : hasConflict) || isSubmitting}
             className="flex-1"
           >
-            Create Distributor
+            {existing ? (mine ? "Already yours" : "Link to me") : "Create Distributor"}
           </Button>
         </div>
       </div>

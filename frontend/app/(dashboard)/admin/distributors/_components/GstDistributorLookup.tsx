@@ -45,6 +45,8 @@ type GstDistributorLookupProps = {
   addressError?: string;
   disabled?: boolean;
   autoFillAddress?: boolean;
+  /** Name and address locked and the firm card hidden (GST stays editable). */
+  detailsDisabled?: boolean;
 };
 
 function toTitleCase(str: string): string {
@@ -66,6 +68,7 @@ export function GstDistributorLookup({
   addressError,
   disabled,
   autoFillAddress = true,
+  detailsDisabled = false,
 }: GstDistributorLookupProps) {
   const [status, setStatus] = useState<LookupStatus>("idle");
   const [matchedFirm, setMatchedFirm] = useState<MatchedFirm | null>(null);
@@ -223,7 +226,8 @@ export function GstDistributorLookup({
       )}
 
       {/* Firm card — internal match */}
-      {(status === "found-internal" || status === "found-external") &&
+      {!detailsDisabled &&
+        (status === "found-internal" || status === "found-external") &&
         matchedFirm && (
           <div
             className={`rounded-xl border px-4 py-3 space-y-2 ${
@@ -353,7 +357,7 @@ export function GstDistributorLookup({
         value={firmName}
         onChange={(e) => onNameChange(e.target.value)}
         error={nameError}
-        disabled={disabled || isLoading}
+        disabled={disabled || isLoading || detailsDisabled}
       />
 
       {/* Address — dropdown if multiple, plain input otherwise */}
@@ -387,7 +391,7 @@ export function GstDistributorLookup({
           value={address}
           onChange={(e) => onAddressChange(e.target.value)}
           error={addressError}
-          disabled={disabled}
+          disabled={disabled || detailsDisabled}
         />
       )}
     </div>

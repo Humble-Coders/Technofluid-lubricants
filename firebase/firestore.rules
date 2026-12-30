@@ -142,7 +142,19 @@ service cloud.firestore {
       allow update: if isAdmin() || isSupervisor()
                     || (isSalesperson() && resource.data.createdBy == request.auth.uid
                         && !request.resource.data.diff(resource.data).affectedKeys()
-                              .hasAny(["status", "isActive", "approvedBy", "approvedAt", "deleted", "deletedAt", "deletedBy", "priceTier", "authCreated", "servicePincodes"]));
+                              .hasAny(["status", "isActive", "approvedBy", "approvedAt", "deleted", "deletedAt", "deletedBy", "priceTier", "authCreated", "servicePincodes"]))
+                    // A salesperson links a distributor that no salesperson has yet (made by the
+                    // office, or signed up itself) to themselves, changing nothing else
+                    // (Sharnya, 30 Dec 2026). Another salesperson's distributor stays theirs.
+                    || (isSalesperson()
+                        && resource.data.get("deleted", false) != true
+                        && resource.data.get("createdBy", "") != request.auth.uid
+                        && request.resource.data.createdBy == request.auth.uid
+                        && request.resource.data.diff(resource.data).affectedKeys()
+                              .hasOnly(["createdBy", "linkedToSalespersonAt", "updatedAt"])
+                        && (resource.data.get("createdBy", "") == ""
+                            || !(exists(/databases/$(database)/documents/users/$(resource.data.createdBy))
+                                 && get(/databases/$(database)/documents/users/$(resource.data.createdBy)).data.role == "salesperson")));
 
       allow delete: if isAdmin();
     }
