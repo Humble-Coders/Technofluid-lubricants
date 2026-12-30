@@ -8,7 +8,8 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { doc, setDoc, updateDoc, serverTimestamp } from "firebase/firestore";
-import { adminAuth, adminDb, as, closeClients, denied, newSignup, rejectsWith, seedStaff, signInWith } from "./helpers.mjs";
+import { adminAuth, adminDb, as, closeClients, denied, newSignup, rejectsWith, seedStaff, signedOut, signInWith } from "./helpers.mjs";
+import { createHash } from "node:crypto";
 
 const PASSWORD = "technofluid123"; // emulator-only
 let admin, accounts, sp;
@@ -146,5 +147,27 @@ describe("approving a distributor links its customer in accounts (29 Dec 2026)",
     assert.equal(r.customer.entityId, "t-wa-existing");
     const linked = await entitiesOf("t-wa-link2");
     assert.deepEqual(linked.map((d) => d.id), ["t-wa-existing"]);
+  });
+
+  test("Forgot password: anyone signed out can ask; same answer for unknown emails; 3 a day per email", async () => {
+    const anon = signedOut();
+    const email = "t-wa-forgot@technofluid.test";
+    await newSignup(email);
+    const key = createHash("sha256").update(email).digest("hex").slice(0, 40);
+    await adminDb.doc(`password_reset_limits/${key}`).delete();
+
+    await rejectsWith(anon.call("sendPasswordResetEmail", { email: "not an email" }), "invalid-argument");
+    // An email with no account: same answer, nothing counted.
+    assert.deepEqual(await anon.call("sendPasswordResetEmail", { email: "nobody-here@technofluid.test" }), { ok: true });
+    const none = createHash("sha256").update("nobody-here@technofluid.test").digest("hex").slice(0, 40);
+    assert.equal((await adminDb.doc(`password_reset_limits/${none}`).get()).exists, false);
+
+    for (let i = 0; i < 4; i++) {
+      assert.deepEqual(await anon.call("sendPasswordResetEmail", { email: email.toUpperCase(), continueUrl: "http://localhost:3005/login" }), { ok: true });
+    }
+    // The 4th wasn't sent: the count stops at 3.
+    assert.equal((await adminDb.doc(`password_reset_limits/${key}`).get()).get("count"), 3);
+    // Nobody can read the counts from an app.
+    await denied(import("firebase/firestore").then(({ getDoc: g, doc: d }) => g(d(anon.db, `password_reset_limits/${key}`))));
   });
 });

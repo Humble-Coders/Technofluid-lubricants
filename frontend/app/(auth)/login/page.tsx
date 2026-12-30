@@ -144,6 +144,15 @@ export default function LoginPage() {
           error={errors.password}
         />
 
+        <div className="-mt-2 text-right">
+          <Link
+            href={form.email ? `/forgot-password?email=${encodeURIComponent(form.email)}` : "/forgot-password"}
+            className="text-sm font-medium text-accent"
+          >
+            Forgot password?
+          </Link>
+        </div>
+
         {error && (
           <p className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">
             {error}
