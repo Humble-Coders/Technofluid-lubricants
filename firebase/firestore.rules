@@ -210,25 +210,54 @@ service cloud.firestore {
           && (!("note" in d) || (d.note is string && d.note.size() <= 500));
     }
 
+    // An approved, switched-on dealer of this salesperson, under that distributor.
+    function salespersonDealer(dealerId, distributorId) {
+      let d = get(/databases/$(database)/documents/dealers/$(dealerId)).data;
+      return d.get("salespersonId", "") == request.auth.uid
+          && d.get("distributorId", "") == distributorId
+          && d.get("status", "") == "approved"
+          && d.get("isActive", false) == true
+          && d.get("deleted", false) != true;
+    }
+
     match /dealerOrders/{listId} {
       allow read: if isAdmin()
                   || (isDistributor() && resource.data.distributorId == request.auth.uid)
                   || (isSalesperson() && resource.data.salespersonId == request.auth.uid)
                   || (isDealer() && resource.data.dealerId == request.auth.uid);
 
-      allow create: if isDealer()
+      allow create: if (isDealer()
                     && request.resource.data.dealerId == request.auth.uid
                     && request.resource.data.distributorId == userDoc().get("distributorId", "")
                     && request.resource.data.salespersonId == get(/databases/$(database)/documents/dealers/$(request.auth.uid)).data.get("salespersonId", "")
                     && request.resource.data.status == "sent"
                     && request.resource.data.get("orderId", null) == null
                     && request.resource.data.keys().hasOnly(["dealerId", "dealerName", "distributorId", "distributorName", "salespersonId", "lines", "note", "status", "deleted", "createdAt", "updatedAt", "sentAt"])
-                    && validDealerLines(request.resource.data);
+                    && validDealerLines(request.resource.data))
+                  // A salesperson makes the list for an approved dealer of theirs (30 Dec 2026):
+                  // it goes to that dealer's distributor for permission, like the dealer's own.
+                  || (isSalesperson()
+                    && request.resource.data.salespersonId == request.auth.uid
+                    && salespersonDealer(request.resource.data.dealerId, request.resource.data.distributorId)
+                    && request.resource.data.madeBy is map
+                    && request.resource.data.madeBy.keys().hasOnly(["uid", "name", "role"])
+                    && request.resource.data.madeBy.uid == request.auth.uid
+                    && request.resource.data.madeBy.role == "salesperson"
+                    && request.resource.data.madeBy.name is string && request.resource.data.madeBy.name.size() <= 120
+                    && request.resource.data.status == "sent"
+                    && request.resource.data.get("orderId", null) == null
+                    && request.resource.data.keys().hasOnly(["dealerId", "dealerName", "distributorId", "distributorName", "salespersonId", "madeBy", "lines", "note", "status", "deleted", "createdAt", "updatedAt", "sentAt"])
+                    && validDealerLines(request.resource.data));
 
       // The dealer changes or cancels a list while it waits; the distributor declines it.
       // Accepting happens only in placeOrder.
       allow update: if resource.data.status == "sent" && (
                       (isDealer() && resource.data.dealerId == request.auth.uid
+                        && request.resource.data.status in ["sent", "cancelled"]
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["lines", "note", "status", "updatedAt", "cancelledAt"])
+                        && validDealerLines(request.resource.data))
+                   // The salesperson who made a list can change or cancel it while it waits.
+                   || (isSalesperson() && resource.data.get("madeBy", {}).get("uid", "") == request.auth.uid
                         && request.resource.data.status in ["sent", "cancelled"]
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["lines", "note", "status", "updatedAt", "cancelledAt"])
                         && validDealerLines(request.resource.data))

@@ -16,14 +16,22 @@ import type { DealerOrder } from "@/types/dealerOrder";
 type Line = { sku: string; packs: string; urgency: Urgency };
 const MAX_RESULTS = 30;
 
+/** The dealer a salesperson is making the list for (30 Dec 2026). */
+export type ForDealer = { dealerId: string; dealerName: string; distributorId: string; distributorName: string; salespersonId: string };
+
 /**
  * A dealer's order list (26 Dec 2026): pick products at their Dealer prices, say how soon
  * each is needed, and send it to their distributor, who must give permission. While it
- * waits it can be changed (editing) or cancelled.
+ * waits it can be changed (editing) or cancelled. A salesperson can make one for a dealer of
+ * theirs (`forDealer`); it goes to that dealer's distributor the same way. Only products the
+ * distributor may order can be added.
  */
-export function DealerOrderBuilder({ editing, onDone }: { editing?: DealerOrder; onDone: () => void }) {
+export function DealerOrderBuilder({ editing, onDone, forDealer }: { editing?: DealerOrder; onDone: () => void; forDealer?: ForDealer }) {
   const { userData } = useAuth();
-  const { data, error: pricesError, isLoading } = useMyPrices();
+  // A salesperson making (or changing) a dealer's list, rather than the dealer themself.
+  const spMode = Boolean(forDealer) || (Boolean(editing?.madeBy) && userData?.role === "salesperson");
+  // A salesperson's prices include the Dealer price; what can be ordered is the dealer's distributor's.
+  const { data, error: pricesError, isLoading } = useMyPrices(forDealer?.distributorId ?? (editing?.madeBy && userData?.role === "salesperson" ? editing.distributorId : undefined), Boolean(userData));
   const [lines, setLines] = useState<Line[]>(() => (editing?.lines ?? []).map((l) => ({ sku: l.sku, packs: String(l.packs), urgency: l.urgency })));
   const [note, setNote] = useState(editing?.note ?? "");
   const [search, setSearch] = useState("");
@@ -32,21 +40,23 @@ export function DealerOrderBuilder({ editing, onDone }: { editing?: DealerOrder;
   const [me, setMe] = useState<{ salespersonId: string; distributorId: string; distributorName: string } | null>(null);
 
   useEffect(() => {
-    if (!userData?.uid || editing) return;
+    if (!userData?.uid || editing || forDealer) return;
     let live = true;
     getOwnDealer(userData.uid).then((d) => live && setMe(d));
     return () => {
       live = false;
     };
-  }, [userData?.uid, editing]);
+  }, [userData?.uid, editing, forDealer]);
 
   const rows = useMemo(() => data?.rows ?? [], [data]);
   const bySku = useMemo(() => new Map(rows.map((r) => [r.sku, r])), [rows]);
-  const results = useMemo(() => {
+  const { results, hidden } = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return [];
+    if (!q) return { results: [], hidden: 0 };
     const taken = new Set(lines.map((l) => l.sku));
-    return rows.filter((r) => !taken.has(r.sku) && `${r.name} ${r.packLabel} ${r.sku}`.toLowerCase().includes(q)).slice(0, MAX_RESULTS);
+    const matches = rows.filter((r) => !taken.has(r.sku) && `${r.name} ${r.packLabel} ${r.sku}`.toLowerCase().includes(q));
+    const orderable = matches.filter((r) => r.canOrder !== false);
+    return { results: orderable.slice(0, MAX_RESULTS), hidden: matches.length - orderable.length };
   }, [search, rows, lines]);
 
   const packsOk = (p: string) => /^\d+$/.test(p) && Number(p) >= 1 && Number(p) <= 100000;
@@ -70,7 +80,9 @@ export function DealerOrderBuilder({ editing, onDone }: { editing?: DealerOrder;
     });
     try {
       if (editing) await changeDealerOrder(editing.id, out, note);
-      else {
+      else if (forDealer) {
+        await sendDealerOrder({ ...forDealer, lines: out, note, madeBy: { uid: userData.uid, name: userData.name ?? "" } });
+      } else {
         if (!me) throw new Error("Your account details are still loading. Please try again.");
         await sendDealerOrder({ dealerId: userData.uid, dealerName: userData.name ?? "", distributorId: me.distributorId, distributorName: me.distributorName, salespersonId: me.salespersonId, lines: out, note });
       }
@@ -82,13 +94,19 @@ export function DealerOrderBuilder({ editing, onDone }: { editing?: DealerOrder;
     }
   };
 
+  const Wrap = forDealer ? "div" : Card;
   if (isLoading) return <p className="py-6 text-sm text-textSecondary">Loading products and your prices…</p>;
   if (pricesError) return <p className="py-6 text-sm text-danger">{pricesError}</p>;
 
   return (
-    <Card>
-      <h3 className="mb-1 text-base font-semibold text-textPrimary">{editing ? "Change your list" : "New order list"}</h3>
-      <p className="mb-4 text-sm text-textSecondary">Your distributor{userData?.distributorName ? `, ${userData.distributorName},` : ""} checks the list and places the order.</p>
+    // Inside the salesperson's New order card it sits bare (no second box).
+    <Wrap>
+      <h3 className="mb-1 text-base font-semibold text-textPrimary">{editing ? (spMode ? `Change ${editing.dealerName}'s list` : "Change your list") : forDealer ? `Order for ${forDealer.dealerName}` : "New order list"}</h3>
+      <p className="mb-4 text-sm text-textSecondary">
+        {spMode
+          ? `At Dealer prices. ${forDealer?.distributorName ?? editing?.distributorName} approves it and places the order.`
+          : `Your distributor${userData?.distributorName ? `, ${userData.distributorName},` : ""} checks the list and places the order.`}
+      </p>
 
       <div className="relative mb-4">
         <label htmlFor="dealer-order-search" className="mb-1.5 block text-sm font-medium text-textPrimary">
@@ -123,8 +141,13 @@ export function DealerOrderBuilder({ editing, onDone }: { editing?: DealerOrder;
               </li>
             ))}
           </ul>
-        ) : search.trim() ? (
+        ) : search.trim() && !hidden ? (
           <p className="mt-1.5 text-xs text-textSecondary">No product matches &quot;{search.trim()}&quot;.</p>
+        ) : null}
+        {search.trim() && hidden ? (
+          <p className="mt-1.5 text-xs text-textSecondary">
+            {hidden === 1 ? "1 match isn't" : `${hidden} matches aren't`} on {spMode ? "the distributor's" : "your distributor's"} products.
+          </p>
         ) : null}
       </div>
 
@@ -138,7 +161,7 @@ export function DealerOrderBuilder({ editing, onDone }: { editing?: DealerOrder;
                 <th className="py-2 pr-3 font-medium">Product</th>
                 <th className="py-2 pr-3 font-medium">Packs</th>
                 <th className="py-2 pr-3 font-medium">Needed</th>
-                <th className="py-2 pr-3 text-right font-medium">Your price</th>
+                <th className="py-2 pr-3 text-right font-medium">{spMode ? "Dealer price" : "Your price"}</th>
                 <th className="py-2" />
               </tr>
             </thead>
@@ -195,7 +218,7 @@ export function DealerOrderBuilder({ editing, onDone }: { editing?: DealerOrder;
             </tbody>
           </table>
           <div className="mt-3 flex justify-between border-t border-border pt-3 text-sm">
-            <span className="text-textSecondary">At your prices, before GST{someUnpriced ? " (products without a price not counted)" : ""}</span>
+            <span className="text-textSecondary">{spMode ? "At Dealer prices" : "At your prices"}, before GST{someUnpriced ? " (products without a price not counted)" : ""}</span>
             <span className="font-semibold text-textPrimary">{formatPaise(total)}</span>
           </div>
         </div>
@@ -203,7 +226,7 @@ export function DealerOrderBuilder({ editing, onDone }: { editing?: DealerOrder;
 
       <div className="mt-4">
         <label htmlFor="dealer-order-note" className="mb-1.5 block text-sm font-medium text-textPrimary">
-          Note for your distributor (optional)
+          {spMode ? "Note for the distributor (optional)" : "Note for your distributor (optional)"}
         </label>
         <textarea
           id="dealer-order-note"
@@ -230,6 +253,6 @@ export function DealerOrderBuilder({ editing, onDone }: { editing?: DealerOrder;
           {editing ? "Save changes" : "Send to distributor"}
         </Button>
       </div>
-    </Card>
+    </Wrap>
   );
 }

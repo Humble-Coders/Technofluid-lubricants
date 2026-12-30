@@ -91,6 +91,7 @@ export function DistributorDealerOrders() {
                   <span className="block font-semibold text-textPrimary">{d.dealerName}</span>
                   <span className="block text-xs text-textSecondary">
                     Sent {when(d.createdAt)} · {d.lines.length} {d.lines.length === 1 ? "product" : "products"}
+                    {d.madeBy ? ` · by ${d.madeBy.name}` : ""}
                   </span>
                 </span>
               </label>

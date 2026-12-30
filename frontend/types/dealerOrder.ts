@@ -15,6 +15,8 @@ export type DealerOrder = {
   distributorId: string;
   distributorName: string;
   salespersonId: string;
+  /** Set when a salesperson made the list for the dealer (30 Dec 2026). */
+  madeBy?: { uid: string; name: string };
   lines: DealerOrderLine[];
   note: string;
   status: "sent" | "accepted" | "declined" | "cancelled";

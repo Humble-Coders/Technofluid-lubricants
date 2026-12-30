@@ -106,9 +106,7 @@ export default function SalespersonCreateDistributorPage() {
       next.city = "Select a city.";
     }
 
-    if (assignedProducts.length === 0) {
-      next.assignedProducts = "Select at least one product.";
-    }
+    // Products are optional (30 Dec 2026): none chosen = every product of their type.
 
     setErrors(next);
     return Object.keys(next).length === 0;

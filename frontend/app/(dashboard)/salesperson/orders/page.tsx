@@ -16,6 +16,7 @@ import { Select } from "@/components/ui/select";
 import { useAuth } from "@/lib/useAuth";
 import { useSalespersonOrders } from "@/lib/useSalespersonOrders";
 import { OrdersTable } from "./_components/OrdersTable";
+import { DealerLists } from "@/components/dealerOrders/DealerLists";
 
 export default function SalespersonOrdersPage() {
   const { userData } = useAuth();
@@ -69,6 +70,9 @@ export default function SalespersonOrdersPage() {
       <div className="flex justify-end">
         <Button onClick={() => router.push("/dashboard/orders/new")}>Place Order</Button>
       </div>
+
+      {/* Lists made for dealers, waiting for (or decided by) their distributor (30 Dec 2026). */}
+      <DealerLists mine="salesperson" />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Card>

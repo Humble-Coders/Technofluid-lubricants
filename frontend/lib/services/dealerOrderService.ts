@@ -27,6 +27,7 @@ function mapDealerOrder(d: QueryDocumentSnapshot): DealerOrder {
     distributorId: String(x.distributorId ?? ""),
     distributorName: String(x.distributorName ?? ""),
     salespersonId: String(x.salespersonId ?? ""),
+    madeBy: x.madeBy && typeof x.madeBy === "object" && typeof x.madeBy.name === "string" ? { uid: String(x.madeBy.uid ?? ""), name: String(x.madeBy.name) } : undefined,
     lines: Array.isArray(x.lines)
       ? x.lines.map((l: Record<string, unknown>) => ({
           sku: String(l.sku ?? ""),
@@ -46,12 +47,12 @@ function mapDealerOrder(d: QueryDocumentSnapshot): DealerOrder {
   };
 }
 
-export type DealerOrderScope = { dealerId: string } | { distributorId: string };
+export type DealerOrderScope = { dealerId: string } | { distributorId: string } | { salespersonId: string };
 
 /** A dealer's own lists, or the lists sent to a distributor: newest first. */
 export function subscribeDealerOrders(scope: DealerOrderScope, onChange: (rows: DealerOrder[]) => void, onError?: (e: Error) => void): Unsubscribe {
-  const field = "dealerId" in scope ? "dealerId" : "distributorId";
-  const value = "dealerId" in scope ? scope.dealerId : scope.distributorId;
+  const field = "dealerId" in scope ? "dealerId" : "distributorId" in scope ? "distributorId" : "salespersonId";
+  const value = "dealerId" in scope ? scope.dealerId : "distributorId" in scope ? scope.distributorId : scope.salespersonId;
   return onSnapshot(
     query(collection(db, DEALER_ORDERS), where(field, "==", value)),
     (snap) => {
@@ -73,6 +74,8 @@ export async function sendDealerOrder(input: {
   salespersonId: string;
   lines: DealerOrderLine[];
   note: string;
+  /** A salesperson making the list for the dealer (30 Dec 2026). */
+  madeBy?: { uid: string; name: string };
 }): Promise<string> {
   const ref = doc(collection(db, DEALER_ORDERS));
   await setDoc(ref, {
@@ -81,6 +84,7 @@ export async function sendDealerOrder(input: {
     distributorId: input.distributorId,
     distributorName: input.distributorName,
     salespersonId: input.salespersonId,
+    ...(input.madeBy ? { madeBy: { uid: input.madeBy.uid, name: input.madeBy.name.slice(0, 120), role: "salesperson" } } : {}),
     lines: cleanLines(input.lines),
     note: input.note.trim(),
     status: "sent",

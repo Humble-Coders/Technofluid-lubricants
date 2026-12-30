@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { newOrderRequestId, placeOrder, type OrderLineInput } from "@/lib/api/orders";
 import { formatPaise } from "@/lib/format";
+import { useMyPrices } from "@/lib/hooks/useMyPrices";
 import { useOrderableProducts } from "@/lib/hooks/useOrderableProducts";
 import { useOrderQuote } from "@/lib/hooks/useOrderQuote";
 import { URGENCIES, type Urgency } from "@/lib/urgency";
@@ -38,6 +39,9 @@ const MAX_RESULTS = 30;
  */
 export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced, initialLines, fromDealerOrders, onSave, onCancel }: OrderBuilderProps) {
   const { products, isLoading: productsLoading, error: productsError } = useOrderableProducts();
+  // What this distributor may order (their type and allotted products; the server checks too).
+  const { data: allowedData } = useMyPrices(distributorId, !needsDistributor);
+  const blocked = useMemo(() => new Set((allowedData?.rows ?? []).filter((r) => r.canOrder === false).map((r) => r.sku)), [allowedData]);
   const [lines, setLines] = useState<Line[]>(() => (initialLines ?? []).map((l) => ({ sku: l.sku, packs: String(l.packs), urgency: l.urgency })));
   const [search, setSearch] = useState("");
   const [placing, setPlacing] = useState(false);
@@ -51,12 +55,14 @@ export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced
   const priced = useMemo(() => new Map((quote?.lines ?? []).map((l) => [l.sku, l])), [quote]);
   const unpriced = useMemo(() => new Map((quote?.unpriced ?? []).map((u) => [u.sku, u.reason])), [quote]);
 
-  const results = useMemo(() => {
+  const { results, hidden } = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return [];
+    if (!q) return { results: [], hidden: 0 };
     const taken = new Set(lines.map((l) => l.sku));
-    return products.filter((p) => !taken.has(p.sku) && `${p.name} ${p.packLabel} ${p.sku}`.toLowerCase().includes(q)).slice(0, MAX_RESULTS);
-  }, [search, products, lines]);
+    const matches = products.filter((p) => !taken.has(p.sku) && `${p.name} ${p.packLabel} ${p.sku}`.toLowerCase().includes(q));
+    const orderable = matches.filter((p) => !blocked.has(p.sku));
+    return { results: orderable.slice(0, MAX_RESULTS), hidden: matches.length - orderable.length };
+  }, [search, products, lines, blocked]);
 
   const badPacks = lines.some((l) => !/^\d+$/.test(l.packs) || Number(l.packs) < 1);
   const canPlace = !needsDistributor && lines.length > 0 && !badPacks && quote !== null && unpriced.size === 0 && !quoting && !quoteError && !placing;
@@ -122,8 +128,13 @@ export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced
               </li>
             ))}
           </ul>
-        ) : search.trim() ? (
+        ) : search.trim() && !hidden ? (
           <p className="mt-1.5 text-xs text-textSecondary">No product matches &quot;{search.trim()}&quot;.</p>
+        ) : null}
+        {search.trim() && hidden ? (
+          <p className="mt-1.5 text-xs text-textSecondary">
+            {hidden === 1 ? "1 match isn't" : `${hidden} matches aren't`} on {distributorId ? "this distributor's" : "your"} products.
+          </p>
         ) : null}
       </div>
 
@@ -196,7 +207,7 @@ export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced
                       </>
                     ) : (
                       <td colSpan={2} className="py-2 pr-3 text-right text-xs font-medium text-danger">
-                        {/price/i.test(unpriced.get(l.sku) ?? "") ? "No price yet" : (unpriced.get(l.sku) ?? "-")}
+                        {/price/i.test(unpriced.get(l.sku) ?? "") ? "No price yet" : /products/i.test(unpriced.get(l.sku) ?? "") ? "Can't order" : (unpriced.get(l.sku) ?? "-")}
                       </td>
                     )}
                     <td className="py-2 text-right">
@@ -215,7 +226,9 @@ export function OrderBuilder({ distributorId, needsDistributor = false, onPlaced
 
       {unpriced.size > 0 && !quoting ? (
         <p className="text-sm text-danger" role="alert">
-          {unpriced.size === 1 ? "One product has" : `${unpriced.size} products have`} no price yet, so the order can&apos;t be placed. Remove {unpriced.size === 1 ? "it" : "them"} or ask the office to set the price.
+          {[...unpriced.values()].every((r) => /products/i.test(r))
+            ? `${unpriced.size === 1 ? "One product isn't" : `${unpriced.size} products aren't`} on ${distributorId ? "this distributor's" : "your"} products. Remove ${unpriced.size === 1 ? "it" : "them"} to place the order.`
+            : `${unpriced.size === 1 ? "One product can't" : `${unpriced.size} products can't`} be ordered yet. Remove ${unpriced.size === 1 ? "it" : "them"} or ask the office.`}
         </p>
       ) : null}
 

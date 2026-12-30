@@ -17,14 +17,19 @@ export type MyPriceRow = {
   dealer?: TierPrice | null;
   /** Present only for logins that may see Distributor prices; null when none is set yet. */
   distributor?: TierPrice | null;
+  /** Whether it can be ordered (the distributor's type and allotted products); absent for the office. */
+  canOrder?: boolean;
 };
 
 export type MyPrices = { tiers: ("Dealer" | "Distributor")[]; rows: MyPriceRow[] };
 
-/** The office app's prices on the price lists this login may see (worked out on the server). */
-export async function getMyPrices(): Promise<MyPrices> {
+/**
+ * The office app's prices on the price lists this login may see (worked out on the server).
+ * A salesperson passes the distributor they're ordering for, to learn what can be ordered.
+ */
+export async function getMyPrices(distributorId?: string): Promise<MyPrices> {
   try {
-    const { data } = await httpsCallable<Record<string, never>, MyPrices>(functions, "getMyPrices")({});
+    const { data } = await httpsCallable<{ distributorId?: string }, MyPrices>(functions, "getMyPrices")(distributorId ? { distributorId } : {});
     return data;
   } catch (error) {
     if (error instanceof FunctionsError && error.code === "permission-denied") throw new Error("Prices aren't shown for your login.");

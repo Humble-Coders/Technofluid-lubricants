@@ -63,7 +63,7 @@ export function checkDistributorForm(f: DistributorFormState, productNames: Map<
   if (!f.segment) errors.segment = "Select a distributor type.";
   if (!f.state) errors.state = "Select a state.";
   else if (!f.cities.length) errors.cities = "Select a city.";
-  if (!f.productIds.length) errors.products = "Select at least one product.";
+  // Products are optional (30 Dec 2026): none chosen = every product of their type.
   const pins = parsePincodes(f.pinText);
   if (pins.bad.length) errors.pins = `Not PIN codes: ${pins.bad.slice(0, 5).join(", ")}`;
   if (Object.keys(errors).length || !r.ok) return { ok: false, errors };
@@ -329,8 +329,10 @@ export function DistributorForm({
         ) : null}
 
         <div>
-          <p className="font-medium text-ink">Assigned Products</p>
-          <p className="text-label text-ink-muted">{form.segment ? "Select the products this distributor is authorized to sell." : "Select a distributor type first to see available products."}</p>
+          <p className="font-medium text-ink">Products they can order <span className="font-normal text-ink-subtle">(optional)</span></p>
+          <p className="text-label text-ink-muted">
+            {!form.segment ? "Select a distributor type first." : form.productIds.length ? `They can order only these ${form.productIds.length}.` : "None chosen: they can order every product of their type."}
+          </p>
         </div>
         {!form.segment ? (
           <div className="rounded-control border border-dashed border-line px-3 py-4 text-center text-label text-ink-muted">Select a distributor type in Step 3 to see available products.</div>
@@ -339,17 +341,42 @@ export function DistributorForm({
         ) : shownProducts.length === 0 ? (
           <p className="text-label text-ink-muted">No products found for this distributor type. Add products first.</p>
         ) : (
-          <div className="grid max-h-64 gap-2 overflow-y-auto sm:grid-cols-2">
-            {shownProducts.map((p) => {
-              const on = form.productIds.includes(p.id);
+          <div className="max-h-80 space-y-3 overflow-y-auto pr-1">
+            {categoriesOf(shownProducts).map(([category, items]) => {
+              const ids = items.map((p) => p.id);
+              const onCount = ids.filter((id) => form.productIds.includes(id)).length;
+              const all = onCount === ids.length;
               return (
-                <label key={p.id} className={clsx("flex cursor-pointer items-start gap-2 rounded-control border px-3 py-2", on ? "border-accent bg-accent-50" : "border-line hover:bg-hover")}>
-                  <input type="checkbox" checked={on} onChange={() => set({ productIds: on ? form.productIds.filter((x) => x !== p.id) : [...form.productIds, p.id] })} className="mt-0.5 accent-[var(--color-accent)]" />
-                  <span>
-                    <span className="block text-body font-medium text-ink">{p.name}</span>
-                    <span className="block text-caption text-ink-subtle">{p.category}</span>
-                  </span>
-                </label>
+                <div key={category}>
+                  {/* A category: tick All to take (or drop) every product in it. */}
+                  <label className="mb-1.5 flex cursor-pointer items-center gap-2 text-label font-medium text-ink-muted">
+                    <input
+                      type="checkbox"
+                      checked={all}
+                      ref={(el) => {
+                        if (el) el.indeterminate = onCount > 0 && !all;
+                      }}
+                      onChange={() => set({ productIds: all ? form.productIds.filter((x) => !ids.includes(x)) : [...new Set([...form.productIds, ...ids])] })}
+                      className="accent-[var(--color-accent)]"
+                    />
+                    <span className="text-ink">{CATEGORY_NAMES[category] ?? category}</span>
+                    <span className="text-ink-subtle">
+                      All {ids.length}
+                      {onCount && !all ? ` · ${onCount} chosen` : ""}
+                    </span>
+                  </label>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {items.map((p) => {
+                      const on = form.productIds.includes(p.id);
+                      return (
+                        <label key={p.id} className={clsx("flex cursor-pointer items-center gap-2 rounded-control border px-3 py-1.5", on ? "border-accent bg-accent-50" : "border-line hover:bg-hover")}>
+                          <input type="checkbox" checked={on} onChange={() => set({ productIds: on ? form.productIds.filter((x) => x !== p.id) : [...form.productIds, p.id] })} className="accent-[var(--color-accent)]" />
+                          <span className="truncate text-body text-ink">{p.name}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
               );
             })}
           </div>
@@ -389,6 +416,18 @@ export function DistributorForm({
       </Step>
     </div>
   );
+}
+
+const CATEGORY_NAMES: Record<string, string> = { bulk_oil: "Bulk oil", grease: "Grease", retail: "Retail pack" };
+
+/** Products grouped by category (A to Z), for the "All in a category" ticks. */
+function categoriesOf<T extends { category: string; name: string }>(list: T[]): [string, T[]][] {
+  const m = new Map<string, T[]>();
+  for (const p of list) {
+    const c = p.category?.trim() || "Other";
+    m.set(c, [...(m.get(c) ?? []), p]);
+  }
+  return [...m.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([c, items]) => [c, items.sort((x, y) => x.name.localeCompare(y.name))]);
 }
 
 /** The products as saved on the distributor (productId = productKey, name, category). */

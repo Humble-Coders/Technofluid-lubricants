@@ -207,4 +207,59 @@ describe("the dealer sees their list's order progress (30 Dec 2026)", () => {
     await office.call("setOrderStatus", { orderId: r.orderId, status: "cancelled", note: "test" });
     assert.equal(await statusOf(), "cancelled");
   });
+
+  test("a distributor orders only within their type and their allotted products (30 Dec 2026)", async () => {
+    const distDoc = adminDb.doc("distributors/t-dist");
+    const before = await distDoc.get();
+    try {
+      // Automotive can't order an Industrial product (SKU_A is Industrial).
+      await distDoc.set({ name: "Karnal Auto Spares", distributorType: "Automotive", assignedProducts: [], deleted: false });
+      await rejectsWith(dist.call("placeOrder", { lines: [{ sku: SKU_A, packs: 1 }] }), "failed-precondition", /can't order/);
+      const preview = await dist.call("placeOrder", { preview: true, lines: [{ sku: SKU_A, packs: 1 }] });
+      assert.deepEqual(preview.unpriced, [{ sku: SKU_A, reason: "Not on your products" }]);
+      const prices = await dist.call("getMyPrices", {});
+      assert.equal(prices.rows.find((r) => r.sku === SKU_A).canOrder, false);
+
+      // Industrial with other products allotted: still no; with this one allotted: yes.
+      await distDoc.set({ name: "Karnal Auto Spares", distributorType: "Industrial", assignedProducts: [{ productId: "some-other-oil", productName: "X", category: "y" }], deleted: false });
+      await rejectsWith(dist.call("placeOrder", { lines: [{ sku: SKU_A, packs: 1 }] }), "failed-precondition");
+      await distDoc.set({ name: "Karnal Auto Spares", distributorType: "Industrial", assignedProducts: [{ productId: "test-dealer-oil-68", productName: "TEST DEALER OIL 68", category: "bulk_oil" }], deleted: false });
+      const ok = await dist.call("placeOrder", { preview: true, lines: [{ sku: SKU_A, packs: 1 }] });
+      assert.deepEqual(ok.unpriced, []);
+      assert.equal((await dist.call("getMyPrices", {})).rows.find((r) => r.sku === SKU_A).canOrder, true);
+
+      // A salesperson sees the same limits for the distributor they're ordering for.
+      await distDoc.set({ name: "Karnal Auto Spares", distributorType: "Automotive", assignedProducts: [], deleted: false });
+      assert.equal((await sp.call("getMyPrices", { distributorId: "t-dist" })).rows.find((r) => r.sku === SKU_A).canOrder, false);
+    } finally {
+      if (before.exists) await distDoc.set(before.data());
+      else await distDoc.delete();
+    }
+  });
+
+  test("a salesperson makes a list for their own dealer; it goes to the distributor like the dealer's own", async () => {
+    const mine = await makeDealer("t-do-dealer-sp@technofluid.test", "SP Dealer", "t-dist");
+    await adminDb.doc(`dealers/${mine.uid}`).update({ salespersonId: sp.uid });
+    const madeBy = { uid: sp.uid, name: "Test Sales", role: "salesperson" };
+    const forMine = (over = {}) => list(mine, { salespersonId: sp.uid, madeBy, ...over });
+
+    const ref = doc(collection(sp.db, "dealerOrders"));
+    await setDoc(ref, forMine());
+    // Not without saying who made it, not for another salesperson's dealer, not to another distributor.
+    await denied(setDoc(doc(collection(sp.db, "dealerOrders")), list(mine, { salespersonId: sp.uid })));
+    await denied(setDoc(doc(collection(sp.db, "dealerOrders")), list(dealerA, { salespersonId: sp.uid, madeBy })));
+    await denied(setDoc(doc(collection(sp.db, "dealerOrders")), forMine({ distributorId: "t-other-dist" })));
+    await denied(setDoc(doc(collection(sp.db, "dealerOrders")), forMine({ status: "accepted" })));
+
+    // The dealer sees it; the salesperson can change it while it waits.
+    assert.equal((await getDoc(doc(mine.db, "dealerOrders", ref.id))).data().madeBy.name, "Test Sales");
+    await updateDoc(ref, { lines: [{ sku: SKU_A, name: "x", packLabel: "26 L can", packs: 3, urgency: "urgent" }], updatedAt: serverTimestamp() });
+
+    // The distributor approves it by placing the order (at Distributor prices).
+    const r = await dist.call("placeOrder", { requestId: "t-sp-dealer-list-0001", fromDealerOrders: [ref.id], lines: [{ sku: SKU_A, packs: 3, urgency: "urgent" }] });
+    assert.equal(r.totalPaise, 3 * 26 * 10000);
+    const after = (await adminDb.doc(`dealerOrders/${ref.id}`).get()).data();
+    assert.equal(after.status, "accepted");
+    await denied(updateDoc(ref, { status: "cancelled", cancelledAt: serverTimestamp(), updatedAt: serverTimestamp() }));
+  });
 });

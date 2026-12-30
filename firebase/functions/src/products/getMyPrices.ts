@@ -1,5 +1,6 @@
 import * as admin from "firebase-admin";
 import {onCall} from "../logging/log";
+import {allowanceFor, mayOrder} from "../orders/allowedProducts";
 
 import {requireRole, type StaffRole} from "../auth/requireRole";
 import {loadProducts} from "../sales/createSale";
@@ -30,6 +31,8 @@ export interface MyPriceRow {
   gstPct: number;
   dealer?: TierPrice | null;
   distributor?: TierPrice | null;
+  /** Whether the distributor this is for may order it (30 Dec 2026); absent for office logins. */
+  canOrder?: boolean;
 }
 
 /**
@@ -53,6 +56,19 @@ export const getMyPrices = onCall({region: "us-central1"}, async (request) => {
     return {packPricePaise: l.packPricePaise, listPricePaise: l.listPricePaise, pricePer: l.pricePer};
   };
 
+  // Which products can be ordered: a distributor's own limits; a dealer's distributor's; a
+  // salesperson's for the distributor they're ordering for (input distributorId).
+  const data = (request.data ?? {}) as Record<string, unknown>;
+  let forDistributor: string | null = null;
+  if (caller.role === "distributor") forDistributor = caller.uid;
+  else if (caller.role === "dealer") {
+    const u = await db.collection("users").doc(caller.uid).get();
+    forDistributor = typeof u.get("distributorId") === "string" && u.get("distributorId") ? String(u.get("distributorId")) : null;
+  } else if (caller.role === "salesperson" && typeof data.distributorId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(data.distributorId)) {
+    forDistributor = data.distributorId;
+  }
+  const allowance = forDistributor ? await allowanceFor(db, forDistributor) : null;
+
   const rows: MyPriceRow[] = Object.values(products)
     .filter((p) => p.active)
     .map((p) => {
@@ -66,6 +82,7 @@ export const getMyPrices = onCall({region: "us-central1"}, async (request) => {
       };
       if (tiers.includes("Dealer")) row.dealer = priceOn(p.sku, "Dealer");
       if (tiers.includes("Distributor")) row.distributor = priceOn(p.sku, "Distributor");
+      if (allowance) row.canOrder = mayOrder(allowance, {segment: row.segment, productKey: p.productKey});
       return row;
     })
     .sort((a, b) => a.name.localeCompare(b.name) || a.packLabel.localeCompare(b.packLabel));

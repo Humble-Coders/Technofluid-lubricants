@@ -5,6 +5,7 @@ import {HttpsError} from "firebase-functions/v2/https";
 
 import {requireRole, type Caller} from "../auth/requireRole";
 import {loadProducts} from "../sales/createSale";
+import {allowanceFor, notAllowed, requireAllowed} from "./allowedProducts";
 import {MAX_PACKS_PER_LINE, MAX_SALE_LINES, SALE_LINE_ERROR_TEXT, priceSale} from "../sales/saleModel";
 
 /**
@@ -114,16 +115,24 @@ export const placeOrder = onCall({region: "us-central1"}, async (request) => {
 
   const who = await orderFor(db, caller, data);
 
+  // Only the products this distributor may order (their type, and their allotted products if
+  // any; 30 Dec 2026). A preview shows the others as "can't order"; placing refuses them.
+  const blocked = await notAllowed(db, await allowanceFor(db, who.distributorId), lines.map((l) => l.sku));
+  if (blocked.length && data.preview !== true) await requireAllowed(db, who.distributorId, lines.map((l) => l.sku));
+  const blockedSkus = new Set(blocked.map((b) => b.sku));
+
   // Price every line at the Distributor price from the product master (Sharnya, 26 Dec 2026).
   const products = await loadProducts(db, lines.map((l) => l.sku));
   const priceLines = (ls: LineIn[]) => priceSale({products, lines: ls.map((l) => ({sku: l.sku, packs: l.packs, discountBp: 0})), tier: "Distributor", sellerStateCode: "06", placeOfSupplyStateCode: "06", freightPaise: 0});
-  let priced = priceLines(lines);
+  const priceable = lines.filter((l) => !blockedSkus.has(l.sku));
+  const unpriced: {sku: string; reason: string}[] = blocked.map((b) => ({sku: b.sku, reason: "Not on your products"}));
+  if (priceable.length === 0) return {preview: true, lines: [], subtotalPaise: 0, totalPaise: 0, unpriced};
+  let priced = priceLines(priceable);
   // A preview still shows the prices it can: each line is priced on its own and the ones
   // that can't be priced come back as `unpriced` with the reason (26 Dec 2026). Placing needs all.
-  const unpriced: {sku: string; reason: string}[] = [];
   if (!priced.ok && data.preview === true) {
     const good: LineIn[] = [];
-    for (const l of lines) {
+    for (const l of priceable) {
       const one = priceLines([l]);
       if (one.ok) good.push(l);
       else unpriced.push({sku: l.sku, reason: SALE_LINE_ERROR_TEXT[one.errors[0].code]});
@@ -133,8 +142,8 @@ export const placeOrder = onCall({region: "us-central1"}, async (request) => {
   }
   if (!priced.ok) {
     const first = priced.errors[0];
-    const p = products[lines[first.line].sku];
-    const name = p ? [p.name, p.grade, p.packLabel].filter(Boolean).join(" ") : lines[first.line].sku;
+    const p = products[priceable[first.line].sku];
+    const name = p ? [p.name, p.grade, p.packLabel].filter(Boolean).join(" ") : priceable[first.line].sku;
     bad(`${name}: ${SALE_LINE_ERROR_TEXT[first.code]}`, first.code);
   }
   const ok = priced as Extract<typeof priced, {ok: true}>;

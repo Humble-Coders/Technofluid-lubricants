@@ -106,7 +106,10 @@ export function PriceList() {
                 {rows.map((r) => (
                   <tr key={r.sku} className="border-b border-border last:border-0">
                     <td className="py-2 pr-3">
-                      <p className="text-textPrimary">{r.name}</p>
+                      <p className="text-textPrimary">
+                        {r.name}
+                        {r.canOrder === false ? <span className="ml-2 rounded-full bg-page px-2 py-0.5 text-xs font-medium text-textSecondary">Can&apos;t order</span> : null}
+                      </p>
                       {r.segment ? <p className="text-xs text-textSecondary">{r.segment === "Both" ? "Automotive and Industrial" : r.segment}</p> : null}
                     </td>
                     <td className="py-2 pr-3 text-textSecondary">{r.packLabel}</td>

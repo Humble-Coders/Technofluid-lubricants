@@ -5,6 +5,7 @@ import {HttpsError} from "firebase-functions/v2/https";
 
 import {requireRole, type Caller} from "../auth/requireRole";
 import {DEALER_ORDERS, ORDERS, orderSummaryFields, parseLines, priceOrderLines} from "./placeOrder";
+import {requireAllowed} from "./allowedProducts";
 
 /**
  * The person who placed a website order changes or deletes it while it waits to be accepted
@@ -41,7 +42,13 @@ export const changeOrder = onCall({region: "us-central1"}, async (request) => {
   const db = admin.firestore();
   const ref = db.collection(ORDERS).doc(orderId);
   // Edits are priced before the transaction (reads the product master).
-  const quote = action === "edit" ? await priceOrderLines(db, parseLines(data.lines)) : null;
+  const editLines = action === "edit" ? parseLines(data.lines) : null;
+  if (editLines) {
+    // The same product limits as placing (30 Dec 2026).
+    const current = (await ref.get()).data();
+    if (current && typeof current.distributorId === "string") await requireAllowed(db, current.distributorId, editLines.map((l) => l.sku));
+  }
+  const quote = editLines ? await priceOrderLines(db, editLines) : null;
   const by = {uid: caller.uid, name: caller.name, role: caller.role};
 
   return db.runTransaction(async (tx) => {
