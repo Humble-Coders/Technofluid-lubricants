@@ -375,7 +375,7 @@ export async function syncMoneyEntry(db: admin.firestore.Firestore, home: HlClie
   }
 }
 
-// ─── Reconcile (every 10 minutes; also called directly by the emulator tests) ────
+// ─── Reconcile (every 30 minutes; also called directly by the emulator tests) ────
 
 const STALE_MS = 3 * 60_000;
 const MAX_AUTO_ATTEMPTS = 10;
