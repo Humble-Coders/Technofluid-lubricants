@@ -170,5 +170,5 @@ export function cancelPurchase(purchaseId: string, reason: string) {
 }
 
 export function retryPurchaseSync(purchaseId: string) {
-  return call<unknown, { purchaseId: string }>("retryPurchaseSync", { purchaseId });
+  return call<unknown, { purchaseId: string }>("retrySync", { kind: "purchase", purchaseId });
 }

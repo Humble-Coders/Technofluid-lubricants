@@ -230,7 +230,7 @@ describe("when the books fail", () => {
     assert.match(failed.hlSyncError, /couldn't be reached/);
     assert.doesNotMatch(failed.hlSyncError, /Bearer|token/i);
     await control({ failNext: 0 });
-    await accounts.call("retryEntitySync", { entityId });
+    await accounts.call("retrySync", { kind: "entity", entityId });
     await synced(entityId);
   });
 

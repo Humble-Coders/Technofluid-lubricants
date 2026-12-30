@@ -337,7 +337,7 @@ describe("cancelling", () => {
     await accounts.call("cancelSale", { requestId: rid(), saleId: r.saleId, reason: "Customer changed mind" });
     assert.equal((await get("sales", r.saleId)).cancelSyncStatus, null);
     await control({});
-    await accounts.call("retrySaleSync", { saleId: r.saleId });
+    await accounts.call("retrySync", { kind: "sale", saleId: r.saleId });
     const s = await status("sales", r.saleId, "SYNCED", "cancelSyncStatus");
     assert.equal(s.syncStatus, "SYNCED");
     assert.equal((await invoiceOf(s)).status, "CANCELLED");
@@ -365,7 +365,7 @@ describe("cancelling", () => {
     const cancelled = await status("sales", a.saleId, "SYNCED", "cancelSyncStatus");
     assert.equal((await invoiceOf(cancelled)).status, "CANCELLED");
     // Retry: the cash taken is recorded for the walk-in, without the (cancelled) invoice.
-    await accounts.call("retrySaleSync", { saleId: a.saleId });
+    await accounts.call("retrySync", { kind: "sale", saleId: a.saleId });
     await status("sales", a.saleId, "SYNCED");
     assert.equal((await payTxn(a.saleId)).legs[0].amountPaise, 755_200);
 
@@ -436,7 +436,7 @@ describe("changing an invoice (cancel + new number, 22 Dec 2026)", () => {
     await status("sales", r.saleId, "FAILED");
     await rejectsWith(change(accounts, r.saleId, body(haryana, two)), "failed-precondition", /isn't in the books yet/);
     await control({});
-    await accounts.call("retrySaleSync", { saleId: r.saleId });
+    await accounts.call("retrySync", { kind: "sale", saleId: r.saleId });
     await status("sales", r.saleId, "SYNCED");
     await adminDb.doc(`sales/${r.saleId}`).update({ createdAt: new Date(Date.now() - 4 * 86_400_000) });
     await rejectsWith(change(accounts, r.saleId, body(haryana, two)), "permission-denied", /Only an Admin/);

@@ -155,7 +155,7 @@ export function ensureSystemEntities(): Promise<{ created: string[] }> {
 }
 
 export function retryEntitySync(entityId: string): Promise<{ entityId: string; syncStatus: string }> {
-  return call("retryEntitySync", { entityId });
+  return call("retrySync", { kind: "entity", entityId });
 }
 
 export interface GstDetails {

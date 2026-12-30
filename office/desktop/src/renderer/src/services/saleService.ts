@@ -400,7 +400,7 @@ export function cancelSale(saleId: string, reason: string) {
 }
 
 export function retrySaleSync(saleId: string) {
-  return call<unknown, { saleId: string }>("retrySaleSync", { saleId });
+  return call<unknown, { saleId: string }>("retrySync", { kind: "sale", saleId });
 }
 
 export function saveCompanyProfile(p: Omit<CompanyProfile, "stateCode">) {

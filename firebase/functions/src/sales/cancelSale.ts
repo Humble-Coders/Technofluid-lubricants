@@ -1,7 +1,7 @@
 import * as admin from "firebase-admin";
 import {onCall} from "../logging/log";
 import {FieldValue} from "firebase-admin/firestore";
-import {HttpsError} from "firebase-functions/v2/https";
+import {HttpsError, type CallableRequest} from "firebase-functions/v2/https";
 
 import {assertWithinChangeWindow, requireRight} from "../auth/rights";
 import {ITEMS, MOVEMENTS, requestId as parseRequestId} from "../stock/stockModel";
@@ -84,7 +84,8 @@ export const cancelSale = onCall({region: "us-central1"}, async (request) => {
 });
 
 /** "Retry" on a sale (or its cancellation) that couldn't be saved to the books. */
-export const retrySaleSync = onCall({region: "us-central1"}, async (request) => {
+/** Called by retrySync (kind decides which); the four retry functions were merged (30 Dec 2026). */
+export async function retrySale(request: CallableRequest) {
   await requireRight(request, "sales", "salesChange");
   const saleId = typeof request.data?.saleId === "string" ? request.data.saleId.trim() : "";
   if (!saleId) bad("Which sale?");
@@ -104,4 +105,4 @@ export const retrySaleSync = onCall({region: "us-central1"}, async (request) => 
     }
     return {saleId, retrying: null};
   });
-});
+}

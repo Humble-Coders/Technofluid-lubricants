@@ -1,7 +1,7 @@
 import * as admin from "firebase-admin";
 import {onCall} from "../logging/log";
 import {FieldValue} from "firebase-admin/firestore";
-import {HttpsError} from "firebase-functions/v2/https";
+import {HttpsError, type CallableRequest} from "firebase-functions/v2/https";
 
 import {assertWithinChangeWindow, requireRight} from "../auth/rights";
 import {ITEMS, MOVEMENTS, indiaToday, requestId as parseRequestId} from "../stock/stockModel";
@@ -82,7 +82,8 @@ export const cancelPurchase = onCall({region: "us-central1"}, async (request) =>
 });
 
 /** "Retry" on a purchase (or its cancellation) that couldn't be saved to the books. */
-export const retryPurchaseSync = onCall({region: "us-central1"}, async (request) => {
+/** Called by retrySync (kind decides which); the four retry functions were merged (30 Dec 2026). */
+export async function retryPurchase(request: CallableRequest) {
   await requireRight(request, "purchases", "purchasesChange");
   const purchaseId = typeof request.data?.purchaseId === "string" ? request.data.purchaseId.trim() : "";
   if (!purchaseId) bad("Which purchase?");
@@ -102,4 +103,4 @@ export const retryPurchaseSync = onCall({region: "us-central1"}, async (request)
     }
     return {purchaseId, retrying: null};
   });
-});
+}

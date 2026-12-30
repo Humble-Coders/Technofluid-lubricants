@@ -238,7 +238,7 @@ export function reverseMoneyEntry(entryId: string, reason: string) {
 }
 
 export function retryMoneyEntrySync(entryId: string) {
-  return call<unknown, { entryId: string }>("retryMoneyEntrySync", { entryId });
+  return call<unknown, { entryId: string }>("retrySync", { kind: "money", entryId });
 }
 
 export function saveRegister(r: { registerId?: string; name: string; kind?: RegisterKind; displayOrder?: number }) {

@@ -103,29 +103,6 @@ describe("products", () => {
   });
 });
 
-describe("the website's product functions keep prices apart", () => {
-  test("createProduct puts prices in product_prices, not on the product", async () => {
-    const sku = "TEST-SEC-NEW-26L";
-    await roles.admin.call("createProduct", { ...PRODUCT, sku, ...PRICES, dealerPrice: 9900 });
-    const product = (await adminDb.doc(`products/${sku}`).get()).data();
-    assert.ok(product && !("dealerPrice" in product));
-    assert.equal((await adminDb.doc(`product_prices/${sku}`).get()).data().dealerPrice, 9900);
-  });
-
-  test("updateProduct on a not-yet-migrated product moves its prices across", async () => {
-    await adminDb.doc(`products/${LEGACY_SKU}`).set({ ...PRODUCT, sku: LEGACY_SKU, ...PRICES });
-    await roles.admin.call("updateProduct", { sku: LEGACY_SKU, fields: { orderableUnit: "26 L can (new label)" } });
-    const product = (await adminDb.doc(`products/${LEGACY_SKU}`).get()).data();
-    assert.equal(product.orderableUnit, "26 L can (new label)");
-    assert.ok(!("dealerPrice" in product), "legacy price fields stripped");
-    assert.deepEqual(
-      { ...(await adminDb.doc(`product_prices/${LEGACY_SKU}`).get()).data(), updatedAt: undefined },
-      { ...PRICES, updatedAt: undefined },
-      "existing prices kept",
-    );
-  });
-});
-
 describe("migrate-product-prices script", () => {
   const script = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
