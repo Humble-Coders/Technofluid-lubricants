@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { watchOrder, watchOrders, type WebsiteOrder } from "@/services/orderService";
 import { watchShipment, watchShipments, type Shipment } from "@/services/shipmentService";
-import { watchMakeRequests, type MakeRequest } from "@/services/makeRequestService";
+import { watchMakeRequests, watchPointBalances, type MakeRequest, type PointBalance } from "@/services/makeRequestService";
 import type { LoadState } from "./useProducts";
 import { useLoadingSignal } from "@/lib/screenLoading";
 
@@ -72,4 +72,11 @@ export function useMakeRequests(enabled = true): LoadState<MakeRequest[]> {
     );
   }, [enabled]);
   return state;
+}
+
+/** Every distributor's points, live (empty when they can't be read). */
+export function usePointBalances(): Map<string, PointBalance> {
+  const [rows, setRows] = useState<Map<string, PointBalance>>(new Map());
+  useEffect(() => watchPointBalances(setRows, () => setRows(new Map())), []);
+  return rows;
 }

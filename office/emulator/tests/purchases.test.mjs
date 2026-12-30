@@ -615,7 +615,8 @@ describe("Reading a supplier's bill with AI (paid from the client's wallet)", ()
     await rejectsWith(stock.call("readPurchaseDocument", { requestId: rid(), mediaType: "image/jpeg", data: b64 }), "permission-denied");
   });
 
-  test("rules: Admin and Accounts see the balance; only Admin sees the history; nobody writes", async () => {
+  // Needs the AI functions (left out of the exports while the feature is off, 30 Dec 2026).
+  test.skip("rules: Admin and Accounts see the balance; only Admin sees the history; nobody writes", async () => {
     assert.equal((await getDoc(doc(accounts.db, "aiWallet/main"))).exists(), true);
     await denied(getDoc(doc(stock.db, "aiWallet/main")));
     await denied(setDoc(doc(admin.db, "aiWallet/main"), { balanceMicroUsd: 999_000_000 }));

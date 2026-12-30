@@ -1,6 +1,8 @@
 // File: frontend/app/(dashboard)/distributor/page.tsx
 "use client";
 
+import { useEffect, useState } from "react";
+import { subscribePointBalance, type PointBalance } from "@/lib/services/pointsService";
 import { formatPaise, formatRupees } from "@/lib/format";
 import { orderStatusKey, orderStatusLabel, orderStatusTone } from "@/lib/orderStatus";
 import Link from "next/link";
@@ -35,6 +37,8 @@ function formatDate(value: Order["createdAt"]): string {
 export default function DistributorDashboardPage() {
   const { userData } = useAuth();
   const { orders, loading } = useDistributorOrders(userData?.uid ?? null);
+  const [points, setPoints] = useState<PointBalance | null>(null);
+  useEffect(() => (userData?.uid ? subscribePointBalance(userData.uid, setPoints) : undefined), [userData?.uid]);
 
   const pendingOrders = orders.filter((o) => orderStatusKey(o.status) === "pending");
   const deliveredOrders = orders.filter((o) => orderStatusKey(o.status) === "delivered");
@@ -63,7 +67,7 @@ export default function DistributorDashboardPage() {
     },
     {
       id: "delivered",
-      label: "Delivered",
+      label: "Received",
       value: loading ? "—" : deliveredOrders.length.toString(),
       accent: "bg-success/10 text-success",
     },
@@ -77,6 +81,15 @@ export default function DistributorDashboardPage() {
 
   return (
     <section className="space-y-6">
+      {/* Points for patience (30 Dec 2026): earned when goods are received. */}
+      <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-brandOrange/20 bg-brandOrange/5 px-5 py-4">
+        <div>
+          <p className="text-xs font-medium text-textSecondary">Your points</p>
+          <p className="text-3xl font-bold text-textPrimary">{points ? points.points.toLocaleString("en-IN") : "—"}</p>
+        </div>
+        <p className="text-sm text-textSecondary">Per pack received: Regular 2 · Urgent 1 · Very urgent 0</p>
+      </div>
+
       {/* Welcome */}
       <div>
         <h2 className="text-2xl font-semibold tracking-tight text-textPrimary">

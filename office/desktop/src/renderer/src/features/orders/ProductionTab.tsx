@@ -50,7 +50,7 @@ export function ProductionTab({ orders, readiness, requests, canSend }: { orders
 
       {rows.length === 0 ? (
         <EmptyState icon={<Factory />} title="Nothing to make">
-          {canSend ? "Send products to production above." : "The office sends what to make here."}
+          {canSend ? "When accepted orders need more stock, it shows here to send." : "The office sends what to make here."}
         </EmptyState>
       ) : (
         <Table>

@@ -10,6 +10,7 @@ type Tone = ReturnType<typeof orderStatusTone>;
 export function dealerOrderStatus(d: DealerOrder, viewer: "dealer" | "distributor"): { label: string; tone: Tone } {
   if (d.status === "sent") return { label: viewer === "dealer" ? "Waiting for your distributor" : "Waiting for you", tone: "pending" };
   if (d.status === "accepted") {
+    if (d.sentToDealer) return { label: viewer === "dealer" ? "On its way to you" : "Sent to dealer", tone: "approved" };
     if (!d.orderStatus || d.orderStatus === "pending") return { label: "Order placed", tone: "approved" };
     return { label: `Order: ${orderStatusLabel(d.orderStatus)}`, tone: orderStatusTone(d.orderStatus) };
   }

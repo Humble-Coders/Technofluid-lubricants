@@ -21,7 +21,7 @@ import type { Order, OrderLine } from "@/types/order";
 const STATUS_WORDS: Record<string, string> = {
   pending: "Order placed", accepted: "Accepted", in_production: "In production", partly_ready: "Partly ready",
   ready_to_dispatch: "Ready to dispatch", invoice_raised: "Invoice raised", part_dispatched: "Part dispatched",
-  dispatched: "Dispatched", delivered: "Delivered", cancelled: "Cancelled", approved: "Accepted", processing: "In production",
+  dispatched: "Dispatched", delivered: "Received", cancelled: "Cancelled", approved: "Accepted", processing: "In production",
 };
 const toDate = (x: unknown): Date | null =>
   x && typeof (x as { toDate?: () => Date }).toDate === "function" ? (x as { toDate: () => Date }).toDate() : null;
@@ -75,6 +75,18 @@ function mapOrder(docSnap: QueryDocumentSnapshot): Order {
       ? (data.dispatches as { no?: unknown; invoice?: { invoiceNo?: unknown } | null }[])
           .filter((d) => d.invoice && typeof d.invoice.invoiceNo === "string")
           .map((d) => ({ dispatchNo: Number(d.no ?? 0), invoiceNo: String(d.invoice!.invoiceNo) }))
+      : [],
+    dispatches: Array.isArray(data.dispatches)
+      ? (data.dispatches as Record<string, unknown>[])
+          .map((d) => ({
+            id: String(d.id ?? ""),
+            no: Number(d.no ?? 0),
+            shipmentNo: typeof d.shipmentNo === "number" ? d.shipmentNo : null,
+            packs: (Array.isArray(d.lines) ? (d.lines as { packs?: unknown }[]) : []).reduce((s, l) => s + Number(l.packs ?? 0), 0),
+            invoiceNo: d.invoice && typeof (d.invoice as { invoiceNo?: unknown }).invoiceNo === "string" ? String((d.invoice as { invoiceNo: string }).invoiceNo) : null,
+            received: d.received && typeof d.received === "object" ? { onBehalf: (d.received as { onBehalf?: unknown }).onBehalf === true } : null,
+          }))
+          .sort((a, b) => a.no - b.no)
       : [],
   };
 }

@@ -6,7 +6,7 @@ import { OrderBuilder } from "@/components/orders/OrderBuilder";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DeleteConfirmModal } from "@/components/ui/DeleteConfirmModal";
-import { changeOrder } from "@/lib/api/orders";
+import { changeOrder, markReceived } from "@/lib/api/orders";
 import { formatPaise } from "@/lib/format";
 import { orderStatusKey, orderStatusLabel, orderStatusTone } from "@/lib/orderStatus";
 import { asUrgency, urgencyLabel } from "@/lib/urgency";
@@ -152,14 +152,12 @@ export function OrderDetailPanel({ order, myUid, onClose }: { order: Order; myUi
                 <p className="text-xs text-textSecondary">GST is added on the invoice. Prices are the ones when the order was placed.</p>
               </section>
 
-              {order.dispatchInvoices?.length ? (
+              {order.dispatches?.length ? (
                 <section>
-                  <h3 className="mb-2 text-base font-semibold text-textPrimary">Invoices</h3>
-                  <ul className="space-y-1 text-sm">
-                    {order.dispatchInvoices.map((d) => (
-                      <li key={d.dispatchNo} className="text-textPrimary">
-                        Dispatch {d.dispatchNo}: invoice {d.invoiceNo}
-                      </li>
+                  <h3 className="mb-2 text-base font-semibold text-textPrimary">Dispatches</h3>
+                  <ul className="divide-y divide-border rounded-xl border border-border text-sm">
+                    {order.dispatches.map((d) => (
+                      <DispatchRow key={d.id || d.no} d={d} canReceive={Boolean(myUid && order.distributorId === myUid)} />
                     ))}
                   </ul>
                 </section>
@@ -199,5 +197,50 @@ export function OrderDetailPanel({ order, myUid, onClose }: { order: Order; myUi
         }}
       />
     </div>
+  );
+}
+
+/** One dispatch: packs, invoice, and Received (the distributor marks it; points are added). */
+function DispatchRow({ d, canReceive }: { d: NonNullable<Order["dispatches"]>[number]; canReceive: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [points, setPoints] = useState<number | null>(null);
+  return (
+    <li className="flex flex-wrap items-center gap-3 px-3 py-2.5">
+      <span className="font-medium text-textPrimary">Dispatch {d.shipmentNo ? `#${d.shipmentNo}` : d.no}</span>
+      <span className="text-textSecondary">
+        {d.packs} pack{d.packs === 1 ? "" : "s"}
+        {d.invoiceNo ? ` · invoice ${d.invoiceNo}` : ""}
+      </span>
+      <span className="flex-1" />
+      {d.received ? (
+        <Badge variant="success" asWritten>
+          Received
+        </Badge>
+      ) : canReceive && d.shipmentNo ? (
+        <Button
+          size="sm"
+          isLoading={busy}
+          onClick={async () => {
+            setBusy(true);
+            setError(null);
+            try {
+              const r = await markReceived(d.id);
+              setPoints(r.points);
+            } catch (e) {
+              setError(e instanceof Error ? e.message : "Couldn't save. Please try again.");
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Mark received
+        </Button>
+      ) : (
+        <span className="text-xs text-textSecondary">On the way</span>
+      )}
+      {points !== null ? <span className="w-full text-xs font-medium text-success">+{points} points</span> : null}
+      {error ? <span className="w-full text-xs text-danger">{error}</span> : null}
+    </li>
   );
 }

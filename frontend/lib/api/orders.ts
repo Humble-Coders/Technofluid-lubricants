@@ -70,3 +70,22 @@ export async function changeOrder(orderId: string, change: { action: "edit"; lin
 
 /** A fresh id for one attempt to place an order. */
 export const newOrderRequestId = () => `ord_${crypto.randomUUID().replace(/-/g, "")}`;
+
+/** The distributor marks a dispatch received (30 Dec 2026): their points are added. */
+export async function markReceived(shipmentId: string): Promise<{ points: number; alreadyDone: boolean }> {
+  try {
+    const { data } = await httpsCallable<{ action: "received"; shipmentId: string }, { points: number; alreadyDone: boolean }>(functions, "orderDeliveryStep")({ action: "received", shipmentId });
+    return data;
+  } catch (error) {
+    throw orderError(error);
+  }
+}
+
+/** The distributor marks a dealer's goods sent on (30 Dec 2026): the dealer is told. */
+export async function markSentToDealer(dealerListId: string): Promise<void> {
+  try {
+    await httpsCallable<{ action: "sent_to_dealer"; dealerListId: string }, unknown>(functions, "orderDeliveryStep")({ action: "sent_to_dealer", dealerListId });
+  } catch (error) {
+    throw orderError(error);
+  }
+}

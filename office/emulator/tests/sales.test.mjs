@@ -904,3 +904,57 @@ describe("one dispatch of several orders; stock leaves at dispatch (30 Dec 2026)
   });
 });
 
+
+describe("received, points, sent to dealer, notifications (30 Dec 2026)", () => {
+  test("the distributor marks a dispatch received: points by urgency once; order Received; sent on to the dealer; office on behalf notifies", async () => {
+    const POOL = "pool_test-sal-4t";
+    const order = (urgency, packs) => ({
+      distributorId: "t-dist", distributorName: "Karnal Auto Spares", status: "accepted", deleted: false, createdAt: new Date(),
+      lines: [{ sku: "TEST-SAL-4T-CASE", productName: "TEST SAL 4T 20W-40", packLabel: "20x1 liter case", packs, productKey: "test-sal-4t", packQtyMilli: 20000, baseUnit: "L", pricePer: "per piece", listPricePaise: 25000, packPricePaise: 500000, urgency }],
+    });
+    await adminDb.doc(`stockItems/${POOL}`).set({ kind: "product_pool", productKey: "test-sal-4t", name: "TEST SAL 4T", baseUnit: "L", onHandMilli: 1000000, deleted: false }, { merge: true });
+    await adminDb.doc("pointBalances/t-dist").delete();
+    await adminDb.doc("orders/t-rcv-a").set(order("regular", 3));
+    await adminDb.doc("orders/t-rcv-b").set(order("urgent", 2));
+    await adminDb.doc("orders/t-rcv-c").set(order("very_urgent", 4));
+    await admin.call("markOrderReady", { orders: [{ orderId: "t-rcv-a", ready: { "TEST-SAL-4T-CASE": 3 } }, { orderId: "t-rcv-b", ready: { "TEST-SAL-4T-CASE": 2 } }, { orderId: "t-rcv-c", ready: { "TEST-SAL-4T-CASE": 4 } }] });
+    const ship1 = rid();
+    await admin.call("createDispatch", { requestId: ship1, orders: [{ orderId: "t-rcv-a", send: { "TEST-SAL-4T-CASE": 3 } }, { orderId: "t-rcv-b", send: { "TEST-SAL-4T-CASE": 2 } }] });
+
+    // Not anyone: the factory can't; the distributor can.
+    await rejectsWith(stock.call("orderDeliveryStep", { action: "received", shipmentId: ship1 }), "permission-denied");
+    const r = await distributor.call("orderDeliveryStep", { action: "received", shipmentId: ship1 });
+    assert.equal(r.points, 3 * 2 + 2 * 1, "Regular 2 a pack, Urgent 1");
+    assert.equal((await distributor.call("orderDeliveryStep", { action: "received", shipmentId: ship1 })).alreadyDone, true);
+    assert.equal((await get("pointBalances", "t-dist")).points, 8, "counted once");
+    assert.equal((await get("orders", "t-rcv-a")).status, "delivered");
+    assert.equal((await get("shipments", ship1)).received.onBehalf, false);
+
+    // A dealer's list from order A: sent on to the dealer, who is told.
+    await adminDb.doc("dealerOrders/t-rcv-list").set({ dealerId: "t-rcv-dealer", dealerName: "Dealer R", distributorId: "t-dist", distributorName: "Karnal Auto Spares", salespersonId: "", lines: [], status: "accepted", orderId: "t-rcv-a", deleted: false });
+    await adminDb.doc("dealerOrders/t-rcv-list-c").set({ dealerId: "t-rcv-dealer", dealerName: "Dealer R", distributorId: "t-dist", distributorName: "Karnal Auto Spares", salespersonId: "", lines: [], status: "accepted", orderId: "t-rcv-c", deleted: false });
+    await rejectsWith(distributor.call("orderDeliveryStep", { action: "sent_to_dealer", dealerListId: "t-rcv-list-c" }), "failed-precondition", /received first/);
+    await distributor.call("orderDeliveryStep", { action: "sent_to_dealer", dealerListId: "t-rcv-list" });
+    assert.equal((await get("dealerOrders", "t-rcv-list")).sentToDealer.onBehalf, false);
+    const dealerNote = await adminDb.collection("notifications").where("userId", "==", "t-rcv-dealer").get();
+    assert.equal(dealerNote.size, 1);
+
+    // The office marks the very urgent dispatch for them: 0 points, and the distributor is told.
+    const ship2 = rid();
+    await admin.call("createDispatch", { requestId: ship2, orders: [{ orderId: "t-rcv-c", send: { "TEST-SAL-4T-CASE": 4 } }] });
+    assert.equal((await admin.call("orderDeliveryStep", { action: "received", shipmentId: ship2 })).points, 0);
+    assert.equal((await get("shipments", ship2)).received.onBehalf, true);
+    const distNotes = await adminDb.collection("notifications").where("userId", "==", "t-dist").get();
+    assert.ok(distNotes.docs.some((d) => /marked received/.test(d.data().title)));
+    // The distributor reads and marks their own notifications read, nothing else.
+    const mine = distNotes.docs[0];
+    const { doc: d, getDoc: g, updateDoc: u } = await import("firebase/firestore");
+    assert.equal((await g(d(distributor.db, "notifications", mine.id))).exists(), true);
+    await u(d(distributor.db, "notifications", mine.id), { read: true, readAt: new Date() });
+    await assert.rejects(u(d(distributor.db, "notifications", mine.id), { title: "x" }), /permission|PERMISSION_DENIED/i);
+    await assert.rejects(g(d(distributor.db, "notifications", dealerNote.docs[0].id)), /permission|PERMISSION_DENIED/i);
+
+    for (const id of ["t-rcv-a", "t-rcv-b", "t-rcv-c"]) await adminDb.doc(`orders/${id}`).delete();
+    for (const id of ["t-rcv-list", "t-rcv-list-c"]) await adminDb.doc(`dealerOrders/${id}`).delete();
+  });
+});

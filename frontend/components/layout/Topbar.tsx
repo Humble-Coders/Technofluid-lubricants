@@ -8,6 +8,7 @@ import { signOut } from "firebase/auth";
 
 import { auth } from "@/lib/firebase";
 import { useAuth } from "@/lib/useAuth";
+import { NotificationBell } from "./NotificationBell";
 
 type TopbarProps = {
   title: string;
@@ -104,6 +105,8 @@ export function Topbar({
           </h1>
         </div>
 
+        <div className="flex items-center gap-2">
+        <NotificationBell uid={userData?.uid ?? null} />
         <div className="relative" ref={profileMenuRef}>
           <button
             type="button"
@@ -172,6 +175,7 @@ export function Topbar({
               </button>
             </div>
           ) : null}
+        </div>
         </div>
       </div>
     </header>

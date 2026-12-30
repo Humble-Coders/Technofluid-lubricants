@@ -66,7 +66,7 @@ export function orderProgress(o: WebsiteOrder): OrderProgress {
     { key: "ready", label: "Made & ready", state: state(allReady, ready > 0), detail: hasLines ? `${ready} of ${plural(total, "pack")} ready` : "" },
     { key: "dispatched", label: "Dispatched", state: state(allSent, sent > 0), detail: hasLines ? (dispatches.length ? `${sent} of ${total} sent · ${plural(dispatches.length, "dispatch", "dispatches")}` : "Nothing sent yet") : "" },
     { key: "invoiced", label: "Invoiced", state: state(allInvoiced, invoiced > 0), detail: dispatches.length ? `${invoiced} of ${plural(dispatches.length, "dispatch", "dispatches")} invoiced` : "One invoice per dispatch" },
-    { key: "delivered", label: "Delivered", state: state(delivered, false), detail: delivered ? "Done" : "" },
+    { key: "delivered", label: "Received", state: state(delivered, false), detail: delivered ? "Done" : "" },
   ];
   // The first step not done yet is the current one.
   const firstOpen = steps.find((s) => s.state === "todo" || s.state === "partly");
@@ -80,9 +80,9 @@ export function orderProgress(o: WebsiteOrder): OrderProgress {
       if (ready < total) todos.push({ action: "markReady", title: "Make and mark packs ready", detail: `${total - ready} of ${plural(total, "pack")} not ready yet. Mark them ready as they're packed.`, doer: "factory" });
       if (ready > sent) todos.push({ action: "dispatch", title: `Send the ready packs as Dispatch ${dispatches.length + 1}`, detail: `${plural(ready - sent, "pack")} ready and not sent yet.`, doer: "office" });
       for (const d of dispatches) if (!d.invoice) todos.push({ action: "invoice", title: `Make the invoice for Dispatch ${d.no}`, detail: d.lines.map((l) => `${l.productName} ${l.packLabel} × ${l.packs}`).join(", "), doer: "office", dispatchId: d.id });
-      if (allSent && allInvoiced) todos.push({ action: "deliver", title: "Mark it delivered", detail: "When the goods reach the distributor.", doer: "office" });
+      if (allSent && allInvoiced) todos.push({ action: "deliver", title: "Mark it received", detail: "When the distributor gets the goods. They're told.", doer: "office" });
     } else if (allSent) {
-      todos.push({ action: "deliver", title: "Mark it delivered", detail: "When the goods reach the distributor.", doer: "office" });
+      todos.push({ action: "deliver", title: "Mark it received", detail: "When the distributor gets the goods. They're told.", doer: "office" });
     }
   }
 

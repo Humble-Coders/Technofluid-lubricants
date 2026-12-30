@@ -36,7 +36,7 @@ export const ORDER_STATUS_INFO: Record<OrderStatus, { label: string; tone: Order
   invoice_raised: { label: "Invoice raised", tone: "info" },
   part_dispatched: { label: "Part dispatched", tone: "info" },
   dispatched: { label: "Dispatched", tone: "success" },
-  delivered: { label: "Delivered", tone: "success" },
+  delivered: { label: "Received", tone: "success" },
   cancelled: { label: "Cancelled", tone: "danger" },
 };
 

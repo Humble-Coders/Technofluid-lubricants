@@ -73,3 +73,27 @@ export function changeMakeRequest(id: string, patch: { leftMilli?: number; urgen
 export function cancelMakeRequest(id: string) {
   return call<{ id: string }>({ action: "cancel", id });
 }
+
+/** A distributor's points (30 Dec 2026): 0 / 1 / 2 a pack received for Very urgent / Urgent / Regular. */
+export interface PointBalance {
+  distributorId: string;
+  points: number;
+  packs: { very_urgent: number; urgent: number; regular: number };
+}
+
+export function watchPointBalances(onData: (rows: Map<string, PointBalance>) => void, onError: (e: Error) => void): Unsubscribe {
+  return onSnapshot(
+    collection(db, "pointBalances"),
+    (snap) =>
+      onData(
+        new Map(
+          snap.docs.map((d) => {
+            const x = d.data();
+            const p = (x.packs ?? {}) as Record<string, unknown>;
+            return [d.id, { distributorId: d.id, points: Number(x.points ?? 0), packs: { very_urgent: Number(p.very_urgent ?? 0), urgent: Number(p.urgent ?? 0), regular: Number(p.regular ?? 0) } }];
+          }),
+        ),
+      ),
+    onError,
+  );
+}

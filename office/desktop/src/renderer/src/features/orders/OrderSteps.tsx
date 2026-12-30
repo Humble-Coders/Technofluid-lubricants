@@ -2,7 +2,7 @@ import clsx from "clsx";
 import { Check, X } from "lucide-react";
 import { useState } from "react";
 import { Button, FormError } from "@/components/ui";
-import { setOrderStatus, type WebsiteOrder } from "@/services/orderService";
+import { markReceived, setOrderStatus, type WebsiteOrder } from "@/services/orderService";
 import { orderProgress, type OrderStep } from "./stepsModel";
 
 /**
@@ -19,7 +19,14 @@ export function OrderSteps({ order, canChange }: { order: WebsiteOrder; /** Offi
     setBusy(key);
     setError(null);
     try {
-      await setOrderStatus(order.id, status, "");
+      if (status === "delivered") {
+        // Each newer dispatch is marked received (points, and the distributor is told); older
+        // ones (no dispatch record) close with the status, as before.
+        for (const d of order.dispatches) if (d.shipmentNo && !d.received) await markReceived(d.id);
+        if (order.dispatches.some((d) => !d.shipmentNo)) await setOrderStatus(order.id, status, "");
+      } else {
+        await setOrderStatus(order.id, status, "");
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -42,13 +49,13 @@ export function OrderSteps({ order, canChange }: { order: WebsiteOrder; /** Offi
 
       {order.status === "delivered" ? (
         <p className="flex items-center gap-2 rounded-sheet bg-success-soft px-4 py-2.5 text-body font-medium text-success">
-          <Check className="size-4" aria-hidden /> Delivered
+          <Check className="size-4" aria-hidden /> Received
         </p>
       ) : accept || deliver ? (
         <div className="flex items-center gap-3 rounded-sheet border border-accent bg-accent-50 px-4 py-2.5">
           <span className="min-w-0 flex-1 font-medium text-ink">{accept ? "New order" : "All sent and invoiced"}</span>
           <Button variant="primary" loading={busy !== null} onClick={() => void quick("next", accept ? "accepted" : "delivered")}>
-            {accept ? "Accept order" : "Mark delivered"}
+            {accept ? "Accept order" : "Mark received"}
           </Button>
         </div>
       ) : null}

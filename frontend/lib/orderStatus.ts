@@ -24,7 +24,7 @@ export const ORDER_STATUSES: { value: OrderStatusKey; label: string; tone: Badge
   { value: "invoice_raised", label: "Invoice raised", tone: "info" },
   { value: "part_dispatched", label: "Part dispatched", tone: "info" },
   { value: "dispatched", label: "Dispatched", tone: "info" },
-  { value: "delivered", label: "Delivered", tone: "success" },
+  { value: "delivered", label: "Received", tone: "success" },
   { value: "cancelled", label: "Cancelled", tone: "danger" },
 ];
 

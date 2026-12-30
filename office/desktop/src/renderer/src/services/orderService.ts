@@ -63,6 +63,8 @@ export interface OrderDispatch {
   stockOut: boolean;
   /** The dispatch record (one truck, maybe several orders), and its number (#12). */
   shipmentNo: number | null;
+  /** When the distributor got it (or the office marked it for them). */
+  received: { by: string; onBehalf: boolean } | null;
 }
 
 export interface WebsiteOrder {
@@ -165,6 +167,7 @@ export function toOrder(id: string, d: DocumentData): WebsiteOrder {
             : null,
         stockOut: x.stockOut === true,
         shipmentNo: typeof x.shipmentNo === "number" ? x.shipmentNo : null,
+        received: x.received && typeof x.received === "object" ? { by: nameOf((x.received as Record<string, unknown>).by) ?? "Someone", onBehalf: (x.received as Record<string, unknown>).onBehalf === true } : null,
       }))
       .sort((a, b) => a.no - b.no),
     status: orderStatusOf(d.status),
@@ -307,4 +310,9 @@ export function setAsideMany(orders: { orderId: string; ready: Record<string, nu
 export function createGroupDispatch(requestId: string, orders: { orderId: string; send: Record<string, number> }[], note: string): Promise<{ shipmentId: string; shipmentNo: number; alreadyDone: boolean }> {
   const trimmed = note.trim();
   return call("createDispatch", { requestId, orders, ...(trimmed ? { note: trimmed } : {}) });
+}
+
+/** Marks a dispatch received for the distributor (30 Dec 2026): adds their points and tells them. */
+export function markReceived(shipmentId: string): Promise<{ points: number; alreadyDone: boolean }> {
+  return call("orderDeliveryStep", { action: "received", shipmentId });
 }

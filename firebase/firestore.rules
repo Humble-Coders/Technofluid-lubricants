@@ -275,6 +275,29 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // ─── Notifications (30 Dec 2026) ─────────────────────────────────────────
+    // Written by Cloud Functions; each person reads theirs and marks them read.
+    match /notifications/{id} {
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow update: if isSignedIn() && resource.data.userId == request.auth.uid
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["read", "readAt"])
+                    && request.resource.data.read == true;
+      allow create, delete: if false;
+    }
+
+    // ─── Points (30 Dec 2026) ────────────────────────────────────────────────
+    // 0 / 1 / 2 a pack for Very urgent / Urgent / Regular, added when received. Functions only.
+    match /pointBalances/{distributorId} {
+      allow read: if isStaff() || hasAnyRight(["orders", "ordersChange"])
+                  || (isDistributor() && request.auth.uid == distributorId);
+      allow write: if false;
+    }
+    match /pointEntries/{id} {
+      allow read: if isStaff() || hasAnyRight(["orders", "ordersChange"])
+                  || (isDistributor() && resource.data.distributorId == request.auth.uid);
+      allow write: if false;
+    }
+
     // ─── Dispatches (30 Dec 2026) ────────────────────────────────────────────
     // One truck to one distributor, maybe several orders; only Cloud Functions write them.
     match /shipments/{shipmentId} {

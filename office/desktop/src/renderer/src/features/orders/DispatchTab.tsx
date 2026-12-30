@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { Badge, Banner, Button, EmptyState, Input, LoadingState, Table, Td, Th, Tr } from "@/components/ui";
 import type { LoadState } from "@/hooks/useProducts";
-import { createGroupDispatch, newDispatchRequestId, type WebsiteOrder } from "@/services/orderService";
+import { createGroupDispatch, markReceived, newDispatchRequestId, type WebsiteOrder } from "@/services/orderService";
 import type { Shipment } from "@/services/shipmentService";
 import { readyToSend } from "./flowData";
 import { orderDate, orderNo } from "./orderText";
@@ -93,7 +93,7 @@ export function DispatchTab({ orders, shipments, canInvoice }: { orders: Website
                       <Badge tone="warning">Not invoiced</Badge>
                     )}
                   </Td>
-                  <Td>{s.received ? <Badge tone="success">{s.received.onBehalf ? "Marked by office" : "Received"}</Badge> : <span className="text-label text-ink-subtle">Not yet</span>}</Td>
+                  <Td>{s.received ? <Badge tone="success">{s.received.onBehalf ? "Marked by office" : "Received"}</Badge> : <ReceiveButton shipmentId={s.id} />}</Td>
                 </Tr>
               ))}
             </tbody>
@@ -169,5 +169,34 @@ function TruckCard({ name, rows, onSent }: { name: string; rows: ReturnType<type
         </Banner>
       ) : null}
     </section>
+  );
+}
+
+/** The office marks a dispatch received for the distributor (they're told; points are added). */
+function ReceiveButton({ shipmentId }: { shipmentId: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <span className="inline-flex items-center gap-2">
+      <Button
+        size="sm"
+        variant="ghost"
+        loading={busy}
+        onClick={async () => {
+          setBusy(true);
+          setError(null);
+          try {
+            await markReceived(shipmentId);
+          } catch (e) {
+            setError(e instanceof Error ? e.message : "Couldn't save.");
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        Mark received
+      </Button>
+      {error ? <span className="text-caption text-danger">{error}</span> : null}
+    </span>
   );
 }

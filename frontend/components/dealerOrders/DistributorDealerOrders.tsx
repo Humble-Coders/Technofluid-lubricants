@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useDealerOrders } from "@/lib/hooks/useDealerOrders";
 import { declineDealerOrder } from "@/lib/services/dealerOrderService";
+import { markSentToDealer } from "@/lib/api/orders";
 import { useAuth } from "@/lib/useAuth";
 import type { DealerOrder } from "@/types/dealerOrder";
 import { DealerOrderLines } from "./DealerOrderLines";
@@ -34,7 +35,9 @@ export function DistributorDealerOrders() {
   const [showDone, setShowDone] = useState(false);
 
   const waiting = useMemo(() => dealerOrders.filter((d) => d.status === "sent"), [dealerOrders]);
-  const done = useMemo(() => dealerOrders.filter((d) => d.status !== "sent"), [dealerOrders]);
+  // Goods on their way to the distributor or received: waiting to be sent on to the dealer (30 Dec 2026).
+  const toSend = useMemo(() => dealerOrders.filter((d) => d.status === "accepted" && !d.sentToDealer && ["part_dispatched", "dispatched", "delivered"].includes(d.orderStatus ?? "")), [dealerOrders]);
+  const done = useMemo(() => dealerOrders.filter((d) => d.status !== "sent" && !toSend.includes(d)), [dealerOrders, toSend]);
   const pickedOpen = picked.filter((id) => waiting.some((d) => d.id === id));
 
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
@@ -135,6 +138,17 @@ export function DistributorDealerOrders() {
         ))
       )}
 
+      {toSend.length ? (
+        <Card>
+          <h3 className="mb-2 text-base font-semibold text-textPrimary">To send to dealers</h3>
+          <ul className="divide-y divide-border">
+            {toSend.map((d) => (
+              <SendOnRow key={d.id} d={d} />
+            ))}
+          </ul>
+        </Card>
+      ) : null}
+
       {done.length ? (
         <Card>
           <button type="button" onClick={() => setShowDone((v) => !v)} className="text-sm font-medium text-textPrimary">
@@ -160,3 +174,38 @@ export function DistributorDealerOrders() {
     </section>
   );
 }
+
+/** A dealer's goods: mark them sent on once received (the dealer is told). */
+function SendOnRow({ d }: { d: DealerOrder }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const s = dealerOrderStatus(d, "distributor");
+  return (
+    <li className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
+      <span className="font-medium text-textPrimary">{d.dealerName}</span>
+      <Badge variant={s.tone} asWritten>
+        {s.label}
+      </Badge>
+      <span className="flex-1" />
+      <Button
+        size="sm"
+        isLoading={busy}
+        onClick={async () => {
+          setBusy(true);
+          setError(null);
+          try {
+            await markSentToDealer(d.id);
+          } catch (e) {
+            setError(e instanceof Error ? e.message : "Couldn't save. Please try again.");
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        Sent to dealer
+      </Button>
+      {error ? <span className="w-full text-xs text-danger">{error}</span> : null}
+    </li>
+  );
+}
+

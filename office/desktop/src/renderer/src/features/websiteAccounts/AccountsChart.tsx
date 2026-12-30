@@ -3,6 +3,7 @@ import { ChevronDown, Store, UserRound } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { Badge, EmptyState } from "@/components/ui";
 import type { Salesperson, WebsiteDealer, WebsiteDistributor } from "@/services/websiteAccountService";
+import { usePointBalances } from "@/hooks/useOrders";
 import { AccountStatusBadge } from "./parts";
 
 export type OpenTarget = { kind: "distributors" | "dealers" | "salespeople"; id: string };
@@ -64,6 +65,14 @@ export function AccountsChart({
 }) {
   // Everything starts folded (Sharnya, 30 Dec 2026): only the top level shows until opened.
   const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
+  // Points for patience (30 Dec 2026), and how often they pick Very urgent.
+  const points = usePointBalances();
+  const pointsText = (id: string) => {
+    const b = points.get(id);
+    if (!b) return "";
+    const total = b.packs.very_urgent + b.packs.urgent + b.packs.regular;
+    return `${b.points} pts${total ? ` · ${Math.round((b.packs.very_urgent / total) * 100)}% very urgent` : ""}`;
+  };
   const searching = words.length > 0;
 
   const hit = (text: string) => !searching || words.every((w) => text.toLowerCase().includes(w));
@@ -96,7 +105,7 @@ export function AccountsChart({
       mobile: d.phone,
       email: d.email,
       detail: d.segment ?? "",
-      under: plural(all.length, "dealer", "dealers"),
+      under: [plural(all.length, "dealer", "dealers"), pointsText(d.id)].filter(Boolean).join(" · "),
       status: <AccountStatusBadge status={d.status} isActive={d.isActive} />,
       open: { kind: "distributors", id: d.id },
       children: kids.length ? kids.map(dealerNode) : [none(`none:${d.id}`, "No dealers yet")],

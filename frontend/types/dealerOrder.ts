@@ -24,6 +24,8 @@ export type DealerOrder = {
   /** The order's own status, copied by the server so the dealer sees its progress (30 Dec 2026). */
   orderStatus?: string;
   declineReason?: string;
+  /** The distributor sent the goods on to the dealer (30 Dec 2026); onBehalf = the office marked it. */
+  sentToDealer?: { onBehalf: boolean } | null;
   createdAt?: FirestoreDateValue;
   updatedAt?: FirestoreDateValue;
 };

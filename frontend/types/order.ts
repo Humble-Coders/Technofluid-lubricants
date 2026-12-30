@@ -52,6 +52,8 @@ export type Order = {
   createdAt?: FirestoreDateValue;
   /** The invoice made for each dispatch so far (office app, 29 Dec 2026). */
   dispatchInvoices?: { dispatchNo: number; invoiceNo: string }[];
+  /** Each dispatch: what went, its invoice, and whether it was received (30 Dec 2026). */
+  dispatches?: OrderDispatchInfo[];
   /** Orders placed through placeOrder (26 Dec 2026) carry their lines and paise totals. */
   lines?: OrderLine[];
   totalPaise?: number;
@@ -61,4 +63,16 @@ export type Order = {
   placedBy?: { uid: string; name: string; role: string } | null;
   /** What happened to the order, oldest first: status changes and the placer's changes. */
   history?: { at: Date | null; by: string; text: string; note?: string }[];
+};
+
+/** One dispatch of an order as the website shows it (30 Dec 2026). */
+export type OrderDispatchInfo = {
+  /** The dispatch record's id (newer dispatches), used to mark it received. */
+  id: string;
+  no: number;
+  /** Newer dispatches are numbered across all orders (#12); older ones have none. */
+  shipmentNo: number | null;
+  packs: number;
+  invoiceNo: string | null;
+  received: { onBehalf: boolean } | null;
 };

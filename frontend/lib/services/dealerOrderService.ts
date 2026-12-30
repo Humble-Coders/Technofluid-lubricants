@@ -42,6 +42,7 @@ function mapDealerOrder(d: QueryDocumentSnapshot): DealerOrder {
     orderId: x.orderId ? String(x.orderId) : undefined,
     orderStatus: typeof x.orderStatus === "string" ? x.orderStatus : undefined,
     declineReason: x.declineReason ? String(x.declineReason) : undefined,
+    sentToDealer: x.sentToDealer && typeof x.sentToDealer === "object" ? { onBehalf: x.sentToDealer.onBehalf === true } : null,
     createdAt: x.createdAt ?? null,
     updatedAt: x.updatedAt ?? null,
   };
