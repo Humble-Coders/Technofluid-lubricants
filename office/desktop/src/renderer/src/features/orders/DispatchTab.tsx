@@ -1,7 +1,7 @@
 import { CheckCircle2, ReceiptIndianRupee, Truck } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
-import { Badge, Banner, Button, EmptyState, Input, LoadingState, Table, Td, Th, Tr } from "@/components/ui";
+import { Badge, Banner, Button, Checkbox, EmptyState, Input, LoadingState, Table, Td, Th, Tr } from "@/components/ui";
 import type { LoadState } from "@/hooks/useProducts";
 import { createGroupDispatch, markReceived, newDispatchRequestId, type WebsiteOrder } from "@/services/orderService";
 import type { Shipment } from "@/services/shipmentService";
@@ -11,7 +11,8 @@ import { Stepper, toInt } from "./Stepper";
 
 /**
  * Dispatch (Sharnya, 30 Dec 2026): one card per distributor with everything set aside across
- * their orders. Tick what goes on the truck: one dispatch, one invoice. The stock leaves now.
+ * their orders, grouped by order. Untick an order to leave it off this truck; what's sent is one
+ * dispatch, one invoice. The stock leaves now.
  */
 export function DispatchTab({ orders, shipments, canInvoice }: { orders: WebsiteOrder[]; shipments: LoadState<Shipment[]>; canInvoice: boolean }) {
   const navigate = useNavigate();
@@ -106,6 +107,12 @@ export function DispatchTab({ orders, shipments, canInvoice }: { orders: Website
 
 function TruckCard({ name, rows, onSent }: { name: string; rows: ReturnType<typeof readyToSend>; onSent: (s: { id: string; no: number }) => void }) {
   const [typed, setTyped] = useState<Record<string, string>>({});
+  const [left, setLeft] = useState<Set<string>>(new Set()); // orders left off this truck
+  const groups = useMemo(() => {
+    const m = new Map<string, typeof rows>();
+    for (const r of rows) m.set(r.order.id, [...(m.get(r.order.id) ?? []), r]);
+    return [...m.values()];
+  }, [rows]);
   const [note, setNote] = useState("");
   const [requestId, setRequestId] = useState(newDispatchRequestId);
   const [busy, setBusy] = useState(false);
@@ -113,6 +120,7 @@ function TruckCard({ name, rows, onSent }: { name: string; rows: ReturnType<type
   const key = (r: (typeof rows)[number]) => `${r.order.id}|${r.line.sku}`;
   const value = (r: (typeof rows)[number]) => typed[key(r)] ?? String(r.packs);
   const packsOf = (r: (typeof rows)[number]) => {
+    if (left.has(r.order.id)) return 0;
     const n = toInt(value(r));
     return Number.isNaN(n) ? 0 : Math.min(n, r.packs);
   };
@@ -128,6 +136,7 @@ function TruckCard({ name, rows, onSent }: { name: string; rows: ReturnType<type
       const res = await createGroupDispatch(requestId, [...byOrder.entries()].map(([orderId, send]) => ({ orderId, send })), note);
       onSent({ id: res.shipmentId, no: res.shipmentNo });
       setTyped({});
+      setLeft(new Set());
       setNote("");
       setRequestId(newDispatchRequestId());
     } catch (e) {
@@ -145,17 +154,43 @@ function TruckCard({ name, rows, onSent }: { name: string; rows: ReturnType<type
           {total} pack{total === 1 ? "" : "s"} · {orderCount} order{orderCount === 1 ? "" : "s"}
         </span>
       </header>
-      <ul>
-        {rows.map((r) => (
-          <li key={key(r)} className="flex flex-wrap items-center gap-3 border-b border-line-row px-4 py-2 last:border-0">
-            <span className="num w-20 font-medium text-ink">{orderNo(r.order)}</span>
-            <span className="min-w-40 flex-1 truncate text-ink">
-              {r.line.productName} <span className="text-label text-ink-subtle">{r.line.packLabel}</span>
-            </span>
-            <Stepper label={`${orderNo(r.order)} ${r.line.productName}`} value={value(r)} max={r.packs} onChange={(v) => setTyped((t) => ({ ...t, [key(r)]: v }))} />
-          </li>
-        ))}
-      </ul>
+      {groups.map((g) => {
+        const o = g[0]!.order;
+        const on = !left.has(o.id);
+        return (
+          <div key={o.id} className="border-b border-line-row last:border-0">
+            {groups.length > 1 ? (
+              <div className="flex items-center gap-3 bg-surface-alt px-4 py-1.5">
+                <Checkbox
+                  checked={on}
+                  onChange={(e) =>
+                    setLeft((x) => {
+                      const n = new Set(x);
+                      if (e.target.checked) n.delete(o.id);
+                      else n.add(o.id);
+                      return n;
+                    })
+                  }
+                  label={<span className="num font-medium">{orderNo(o)}</span>}
+                />
+                <span className="text-caption text-ink-subtle">{orderDate(o.placedAt)}</span>
+                {on ? null : <span className="text-caption text-ink-subtle">· not on this truck</span>}
+              </div>
+            ) : null}
+            <ul className={on ? undefined : "opacity-40"}>
+              {g.map((r) => (
+                <li key={key(r)} className="flex flex-wrap items-center gap-3 px-4 py-2">
+                  {groups.length > 1 ? null : <span className="num w-20 font-medium text-ink">{orderNo(r.order)}</span>}
+                  <span className="min-w-40 flex-1 truncate text-ink">
+                    {r.line.productName} <span className="text-label text-ink-subtle">{r.line.packLabel}</span>
+                  </span>
+                  <Stepper label={`${orderNo(r.order)} ${r.line.productName}`} value={value(r)} max={r.packs} disabled={!on} onChange={(v) => setTyped((t) => ({ ...t, [key(r)]: v }))} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
       <footer className="flex flex-wrap items-center gap-3 px-4 py-3">
         <Input value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} placeholder="Truck / driver (optional)" className="max-w-xs" aria-label="Truck note" />
         <span className="flex-1" />
