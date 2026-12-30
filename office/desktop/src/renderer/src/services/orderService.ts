@@ -316,3 +316,25 @@ export function createGroupDispatch(requestId: string, orders: { orderId: string
 export function markReceived(shipmentId: string): Promise<{ points: number; alreadyDone: boolean }> {
   return call("orderDeliveryStep", { action: "received", shipmentId });
 }
+
+/** Marks a dealer's goods sent on, for the distributor (31 Dec 2026): both are told. */
+export function markSentToDealer(dealerListId: string): Promise<{ alreadyDone: boolean }> {
+  return call("orderDeliveryStep", { action: "sent_to_dealer", dealerListId });
+}
+
+/** Whether each dealer list's goods were sent on (live); null = not yet. */
+export function watchDealerListStates(ids: string[], onData: (m: Map<string, { onBehalf: boolean } | null>) => void): Unsubscribe {
+  const state = new Map<string, { onBehalf: boolean } | null>();
+  const subs = ids.slice(0, 30).map((id) =>
+    onSnapshot(
+      doc(db, "dealerOrders", id),
+      (snap) => {
+        const s = snap.data()?.sentToDealer as { onBehalf?: unknown } | undefined;
+        state.set(id, s ? { onBehalf: s.onBehalf === true } : null);
+        onData(new Map(state));
+      },
+      () => undefined,
+    ),
+  );
+  return () => subs.forEach((u) => u());
+}

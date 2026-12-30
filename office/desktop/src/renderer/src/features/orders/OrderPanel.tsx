@@ -17,6 +17,7 @@ import { shownStatus, useOrderAccess } from "./orderAccess";
 import { orderNo, orderTime, placedByText } from "./orderText";
 import { DispatchSection } from "./DispatchSection";
 import { OrderSteps } from "./OrderSteps";
+import { DealerSendOn } from "./DealerSendOn";
 import type { OrderReadiness } from "./useReadiness";
 
 const MAX_NOTE = 300;
@@ -106,6 +107,8 @@ export function OrderPanel({ order, readiness, onClose }: { order: WebsiteOrder;
         </div>
 
         )}
+
+        {order.deletedBy || !office ? null : <DealerSendOn order={order} canChange={canChange} />}
 
         {actionError ? <FormError>{actionError}</FormError> : null}
 

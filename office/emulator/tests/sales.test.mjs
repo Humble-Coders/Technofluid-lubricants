@@ -954,6 +954,14 @@ describe("received, points, sent to dealer, notifications (30 Dec 2026)", () => 
     await assert.rejects(u(d(distributor.db, "notifications", mine.id), { title: "x" }), /permission|PERMISSION_DENIED/i);
     await assert.rejects(g(d(distributor.db, "notifications", dealerNote.docs[0].id)), /permission|PERMISSION_DENIED/i);
 
+    // The office marks dealer R's second order sent on for the distributor: both are told.
+    await admin.call("orderDeliveryStep", { action: "sent_to_dealer", dealerListId: "t-rcv-list-c" });
+    assert.equal((await get("dealerOrders", "t-rcv-list-c")).sentToDealer.onBehalf, true);
+    const distNotes2 = await adminDb.collection("notifications").where("userId", "==", "t-dist").get();
+    assert.ok(distNotes2.docs.some((x) => /marked sent/.test(x.data().title)));
+    assert.equal((await adminDb.collection("notifications").where("userId", "==", "t-rcv-dealer").get()).size, 2);
+    await rejectsWith(stock.call("orderDeliveryStep", { action: "sent_to_dealer", dealerListId: "t-rcv-list-c" }), "permission-denied");
+
     for (const id of ["t-rcv-a", "t-rcv-b", "t-rcv-c"]) await adminDb.doc(`orders/${id}`).delete();
     for (const id of ["t-rcv-list", "t-rcv-list-c"]) await adminDb.doc(`dealerOrders/${id}`).delete();
   });

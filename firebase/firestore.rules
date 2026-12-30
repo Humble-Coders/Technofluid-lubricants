@@ -221,7 +221,7 @@ service cloud.firestore {
     }
 
     match /dealerOrders/{listId} {
-      allow read: if isAdmin()
+      allow read: if isAdmin() || hasAnyRight(["orders", "ordersChange"])
                   || (isDistributor() && resource.data.distributorId == request.auth.uid)
                   || (isSalesperson() && resource.data.salespersonId == request.auth.uid)
                   || (isDealer() && resource.data.dealerId == request.auth.uid);
