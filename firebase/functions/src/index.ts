@@ -58,4 +58,6 @@ export { editPurchase } from "./purchases/editPurchase";
 export { cancelPurchase, retryPurchaseSync } from "./purchases/cancelPurchase";
 export { onPurchaseWritten } from "./purchases/triggers";
 export { refreshCompaniesList, createCompany, getCompanyInfo, updateCompany, setCompanyArchived, closeCompanyYear, getGroupReport, deleteCompany } from "./companies/companyFunctions";
-export { readPurchaseDocument, recordAiRecharge, setAiKey } from "./purchases/aiWallet";
+// AI bill reading is switched off and must never go live (30 Dec 2026): left out of the
+// exports so no deploy can ship it. Put this line back only when it's turned on.
+// export { readPurchaseDocument, recordAiRecharge, setAiKey } from "./purchases/aiWallet";
