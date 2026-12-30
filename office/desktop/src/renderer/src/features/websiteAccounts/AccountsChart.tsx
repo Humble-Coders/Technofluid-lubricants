@@ -9,9 +9,9 @@ export type OpenTarget = { kind: "distributors" | "dealers" | "salespeople"; id:
 
 /**
  * Who is under whom, as a full-width tree table (Sharnya, 30 Dec 2026, like Aromex's inventory
- * browse): one column per level (salesperson → distributor → dealer, or distributor → dealer)
- * joined by tree lines, then the details in their own columns. A row opens that account; the
- * arrow folds its branch.
+ * browse): salesperson → distributor → dealer, or distributor → dealer, each level indented a
+ * little and joined by short tree lines, then the details in their own columns. Starts folded.
+ * A row opens that account; the arrow opens or folds its branch.
  */
 
 type Kind = "sp" | "dist" | "dealer" | "group" | "none";
@@ -47,6 +47,8 @@ export function AccountsChart({
   distributors,
   dealers,
   words,
+  keep,
+  showGroups,
   onOpen,
 }: {
   top: "salespeople" | "distributors";
@@ -54,9 +56,14 @@ export function AccountsChart({
   distributors: WebsiteDistributor[];
   dealers: WebsiteDealer[];
   words: string[];
+  /** The status filter on the top level (All / Waiting / Active / Switched off). */
+  keep: (a: WebsiteDistributor | Salesperson) => boolean;
+  /** Only "All" shows the groups that aren't an account (no salesperson, distributor gone). */
+  showGroups: boolean;
   onOpen: (t: OpenTarget) => void;
 }) {
-  const [folded, setFolded] = useState<Set<string>>(new Set());
+  // Everything starts folded (Sharnya, 30 Dec 2026): only the top level shows until opened.
+  const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
   const searching = words.length > 0;
 
   const hit = (text: string) => !searching || words.every((w) => text.toLowerCase().includes(w));
@@ -98,15 +105,15 @@ export function AccountsChart({
 
   const roots: Node[] = [];
   if (top === "distributors") {
-    for (const d of distributors) {
+    for (const d of distributors.filter(keep)) {
       const n = distNode(d, false);
       if (n) roots.push(n);
     }
     const orphans = dealers.filter((x) => !distributors.some((d) => d.id === x.distributorId) && hit(textOf(x)));
-    if (orphans.length) roots.push({ key: "group:orphans", kind: "group", title: "Dealers whose distributor is gone", children: orphans.map(dealerNode) });
+    if (showGroups && orphans.length) roots.push({ key: "group:orphans", kind: "group", title: "Dealers whose distributor is gone", children: orphans.map(dealerNode) });
   } else {
     const spIds = new Set(salespeople.map((s) => s.id));
-    for (const s of salespeople) {
+    for (const s of salespeople.filter(keep)) {
       const own = hit(textOf(s));
       const mine = distributors.filter((d) => d.createdBy === s.id);
       const kids = mine.map((d) => distNode(d, own)).filter((n): n is Node => n !== null);
@@ -128,7 +135,7 @@ export function AccountsChart({
       .filter((d) => !spIds.has(d.createdBy))
       .map((d) => distNode(d, false))
       .filter((n): n is Node => n !== null);
-    if (office.length) roots.push({ key: "group:office", kind: "group", title: "Not added by a salesperson", under: "Office or website sign-up", children: office });
+    if (showGroups && office.length) roots.push({ key: "group:office", kind: "group", title: "Not added by a salesperson", under: "Office or website sign-up", children: office });
   }
 
   if (!roots.length) {
@@ -139,7 +146,7 @@ export function AccountsChart({
     );
   }
 
-  const isOpen = (n: Node) => n.children.length > 0 && (searching || !folded.has(n.key));
+  const isOpen = (n: Node) => n.children.length > 0 && (searching || unfolded.has(n.key));
   const rows: Row[] = [];
   const walk = (n: Node, depth: number, through: boolean[], last: boolean, topIndex: number) => {
     const expanded = isOpen(n);
@@ -150,7 +157,8 @@ export function AccountsChart({
   roots.forEach((r, i) => walk(r, 0, [], i === roots.length - 1, i));
 
   const levels = top === "salespeople" ? ["Salesperson", "Distributor", "Dealer"] : ["Distributor", "Dealer"];
-  const grid = { gridTemplateColumns: `repeat(${levels.length}, minmax(6rem, 1fr)) minmax(9rem, 1.4fr) minmax(6rem, 0.7fr) 9.5rem` };
+  // Short tree lines: each level is only indented 1.75rem; the name takes the rest.
+  const grid = { gridTemplateColumns: `repeat(${levels.length - 1}, 1.75rem) minmax(12rem, 2fr) minmax(10rem, 1.4fr) minmax(7rem, 0.8fr) 9.75rem` };
 
   const foldable = (n: Node, out: string[] = []): string[] => {
     if (n.children.length && n.kind !== "none") out.push(n.key);
@@ -158,9 +166,9 @@ export function AccountsChart({
     return out;
   };
   const allKeys = roots.flatMap((r) => foldable(r));
-  const anyOpen = !searching && allKeys.some((k) => !folded.has(k));
+  const anyOpen = !searching && allKeys.some((k) => unfolded.has(k));
   const toggle = (key: string) =>
-    setFolded((f) => {
+    setUnfolded((f) => {
       const next = new Set(f);
       if (next.has(key)) next.delete(key);
       else next.add(key);
@@ -173,7 +181,7 @@ export function AccountsChart({
         {!searching ? (
           <button
             type="button"
-            onClick={() => setFolded(anyOpen ? new Set(allKeys) : new Set())}
+            onClick={() => setUnfolded(anyOpen ? new Set() : new Set(allKeys))}
             className="inline-flex items-center gap-1 rounded text-label font-medium text-accent hover:text-accent-hover"
           >
             <ChevronDown className={clsx("size-4 transition-transform", anyOpen && "rotate-180")} aria-hidden />
@@ -183,14 +191,12 @@ export function AccountsChart({
       </div>
 
       <div className="w-full overflow-x-auto">
-        <div className="min-w-[42rem]" role="tree">
+        <div className="min-w-[40rem]" role="tree">
           {/* Headings: each sits over the name text, not over the arrow. */}
           <div className="sticky top-0 z-10 grid h-10 items-center border-b border-line bg-surface text-label font-medium text-ink-muted" style={grid}>
-            {levels.map((l) => (
-              <span key={l} className="truncate pl-[25px]">
-                {l}
-              </span>
-            ))}
+            <span className="truncate pl-[25px]" style={{ gridColumn: `span ${levels.length}` }}>
+              {levels.join(" → ")}
+            </span>
             <span className="px-3">Mobile and email</span>
             <span className="truncate px-3">Segment / PIN</span>
             <span className="px-3">Status</span>

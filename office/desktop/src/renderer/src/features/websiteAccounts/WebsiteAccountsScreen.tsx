@@ -38,7 +38,8 @@ export function WebsiteAccountsScreen() {
   // opens a dealer from the Salespeople tab, for example).
   const [open, setOpenTarget] = useState<{ kind: Tab; id: string } | null>(null);
   const setOpen = (id: string | null) => setOpenTarget(id ? { kind: tab, id } : null);
-  const [view, setView] = useState<"list" | "chart">("list");
+  // Distributors and salespeople show who is under whom; dealers are a plain list.
+  const view = tab === "dealers" ? "list" : "chart";
 
   const dists = useMemo(() => (distributors.status === "ready" ? distributors.data : []), [distributors]);
   const dlrs = useMemo(() => (dealers.status === "ready" ? dealers.data : []), [dealers]);
@@ -98,15 +99,6 @@ export function WebsiteAccountsScreen() {
 
       <div className="mt-6 mb-4 flex flex-wrap items-center gap-3">
         <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch("")} placeholder="Name, mobile, email or PIN code" aria-label="Search" />
-        <Segmented<"list" | "chart">
-          value={view}
-          onChange={setView}
-          options={[
-            ["list", "List"],
-            ["chart", "Chart"],
-          ]}
-        />
-        {view === "list" ? (
         <Segmented<Show>
           value={show}
           onChange={setShow}
@@ -117,9 +109,6 @@ export function WebsiteAccountsScreen() {
             ["off", `Switched off (${count("off")})`],
           ]}
         />
-        ) : (
-          <span className="text-label text-ink-muted">{tab === "salespeople" ? "Salesperson → their distributors → each distributor's dealers" : "Distributor → their dealers"}. Click a row to open it.</span>
-        )}
       </div>
 
       {tab !== "salespeople" && count("pending") > 0 && show !== "pending" ? (
@@ -140,7 +129,11 @@ export function WebsiteAccountsScreen() {
         distributors.status === "loading" || dealers.status === "loading" || salespeople.status === "loading" ? (
           <LoadingState />
         ) : (
-          <AccountsChart top={tab === "salespeople" ? "salespeople" : "distributors"} salespeople={sps} distributors={dists} dealers={dlrs} words={words} onOpen={(t) => setOpenTarget(t)} />
+          <AccountsChart top={tab === "salespeople" ? "salespeople" : "distributors"} salespeople={sps} distributors={dists} dealers={dlrs} words={words}
+            keep={(a) => show === "all" || stateOf(a) === show}
+            showGroups={show === "all"}
+            onOpen={(t) => setOpenTarget(t)}
+          />
         )
       ) : current.status === "loading" ? (
         <LoadingState />
