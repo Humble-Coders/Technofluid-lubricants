@@ -5,6 +5,8 @@ import {
   HL_MAX_PAGE,
   HlError,
   type HlAccount,
+  type HlAllocationEvent,
+  type HlCreditSource,
   type HlAccountType,
   type HlBooksLock,
   type HlClient,
@@ -74,6 +76,21 @@ export function toHlAmount(paise: number): number {
 const unexpected = (what: string) => new HlError(`Humble Ledger sent an unexpected ${what} response`, 502, false, "UNEXPECTED_SHAPE");
 const obj = (x: unknown): Body | null => (x && typeof x === "object" && !Array.isArray(x) ? (x as Body) : null);
 const strOrNull = (x: unknown) => (typeof x === "string" ? x : typeof x === "number" ? String(x) : null);
+/** "2026-12-30" from a date or timestamp string (or null). */
+const dayOf = (x: unknown) => {
+  const v = strOrNull(x);
+  return v && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null;
+};
+/** Money on account with some left (credits / payable-credits `sources`). */
+function creditSources(x: unknown): HlCreditSource[] {
+  if (!Array.isArray(x)) return [];
+  return x.flatMap((y) => {
+    const s = obj(y) ?? {};
+    const id = strOrNull(s.transactionId ?? s.id);
+    if (!id) return [];
+    return [{transactionId: id, date: dayOf(s.date), postingType: strOrNull(s.postingType) ?? "", amount: strOrNull(s.amount) ?? "0", unallocated: strOrNull(s.unallocated) ?? "0"}];
+  });
+}
 
 /** HL's decimal rupees ("1234.5", "-0.01") → paise, read from the text (never × 100 on a float). */
 function decimalPaise(v: string): number {
@@ -634,12 +651,84 @@ export class HttpHlClient implements HlClient {
     if (!d || !Array.isArray(d.openInvoices)) throw unexpected("customer-credits");
     return {
       availableCredit: strOrNull(d.availableCredit) ?? "0",
+      sources: creditSources(d.sources),
       openInvoices: d.openInvoices.map((x) => {
         const i = obj(x) ?? {};
         if (typeof i.id !== "string") throw unexpected("customer-credits (invoice)");
-        return {id: i.id, invoiceNumber: strOrNull(i.invoiceNumber), outstanding: strOrNull(i.outstanding) ?? "0"};
+        return {id: i.id, invoiceNumber: strOrNull(i.invoiceNumber), outstanding: strOrNull(i.outstanding) ?? "0", date: dayOf(i.issueDate ?? i.date ?? i.invoiceDate)};
       }),
     };
+  }
+
+  async getPayableCredits(customerId: string) {
+    const res = await this.call("GET", `/customers/${encodeURIComponent(customerId)}/payable-credits`);
+    const d = obj(res.data);
+    if (!d || !Array.isArray(d.openBills)) throw unexpected("payable-credits");
+    return {
+      availableCredit: strOrNull(d.availableCredit) ?? "0",
+      sources: creditSources(d.sources),
+      openBills: d.openBills.map((x) => {
+        const b = obj(x) ?? {};
+        if (typeof b.id !== "string") throw unexpected("payable-credits (bill)");
+        return {id: b.id, billNumber: strOrNull(b.billNumber), outstanding: strOrNull(b.outstanding) ?? "0", date: dayOf(b.billDate ?? b.date ?? b.issueDate)};
+      }),
+    };
+  }
+
+  async allocateBillCredit(p: {customerId: string; sourceTransactionId: string; allocations: {billId: string; amountPaise: number}[]; date: string; sourceId: string; actorRef: string; note?: string}) {
+    const res = await this.call("POST", `/customers/${encodeURIComponent(p.customerId)}/bill-allocations`, {
+      sourceTransactionId: p.sourceTransactionId,
+      allocations: p.allocations.map((a) => ({billId: a.billId, amount: toHlAmount(a.amountPaise)})),
+      date: p.date,
+      appId: HL_APP_ID,
+      sourceId: p.sourceId,
+      actorRef: p.actorRef,
+      ...(p.note ? {note: p.note.slice(0, 200)} : {}),
+    });
+    const d = obj(res.data) ?? {};
+    return {batchId: strOrNull(d.batchId) ?? "", idempotent: res.idempotent === true || d.idempotent === true};
+  }
+
+  async removeAllocation(p: {customerId: string; side: "invoices" | "bills"; sourceTransactionId: string; docId: string; reason: string; date: string; sourceId: string; actorRef: string}) {
+    const path = p.side === "invoices" ? "allocations" : "bill-allocations";
+    await this.call("POST", `/customers/${encodeURIComponent(p.customerId)}/${path}/remove`, {
+      sourceTransactionId: p.sourceTransactionId,
+      ...(p.side === "invoices" ? {invoiceId: p.docId} : {billId: p.docId}),
+      reason: p.reason.slice(0, 250),
+      date: p.date,
+      appId: HL_APP_ID,
+      sourceId: p.sourceId,
+      actorRef: p.actorRef,
+    });
+  }
+
+  /** VERIFY ON FIRST LIVE CALL: the history's field names (docs list them in words only). */
+  async listAllocations(customerId: string, side: "invoices" | "bills") {
+    const path = side === "invoices" ? "allocations" : "bill-allocations";
+    const res = await this.call("GET", `/customers/${encodeURIComponent(customerId)}/${path}`);
+    const d = obj(res.data);
+    const list = Array.isArray(res.data) ? res.data : Array.isArray(d?.data) ? d.data : Array.isArray(d?.allocations) ? d.allocations : Array.isArray(d?.events) ? d.events : [];
+    return list.map((x): HlAllocationEvent => {
+      const e = obj(x) ?? {};
+      const pay = obj(e.payment);
+      const lines = Array.isArray(e.lines) ? e.lines : Array.isArray(e.allocations) ? e.allocations : [];
+      return {
+        action: String(e.action ?? e.type ?? "ALLOCATE").toUpperCase() === "REMOVE" ? "REMOVE" : "ALLOCATE",
+        date: dayOf(e.date ?? e.createdAt),
+        sourceTransactionId: strOrNull(e.sourceTransactionId ?? pay?.transactionId ?? pay?.id),
+        lines: lines.map((y) => {
+          const l = obj(y) ?? {};
+          const doc = obj(l.invoice) ?? obj(l.bill);
+          return {
+            docId: strOrNull(l.invoiceId ?? l.billId ?? doc?.id) ?? "",
+            docNumber: strOrNull(l.invoiceNumber ?? l.billNumber ?? doc?.invoiceNumber ?? doc?.billNumber),
+            amount: strOrNull(l.amount) ?? "0",
+          };
+        }),
+        reason: strOrNull(e.reason),
+        actorRef: strOrNull(e.actorRef),
+      };
+    });
   }
 
   async allocateCustomerCredit(p: {customerId: string; sourceTransactionId: string; allocations: {invoiceId: string; amountPaise: number}[]; date: string; sourceId: string; actorRef: string; note?: string}) {

@@ -55,6 +55,7 @@ export { editSale } from "./sales/editSale";
 export { setNextInvoiceNumber } from "./sales/invoiceNumbers";
 export { cancelEInvoice, generateEInvoice, saveEInvoiceSettings } from "./einvoice/einvoiceFunctions";
 export { submitAreaEnquiry } from "./enquiries/submitAreaEnquiry";
+export { getOpenItems, matchPayments, unmatchPayment } from "./money/matching";
 export { cancelSale, retrySaleSync } from "./sales/cancelSale";
 export { onSaleWritten } from "./sales/triggers";
 export { createPurchase } from "./purchases/createPurchase";

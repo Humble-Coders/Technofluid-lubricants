@@ -1,10 +1,13 @@
 import * as admin from "firebase-admin";
+import {hlAmountToPaise} from "../entities/entityModel";
 
 import {
   HL_APP_ID,
   HL_MAX_PAGE,
   HlError,
   type HlAccount,
+  type HlAllocationEvent,
+  type HlCreditSource,
   type HlAccountType,
   type HlBooksLock,
   type HlClient,
@@ -447,7 +450,10 @@ export class FakeHlClient implements HlClient {
           {accountId: c.accountId, type: "CREDIT", amountPaise: p.amountPaise},
         ],
       });
-      if (!r.idempotent) await invRef.set({amountPaidPaise: paid, status: paid >= inv.totalPaise ? "PAID" : "PARTIAL"}, {merge: true});
+      if (!r.idempotent) {
+        await invRef.set({amountPaidPaise: paid, status: paid >= inv.totalPaise ? "PAID" : "PARTIAL"}, {merge: true});
+        await this.txns().doc(r.txnId).set({appliedPaise: p.amountPaise}, {merge: true});
+      }
       return r;
     }
     if (!into && p.billId) {
@@ -466,7 +472,10 @@ export class FakeHlClient implements HlClient {
           {accountId: c.accountId, type: "DEBIT", amountPaise: p.amountPaise},
         ],
       });
-      if (!r.idempotent) await billRef.set({amountPaidPaise: paid, status: paid >= bill.totalPaise ? "PAID" : "PARTIALLY_PAID"}, {merge: true});
+      if (!r.idempotent) {
+        await billRef.set({amountPaidPaise: paid, status: paid >= bill.totalPaise ? "PAID" : "PARTIALLY_PAID"}, {merge: true});
+        await this.txns().doc(r.txnId).set({appliedPaise: p.amountPaise}, {merge: true});
+      }
       return r;
     }
     return this.post({
@@ -630,7 +639,49 @@ export class FakeHlClient implements HlClient {
     return r;
   }
 
-  // ─── Bill matching (customer side) ────────────────────────────────────────────
+  // ─── Bill matching (both sides) ───────────────────────────────────────────────
+  // Matches live in `allocations` (one doc per match call, lines removed one by one) and every
+  // match / undo in `allocationLog`. Money "left" on a payment = its amount − what was paid
+  // straight against a bill − what is matched now.
+
+  private allocs() {
+    return this.db.collection(`${this.books}/allocations`);
+  }
+  private allocLog() {
+    return this.db.collection(`${this.books}/allocationLog`);
+  }
+
+  /** What is matched now from a payment (lines not undone). */
+  private async matchedFrom(sourceTransactionId: string): Promise<number> {
+    const docs = (await this.allocs().where("sourceTransactionId", "==", sourceTransactionId).get()).docs;
+    let sum = 0;
+    for (const d of docs) {
+      const x = d.data();
+      const removed = new Set<string>(Array.isArray(x.removed) ? x.removed : []);
+      for (const l of (x.allocations ?? []) as {docId?: string; invoiceId?: string; billId?: string; amountPaise: number}[]) {
+        const id = l.docId ?? l.invoiceId ?? l.billId ?? "";
+        if (!removed.has(id)) sum += l.amountPaise;
+      }
+    }
+    return sum;
+  }
+
+  /** Payments in (side invoices) or payouts (side bills) on a party's account, with what's left. */
+  private async sourcesOf(c: StoredCustomer, side: "invoices" | "bills"): Promise<HlCreditSource[]> {
+    const txns = (await this.txns().where("accountIds", "array-contains", c.accountId).get()).docs;
+    const out: HlCreditSource[] = [];
+    for (const d of txns) {
+      const t = d.data() as StoredTxn & {appliedPaise?: number};
+      const kinds = side === "invoices" ? ["PAYMENT", "ADVANCE", "JOURNAL"] : ["PAYOUT"];
+      if (!kinds.includes(t.postingType)) continue;
+      const leg = side === "invoices" ? "CREDIT" : "DEBIT";
+      const amount = t.legs.filter((l) => l.accountId === c.accountId && l.type === leg).reduce((n, l) => n + l.amountPaise, 0);
+      if (!amount) continue;
+      const left = amount - (t.appliedPaise ?? 0) - (await this.matchedFrom(d.id));
+      if (left > 0) out.push({transactionId: d.id, date: t.date, postingType: t.postingType, amount: toAmount(amount), unallocated: toAmount(left)});
+    }
+    return out.sort((x, y) => (x.date ?? "").localeCompare(y.date ?? ""));
+  }
 
   async getCustomerCredits(customerId: string) {
     await this.gate("getCustomerCredits", customerId);
@@ -642,33 +693,117 @@ export class FakeHlClient implements HlClient {
     const balance = await this.balanceOf(c.accountId);
     return {
       availableCredit: toAmount(Math.max(owedByBills - balance, 0)),
-      openInvoices: invoices.map((i) => ({id: i.id, invoiceNumber: i.invoiceNumber, outstanding: toAmount(i.totalPaise - i.amountPaidPaise)})),
+      sources: await this.sourcesOf(c, "invoices"),
+      openInvoices: invoices.map((i) => ({id: i.id, invoiceNumber: i.invoiceNumber, outstanding: toAmount(i.totalPaise - i.amountPaidPaise), date: i.issueDate})),
     };
+  }
+
+  async getPayableCredits(customerId: string) {
+    await this.gate("getPayableCredits", customerId);
+    const c = await this.load(customerId);
+    const bills = (await this.bills().where("customerId", "==", customerId).get()).docs
+      .map((d) => ({id: d.id, ...(d.data() as StoredBill)}))
+      .filter((b) => b.status !== "CANCELLED" && b.totalPaise > b.amountPaidPaise);
+    const sources = await this.sourcesOf(c, "bills");
+    return {
+      availableCredit: toAmount(sources.reduce((n, x) => n + hlAmountToPaise(x.unallocated), 0)),
+      sources,
+      openBills: bills.map((b) => ({id: b.id, billNumber: b.billNumber, outstanding: toAmount(b.totalPaise - b.amountPaidPaise), date: b.billDate})),
+    };
+  }
+
+  private async allocate(side: "invoices" | "bills", p: {customerId: string; sourceTransactionId: string; lines: {docId: string; amountPaise: number}[]; date: string; sourceId: string; actorRef: string; note?: string}) {
+    const ref = this.allocs().doc(`${HL_APP_ID}~${p.sourceId}`.replace(/\//g, "_"));
+    if ((await ref.get()).exists) return {batchId: ref.id, idempotent: true};
+    const c = await this.load(p.customerId);
+    const source = (await this.sourcesOf(c, side)).find((x) => x.transactionId === p.sourceTransactionId);
+    const exists = (await this.txns().doc(p.sourceTransactionId).get()).exists;
+    if (!exists) throw new HlError("That payment isn't in these books", 404, false);
+    if (!source) {
+      if (side === "bills") throw new HlError("That isn't a payout to this party", 422, false, "NOT_A_PAYMENT");
+      throw new HlError("That payment has nothing left to match", 422, false, "EXCEEDS_PAYMENT");
+    }
+    const total = p.lines.reduce((n, l) => n + l.amountPaise, 0);
+    if (total > hlAmountToPaise(source.unallocated)) throw new HlError("More than that payment has left", 422, false, "EXCEEDS_PAYMENT");
+    // A pair already matched must be undone before it can change.
+    const earlier = (await this.allocs().where("sourceTransactionId", "==", p.sourceTransactionId).get()).docs;
+    for (const d of earlier) {
+      const x = d.data();
+      const removed = new Set<string>(Array.isArray(x.removed) ? x.removed : []);
+      for (const l of (x.allocations ?? []) as {docId?: string; invoiceId?: string}[]) {
+        const id = l.docId ?? l.invoiceId ?? "";
+        if (!removed.has(id) && p.lines.some((n) => n.docId === id)) throw new HlError("That payment is already matched to this bill", 409, false, "ALREADY_ALLOCATED");
+      }
+    }
+    const updates: [admin.firestore.DocumentReference, number, number][] = [];
+    for (const l of p.lines) {
+      const docRef = side === "invoices" ? this.invoices().doc(l.docId) : this.bills().doc(l.docId);
+      const doc = (await docRef.get()).data() as (StoredInvoice | StoredBill) | undefined;
+      if (!doc) throw new HlError(`Bill ${l.docId} not found`, 404, false);
+      if (doc.customerId !== p.customerId) throw new HlError("That bill belongs to another party", 422, false, "INVOICE_CUSTOMER_MISMATCH");
+      if (doc.status === "CANCELLED") throw new HlError("That bill is cancelled", 422, false, "INVOICE_CANCELLED");
+      if (doc.amountPaidPaise + l.amountPaise > doc.totalPaise) throw new HlError("More than the bill still owes", 422, false, "OVERPAYMENT");
+      updates.push([docRef, doc.amountPaidPaise + l.amountPaise, doc.totalPaise]);
+    }
+    for (const [docRef, paid, totalPaise] of updates) {
+      await docRef.set({amountPaidPaise: paid, status: paid >= totalPaise ? "PAID" : side === "invoices" ? "PARTIAL" : "PARTIALLY_PAID"}, {merge: true});
+    }
+    await ref.set({side, customerId: p.customerId, sourceTransactionId: p.sourceTransactionId, allocations: p.lines, removed: [], date: p.date, at: Date.now()});
+    await this.allocLog().add({side, customerId: p.customerId, action: "ALLOCATE", date: p.date, sourceTransactionId: p.sourceTransactionId, lines: p.lines, reason: p.note ?? null, actorRef: p.actorRef, at: Date.now()});
+    return {batchId: ref.id, idempotent: false};
   }
 
   async allocateCustomerCredit(p: {customerId: string; sourceTransactionId: string; allocations: {invoiceId: string; amountPaise: number}[]; date: string; sourceId: string; actorRef: string; note?: string}) {
     await this.gate("allocateCustomerCredit", p.sourceId);
-    const ref = this.db.collection(`${this.books}/allocations`).doc(`${HL_APP_ID}~${p.sourceId}`.replace(/\//g, "_"));
-    if ((await ref.get()).exists) return {batchId: ref.id, idempotent: true};
-    const src = (await this.txns().doc(p.sourceTransactionId).get()).data() as StoredTxn | undefined;
-    const c = await this.load(p.customerId);
-    const credit = src?.legs.filter((l) => l.accountId === c.accountId && l.type === "CREDIT").reduce((s, l) => s + l.amountPaise, 0) ?? 0;
-    if (!credit) throw new HlError("That transaction puts no money on this customer's account", 422, false, "NOT_A_CREDIT");
-    const total = p.allocations.reduce((s, a) => s + a.amountPaise, 0);
-    if (total > credit) throw new HlError("More than that payment has left", 422, false, "EXCEEDS_PAYMENT");
-    const updates: [admin.firestore.DocumentReference, number, number][] = [];
-    for (const a of p.allocations) {
-      const invRef = this.invoices().doc(a.invoiceId);
-      const inv = (await invRef.get()).data() as StoredInvoice | undefined;
-      if (!inv) throw new HlError(`Invoice ${a.invoiceId} not found`, 404, false);
-      if (inv.customerId !== p.customerId) throw new HlError("That invoice belongs to another customer", 422, false, "INVOICE_CUSTOMER_MISMATCH");
-      if (inv.status === "CANCELLED") throw new HlError("That invoice is cancelled", 422, false, "INVOICE_CANCELLED");
-      if (inv.amountPaidPaise + a.amountPaise > inv.totalPaise) throw new HlError("More than the bill still owes", 422, false, "OVERPAYMENT");
-      updates.push([invRef, inv.amountPaidPaise + a.amountPaise, inv.totalPaise]);
+    return this.allocate("invoices", {...p, lines: p.allocations.map((a) => ({docId: a.invoiceId, amountPaise: a.amountPaise}))});
+  }
+
+  async allocateBillCredit(p: {customerId: string; sourceTransactionId: string; allocations: {billId: string; amountPaise: number}[]; date: string; sourceId: string; actorRef: string; note?: string}) {
+    await this.gate("allocateBillCredit", p.sourceId);
+    return this.allocate("bills", {...p, lines: p.allocations.map((a) => ({docId: a.billId, amountPaise: a.amountPaise}))});
+  }
+
+  async removeAllocation(p: {customerId: string; side: "invoices" | "bills"; sourceTransactionId: string; docId: string; reason: string; date: string; sourceId: string; actorRef: string}) {
+    await this.gate("removeAllocation", p.sourceId);
+    const done = this.allocLog().doc(`remove~${HL_APP_ID}~${p.sourceId}`.replace(/\//g, "_"));
+    if ((await done.get()).exists) return;
+    let amount = 0;
+    for (const d of (await this.allocs().where("sourceTransactionId", "==", p.sourceTransactionId).get()).docs) {
+      const x = d.data();
+      if ((x.side ?? "invoices") !== p.side) continue;
+      const removed: string[] = Array.isArray(x.removed) ? x.removed : [];
+      if (removed.includes(p.docId)) continue;
+      const line = ((x.allocations ?? []) as {docId?: string; invoiceId?: string; amountPaise: number}[]).find((l) => (l.docId ?? l.invoiceId) === p.docId);
+      if (!line) continue;
+      amount += line.amountPaise;
+      await d.ref.set({removed: [...removed, p.docId]}, {merge: true});
     }
-    for (const [invRef, paid, totalPaise] of updates) await invRef.set({amountPaidPaise: paid, status: paid >= totalPaise ? "PAID" : "PARTIAL"}, {merge: true});
-    await ref.set({customerId: p.customerId, sourceTransactionId: p.sourceTransactionId, allocations: p.allocations, date: p.date, at: Date.now()});
-    return {batchId: ref.id, idempotent: false};
+    if (!amount) throw new HlError("That payment isn't matched to this bill", 422, false, "NOT_AN_ALLOCATION");
+    const docRef = p.side === "invoices" ? this.invoices().doc(p.docId) : this.bills().doc(p.docId);
+    const doc = (await docRef.get()).data() as (StoredInvoice | StoredBill) | undefined;
+    if (doc) {
+      const paid = Math.max(0, doc.amountPaidPaise - amount);
+      const status = paid === 0 ? (p.side === "invoices" ? "PENDING" : "OPEN") : p.side === "invoices" ? "PARTIAL" : "PARTIALLY_PAID";
+      await docRef.set({amountPaidPaise: paid, ...(doc.status === "CANCELLED" ? {} : {status})}, {merge: true});
+    }
+    await done.set({side: p.side, customerId: p.customerId, action: "REMOVE", date: p.date, sourceTransactionId: p.sourceTransactionId, lines: [{docId: p.docId, amountPaise: amount}], reason: p.reason, actorRef: p.actorRef, at: Date.now()});
+  }
+
+  async listAllocations(customerId: string, side: "invoices" | "bills") {
+    await this.gate("listAllocations", customerId);
+    const docs = (await this.allocLog().where("customerId", "==", customerId).get()).docs.map((d) => d.data()).filter((x) => (x.side ?? "invoices") === side);
+    docs.sort((a, b) => Number(b.at ?? 0) - Number(a.at ?? 0));
+    const numberOf = async (id: string) => {
+      const d = (await (side === "invoices" ? this.invoices() : this.bills()).doc(id).get()).data() as (StoredInvoice & StoredBill) | undefined;
+      return d ? (side === "invoices" ? d.invoiceNumber : d.billNumber) : null;
+    };
+    const out: HlAllocationEvent[] = [];
+    for (const x of docs) {
+      const lines = [];
+      for (const l of (x.lines ?? []) as {docId: string; amountPaise: number}[]) lines.push({docId: l.docId, docNumber: await numberOf(l.docId), amount: toAmount(l.amountPaise)});
+      out.push({action: x.action === "REMOVE" ? "REMOVE" : "ALLOCATE", date: x.date ?? null, sourceTransactionId: x.sourceTransactionId ?? null, lines, reason: x.reason ?? null, actorRef: x.actorRef ?? null});
+    }
+    return out;
   }
 
   // ─── Companies ────────────────────────────────────────────────────────────────
