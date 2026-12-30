@@ -63,15 +63,23 @@ async function resetLink(email: string, continueUrl: string | null): Promise<str
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"})[c] as string);
 
+/**
+ * support@humblesolutions.in only sends these emails (Sharnya, 30 Dec 2026): nobody reads it,
+ * so replies go to Technofluid's own address and the email says so.
+ */
+const REPLY_TO = "info@technofluidlubricants.in";
+const NO_REPLY = `Please don't reply to this email. For help, write to ${REPLY_TO} or WhatsApp +91 88148 85245.`;
+
 function emailBody(name: string, link: string) {
   const hello = name ? `Hello ${name},` : "Hello,";
-  const text = `${hello}\n\nWe got a request to reset your Technofluid Lubricants password. Open this link to choose a new one:\n\n${link}\n\nThe link works for 1 hour. If you didn't ask for this, you can ignore this email; your password stays the same.\n\nTechnofluid Lubricants`;
+  const text = `${hello}\n\nWe got a request to reset your Technofluid Lubricants password. Open this link to choose a new one:\n\n${link}\n\nThe link works for 1 hour. If you didn't ask for this, you can ignore this email; your password stays the same.\n\nTechnofluid Lubricants\n\n${NO_REPLY}`;
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#1a1f2b;max-width:520px">
 <p>${esc(hello)}</p>
 <p>We got a request to reset your Technofluid Lubricants password. Press the button to choose a new one.</p>
 <p style="margin:24px 0"><a href="${esc(link)}" style="background:#b8460f;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;display:inline-block;font-weight:bold">Choose a new password</a></p>
 <p style="color:#5a6172;font-size:13px">The link works for 1 hour. If you didn't ask for this, you can ignore this email; your password stays the same.</p>
 <p style="color:#5a6172;font-size:13px">Technofluid Lubricants</p>
+<p style="color:#8a90a0;font-size:12px;border-top:1px solid #e5e7eb;padding-top:12px;margin-top:24px">${esc(NO_REPLY)}</p>
 </div>`;
   return {text, html};
 }
@@ -120,7 +128,7 @@ export const sendPasswordResetEmail = onCall({region: "us-central1", secrets: [R
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {"Authorization": `Bearer ${key}`, "Content-Type": "application/json"},
-    body: JSON.stringify({from: FROM, to: [email], subject: "Reset your Technofluid password", text, html}),
+    body: JSON.stringify({from: FROM, to: [email], reply_to: REPLY_TO, subject: "Reset your Technofluid password", text, html}),
   });
   if (!res.ok) {
     const detail = (await res.text()).slice(0, 300);
