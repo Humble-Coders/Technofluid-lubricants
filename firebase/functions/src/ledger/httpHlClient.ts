@@ -234,7 +234,9 @@ export class HttpHlClient implements HlClient {
     try {
       res = await this.raw(`${this.api}${path}`, {
         method,
-        headers: {"Content-Type": "application/json", "Authorization": `Bearer ${this.token}`},
+        // No body (GET, DELETE): no JSON content type either — HL refuses an empty JSON body
+        // ("Body cannot be empty when content-type is set to 'application/json'", 31 Dec 2026).
+        headers: body === undefined ? {"Authorization": `Bearer ${this.token}`} : {"Content-Type": "application/json", "Authorization": `Bearer ${this.token}`},
         ...(body === undefined ? {} : {body: JSON.stringify(body)}),
       });
     } catch (e) {
