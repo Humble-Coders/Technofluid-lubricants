@@ -79,15 +79,19 @@ service cloud.firestore {
           && d.get("deleted", false) == false;
     }
 
+    // Admin and salespeople. Stock & Production works in the office app by its rights
+    // (hasAnyRight), never as "staff": no customers, prices or visits (30 Dec 2026, M2).
     function isStaff() {
-      return isAdmin() || isSupervisor() || isSalesperson();
+      return isAdmin() || isSalesperson();
     }
+
+    function userExists(id) { return exists(/databases/$(database)/documents/users/$(id)); }
 
     // ─── Users ────────────────────────────────────────────────────────────────
 
     match /users/{uid} {
       // Any signed-in user can read their own doc; admin/supervisor read all
-      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin() || isSupervisor());
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
 
       // Users create their own doc during signup — only as a pending salesperson
       // or distributor. Nobody can sign themselves up as admin/approved (C1).
@@ -127,22 +131,62 @@ service cloud.firestore {
     // ─── Distributors ─────────────────────────────────────────────────────────
 
     match /distributors/{distributorId} {
-      allow read: if isStaff()
+      // A salesperson sees only the distributors they onboarded (30 Dec 2026, M2); finding
+      // one by GST number for "Link to me" goes through findDistributorByGst.
+      allow read: if isAdmin()
+                  || hasAnyRight(["orders", "ordersChange", "customers"])
+                  || (isSalesperson() && resource.data.get("createdBy", "") == request.auth.uid)
                   || (isDistributor() && request.auth.uid == distributorId);
 
       // An Admin or salesperson creates on behalf of a distributor; a distributor creates
       // their own doc during signup. Either way it starts pending: approving (approveAccount)
       // creates the login with the password the Admin sets (26 Dec 2026).
-      allow create: if (isAdmin() || isSalesperson() || (isSignedIn() && request.auth.uid == distributorId))
-                    && isUnapprovedOnCreate();
+      //  - On behalf: the id must not belong to any login (30 Dec 2026, H1: approving it would
+      //    take that login over).
+      //  - Signup: their own users record must say pending distributor.
+      //  - Not the Admin: only the fields a form sends (M1); PIN codes, price list and
+      //    switched-on are the office's to set.
+      allow create: if isUnapprovedOnCreate()
+                    && (
+                      ((isAdmin() || isSalesperson()) && request.auth.uid != distributorId && !userExists(distributorId))
+                      || (isSignedIn() && request.auth.uid == distributorId
+                          && userExists(distributorId)
+                          && get(/databases/$(database)/documents/users/$(distributorId)).data.get("role", "") == "distributor"
+                          && get(/databases/$(database)/documents/users/$(distributorId)).data.get("status", "") == "pending")
+                    )
+                    && (isAdmin()
+                        || (request.resource.data.keys().hasOnly(["name", "nameLower", "phone", "email", "gstNumber", "address", "pincode",
+                              "assignedProducts", "distributorType", "territory", "linkedFirmId", "contactInfo",
+                              "status", "isActive", "deleted", "createdBy", "approvedBy", "approvedAt", "lastLoginAt",
+                              "authCreated", "createdAt", "updatedAt"])
+                            && request.resource.data.get("isActive", false) == false
+                            && request.resource.data.get("createdBy", "") == request.auth.uid
+                            // Only a salesperson's record waits for a password; a sign-up has its own.
+                            && (isSalesperson() || request.resource.data.get("authCreated", true) != false)));
 
       // A salesperson edits the distributors they onboarded, but never approves,
       // activates or deletes one, nor sets its price list (26 Dec 2026) or the PIN codes
-      // it covers (the office sets those, 29 Dec 2026).
-      allow update: if isAdmin() || isSupervisor()
+      // it covers (the office sets those, 29 Dec 2026). What it may order (type, allotted
+      // products) and its GSTIN are theirs to set only while it waits for approval (M3).
+      allow update: if isAdmin()
                     || (isSalesperson() && resource.data.createdBy == request.auth.uid
                         && !request.resource.data.diff(resource.data).affectedKeys()
-                              .hasAny(["status", "isActive", "approvedBy", "approvedAt", "deleted", "deletedAt", "deletedBy", "priceTier", "authCreated", "servicePincodes"]));
+                              .hasAny(["status", "isActive", "approvedBy", "approvedAt", "deleted", "deletedAt", "deletedBy", "priceTier", "authCreated", "servicePincodes", "createdBy", "segment"])
+                        && (resource.data.status == "pending"
+                            || !request.resource.data.diff(resource.data).affectedKeys()
+                                  .hasAny(["assignedProducts", "distributorType", "gstNumber", "linkedFirmId"])))
+                    // A salesperson links a distributor that no salesperson has yet (made by the
+                    // office, or signed up itself) to themselves, changing nothing else
+                    // (Sharnya, 30 Dec 2026). Another salesperson's distributor stays theirs.
+                    || (isSalesperson()
+                        && resource.data.get("deleted", false) != true
+                        && resource.data.get("createdBy", "") != request.auth.uid
+                        && request.resource.data.createdBy == request.auth.uid
+                        && request.resource.data.diff(resource.data).affectedKeys()
+                              .hasOnly(["createdBy", "linkedToSalespersonAt", "updatedAt"])
+                        && (resource.data.get("createdBy", "") == ""
+                            || !(exists(/databases/$(database)/documents/users/$(resource.data.createdBy))
+                                 && get(/databases/$(database)/documents/users/$(resource.data.createdBy)).data.role == "salesperson")));
 
       allow delete: if isAdmin();
     }
@@ -161,6 +205,12 @@ service cloud.firestore {
                   || (isDealer() && request.auth.uid == dealerId);
 
       allow create: if isUnapprovedOnCreate()
+                    // The id must not belong to any login: approving would take it over (H1).
+                    && !userExists(dealerId)
+                    && (isAdmin()
+                        || request.resource.data.keys().hasOnly(["name", "nameLower", "phone", "email", "gstNumber", "address", "pincode",
+                              "distributorId", "distributorName", "salespersonId", "status", "isActive", "deleted", "authCreated",
+                              "createdBy", "approvedBy", "approvedAt", "createdAt", "updatedAt"]))
                     && request.resource.data.get("isActive", false) == false
                     && request.resource.data.get("authCreated", false) == false
                     && request.resource.data.get("createdBy", "") == request.auth.uid
@@ -271,7 +321,7 @@ service cloud.firestore {
     // ─── To make (30 Dec 2026) ───────────────────────────────────────────────
     // What the office sends the factory to make, product by product; functions write them.
     match /makeRequests/{requestId} {
-      allow read: if isStaff() || hasAnyRight(["orders", "ordersChange", "ordersProduction"]);
+      allow read: if isAdmin() || hasAnyRight(["orders", "ordersChange", "ordersProduction"]);
       allow write: if false;
     }
 
@@ -288,12 +338,12 @@ service cloud.firestore {
     // ─── Points (30 Dec 2026) ────────────────────────────────────────────────
     // 0 / 1 / 2 a pack for Very urgent / Urgent / Regular, added when received. Functions only.
     match /pointBalances/{distributorId} {
-      allow read: if isStaff() || hasAnyRight(["orders", "ordersChange"])
+      allow read: if isAdmin() || hasAnyRight(["orders", "ordersChange"])
                   || (isDistributor() && request.auth.uid == distributorId);
       allow write: if false;
     }
     match /pointEntries/{id} {
-      allow read: if isStaff() || hasAnyRight(["orders", "ordersChange"])
+      allow read: if isAdmin() || hasAnyRight(["orders", "ordersChange"])
                   || (isDistributor() && resource.data.distributorId == request.auth.uid);
       allow write: if false;
     }
@@ -301,7 +351,7 @@ service cloud.firestore {
     // ─── Dispatches (30 Dec 2026) ────────────────────────────────────────────
     // One truck to one distributor, maybe several orders; only Cloud Functions write them.
     match /shipments/{shipmentId} {
-      allow read: if isStaff() || hasAnyRight(["orders", "ordersChange", "ordersProduction"])
+      allow read: if isAdmin() || hasAnyRight(["orders", "ordersChange", "ordersProduction"])
                   || (isDistributor() && resource.data.distributorId == request.auth.uid);
       allow write: if false;
     }
@@ -311,7 +361,9 @@ service cloud.firestore {
     match /orders/{orderId} {
       // Admin / supervisor / salesperson see all orders; so does an office account with
       // "See website orders" or "Change website orders" (29 Dec 2026, office app)
-      allow read: if isStaff() || hasAnyRight(["orders", "ordersChange", "ordersProduction"])
+      allow read: if isAdmin() || hasAnyRight(["orders", "ordersChange", "ordersProduction"])
+                  // A salesperson sees the orders of their own distributors (30 Dec 2026, M2)
+                  || (isSalesperson() && resource.data.get("salespersonId", "") == request.auth.uid)
                   // Distributor sees only their own orders
                   || (isDistributor() && resource.data.distributorId == request.auth.uid);
 
@@ -339,18 +391,19 @@ service cloud.firestore {
     // ─── Visits ───────────────────────────────────────────────────────────────
 
     match /visits/{visitId} {
-      allow read:   if isStaff();
-      allow create: if isSalesperson();
-      allow update: if isAdmin() || isSupervisor()
+      allow read:   if isAdmin() || (isSalesperson() && resource.data.get("salespersonId", "") == request.auth.uid);
+      allow create: if isSalesperson() && request.resource.data.get("salespersonId", "") == request.auth.uid;
+      allow update: if isAdmin()
                     || (isSalesperson() && resource.data.salespersonId == request.auth.uid);
       allow delete: if isAdmin()
                     || (isSalesperson() && resource.data.salespersonId == request.auth.uid);
 
       // Media subcollection: visits/{visitId}/media/{mediaId}
       match /media/{mediaId} {
-        allow read:   if isStaff();
-        allow create: if isSalesperson();
-        allow update: if isAdmin() || isSupervisor()
+        allow read:   if isAdmin()
+                      || (isSalesperson() && get(/databases/$(database)/documents/visits/$(visitId)).data.salespersonId == request.auth.uid);
+        allow create: if isSalesperson() && get(/databases/$(database)/documents/visits/$(visitId)).data.salespersonId == request.auth.uid;
+        allow update: if isAdmin()
                       || (isSalesperson() && get(/databases/$(database)/documents/visits/$(visitId)).data.salespersonId == request.auth.uid);
         allow delete: if isAdmin()
                       || (isSalesperson() && get(/databases/$(database)/documents/visits/$(visitId)).data.salespersonId == request.auth.uid);
@@ -644,7 +697,7 @@ service cloud.firestore {
 
     // Legacy flat collection — kept for the migrateRateLists() one-time migration.
     match /rate_lists/{entryId} {
-      allow read: if isStaff()
+      allow read: if isAdmin()
                   || (isDistributor() && resource.data.distributorId == request.auth.uid);
       allow write: if isAdmin();
     }
@@ -679,9 +732,11 @@ service cloud.firestore {
 
     // ─── GST Cache ────────────────────────────────────────────────────────────
 
+    // Only verifyGST writes it (Admin SDK); a client write could plant fake "verified"
+    // details for a GSTIN (30 Dec 2026, M4).
     match /gst_cache/{gstNumber} {
       allow read:  if isStaff();
-      allow write: if isStaff();
+      allow write: if false;
     }
 
     // ─── Firms ────────────────────────────────────────────────────────────────
@@ -706,28 +761,26 @@ service cloud.firestore {
     // ─── Contact messages (public website enquiry form) ───────────────────────
 
     match /contactMessages/{messageId} {
-      // Anonymous visitors may create, but only with the exact expected shape.
-      allow create: if
-        request.resource.data.keys().hasOnly(
-          ['name', 'phone', 'message', 'status', 'source', 'deleted',
-           'createdAt', 'updatedAt']
-        ) &&
-        request.resource.data.name is string &&
-        request.resource.data.name.size() >= 2 &&
-        request.resource.data.name.size() <= 100 &&
-        request.resource.data.phone is string &&
-        request.resource.data.phone.size() >= 7 &&
-        request.resource.data.phone.size() <= 20 &&
-        request.resource.data.message is string &&
-        request.resource.data.message.size() >= 5 &&
-        request.resource.data.message.size() <= 2000 &&
-        request.resource.data.status == 'new' &&
-        request.resource.data.source == 'website' &&
-        request.resource.data.deleted == false;
+      // Closed to new writes (30 Dec 2026): the form now goes through submitAreaEnquiry, which
+      // limits spam. Old messages stay readable for the office.
+      allow create: if false;
 
       // Admin panel reads and works the queue; nobody else sees submissions.
-      allow read, update: if isAdmin() || isSupervisor();
+      allow read, update: if isAdmin() || hasAnyRight(["orders", "ordersChange"]);
       allow delete: if isAdmin();
+    }
+
+    // ─── Enquiries (website form, through submitAreaEnquiry) ─────────────────
+    // Made only by the function (Sharnya, 30 Dec 2026). The office (order rights) sees all; a distributor
+    // sees the ones for their PIN codes and can mark them handled, nothing else.
+    match /enquiries/{enquiryId} {
+      allow read: if isAdmin() || hasAnyRight(["orders", "ordersChange"])
+                  || (isDistributor() && request.auth.uid in resource.data.distributorIds);
+      allow update: if (isAdmin() || hasAnyRight(["orders", "ordersChange"])
+                        || (isDistributor() && request.auth.uid in resource.data.distributorIds))
+                    && request.resource.data.diff(resource.data).affectedKeys()
+                          .hasOnly(["status", "handledBy", "handledAt", "updatedAt"])
+                    && request.resource.data.status in ["new", "handled"];
     }
   }
 }

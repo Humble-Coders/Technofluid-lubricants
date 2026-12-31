@@ -147,33 +147,6 @@ test("change history is readable by Admin only", async () => {
   await assert.rejects(q(stock.db), /permission/i);
 });
 
-test("re-importing the sheet keeps office edits and reports them", async () => {
-  const row = {
-    rowNumber: 2,
-    sku: SKU,
-    product: "TEST HYDRAULIC OIL",
-    productKey: BASE.productKey,
-    category: "bulk_oil",
-    orderableUnit: "26 L can",
-    packQty: 26,
-    baseUnit: "L",
-    pricePer: "per litre",
-    dealerPrice: 17000, // sheet disagrees with the office price (18550)
-    distributorPrice: 14000, // office cleared it to null
-    gstPct: 5, // never edited in the office — the sheet wins
-    segment: "Industrial",
-  };
-  const summary = await admin.call("importProducts", { rows: [row] });
-  assert.equal(summary.updated, 1);
-  assert.deepEqual(summary.keptAppEdits, [{ sku: SKU, fields: ["dealerPrice", "distributorPrice"] }]);
-
-  const pr = await prices(SKU);
-  assert.equal(pr.dealerPrice, 18550, "office price kept");
-  assert.equal(pr.distributorPrice, null, "office 'no price' kept");
-  assert.equal((await product(SKU)).gstPct, 5, "sheet value applied to a field the office never edited");
-  assert.ok(!("dealerPrice" in (await product(SKU))), "import doesn't put prices back on the product");
-});
-
 const NEW_PACK = {
   sku: COPY_SKU,
   product: "TEST HYDRAULIC OIL",

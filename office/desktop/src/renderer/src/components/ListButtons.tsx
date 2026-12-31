@@ -26,7 +26,7 @@ export function ListButtons<T extends string>({ value, onChange, options, label 
     <div
       role="tablist"
       aria-label={label}
-      className={clsx("grid gap-3", options.length === 2 ? "grid-cols-2" : "grid-cols-3")}
+      className={clsx("grid gap-3", options.length === 2 ? "grid-cols-2" : options.length === 4 ? "grid-cols-4" : "grid-cols-3")}
       onKeyDown={(e) => {
         if (e.key === "ArrowRight") move(1);
         else if (e.key === "ArrowLeft") move(-1);
@@ -48,15 +48,18 @@ export function ListButtons<T extends string>({ value, onChange, options, label 
             )}
           >
             <span className={clsx("flex size-9 shrink-0 items-center justify-center rounded-control [&_svg]:size-5", on ? "bg-white/15" : "bg-surface-alt text-ink-muted")}>{o.icon}</span>
+            {/* The alert sits beside the name, so the detail line keeps the full width. */}
             <span className="min-w-0 flex-1">
-              <span className="block text-title font-semibold">{o.label}</span>
-              <span className={clsx("block text-label", on ? "text-white/80" : "text-ink-muted")}>{o.detail}</span>
-            </span>
-            {o.alert && o.alert.count > 0 ? (
-              <span className={clsx("num shrink-0 rounded-full px-2 py-0.5 text-caption font-semibold", on ? "bg-white text-accent" : "bg-warning-soft text-warning")}>
-                {o.alert.count} {o.alert.label}
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span className="text-title font-semibold">{o.label}</span>
+                {o.alert && o.alert.count > 0 ? (
+                  <span className={clsx("num shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-caption font-semibold", on ? "bg-white text-accent" : "bg-warning-soft text-warning")}>
+                    {o.alert.count} {o.alert.label}
+                  </span>
+                ) : null}
               </span>
-            ) : null}
+              <span className={clsx("block text-label leading-snug", on ? "text-white/80" : "text-ink-muted")}>{o.detail}</span>
+            </span>
           </button>
         );
       })}

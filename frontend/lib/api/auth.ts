@@ -13,7 +13,7 @@ export async function requestPasswordReset(email: string): Promise<void> {
     await callable({ email, continueUrl: `${window.location.origin}/login` });
   } catch (error) {
     if (error instanceof FunctionsError) {
-      if (error.code === "internal") throw new Error("Couldn't reach the server. Please try again.");
+      if (error.code === "functions/internal") throw new Error("Couldn't reach the server. Please try again.");
       throw new Error(error.message.replace(/\s*\[\d{3}\]$/, ""));
     }
     throw new Error("Couldn't reach the server. Please try again.");

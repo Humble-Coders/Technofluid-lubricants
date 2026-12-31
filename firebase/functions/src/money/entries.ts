@@ -1,7 +1,7 @@
 import * as admin from "firebase-admin";
 import {onCall} from "../logging/log";
 import {FieldValue} from "firebase-admin/firestore";
-import {HttpsError} from "firebase-functions/v2/https";
+import {HttpsError, type CallableRequest} from "firebase-functions/v2/https";
 
 import {requireRole} from "../auth/requireRole";
 import {requireRight} from "../auth/rights";
@@ -377,7 +377,8 @@ export const reverseMoneyEntry = onCall({region: "us-central1"}, async (request)
 });
 
 /** "Retry" on an entry that couldn't be saved to the books: back to PENDING. */
-export const retryMoneyEntrySync = onCall({region: "us-central1"}, async (request) => {
+/** Called by retrySync (kind decides which); the four retry functions were merged (30 Dec 2026). */
+export async function retryMoneyEntry(request: CallableRequest) {
   await requireRight(request, "money");
   const entryId = text(request.data?.entryId, "entryId", 80);
   const db = admin.firestore();
@@ -389,7 +390,7 @@ export const retryMoneyEntrySync = onCall({region: "us-central1"}, async (reques
     tx.update(ref, {syncStatus: "PENDING", syncAttempts: 0, hlSyncError: null, updatedAt: FieldValue.serverTimestamp()});
     return {entryId, syncStatus: "PENDING"};
   });
-});
+}
 
 /**
  * Money between companies (Admin): cash / bank of one company into cash / bank of

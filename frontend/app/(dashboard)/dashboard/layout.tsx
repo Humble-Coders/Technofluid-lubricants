@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 
-import { AdminShell } from "@/components/layout/AdminShell";
+import { OfficeAppNotice } from "@/components/layout/OfficeAppNotice";
 import { SalespersonShell } from "@/components/layout/SalespersonShell";
 import { DistributorShell } from "@/components/layout/DistributorShell";
 import { useAuth } from "@/lib/useAuth";
@@ -52,13 +52,14 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     );
   }
 
-  if (userData.role === USER_ROLES.ADMIN) {
-    return <AdminShell>{children}</AdminShell>;
-  }
-
   if (userData.role === USER_ROLES.DISTRIBUTOR) {
     return <DistributorShell>{children}</DistributorShell>;
   }
 
-  return <SalespersonShell>{children}</SalespersonShell>;
+  if (userData.role === USER_ROLES.SALESPERSON) {
+    return <SalespersonShell>{children}</SalespersonShell>;
+  }
+
+  // Admin, Accounts, Stock & Production: their work is in the office app (30 Dec 2026).
+  return <OfficeAppNotice />;
 }

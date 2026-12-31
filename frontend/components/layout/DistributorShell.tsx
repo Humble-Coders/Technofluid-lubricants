@@ -15,6 +15,7 @@ const titleMap: Record<string, string> = {
   "/distributor/rate-list": "Rate List",
   "/distributor/dealer-orders": "Dealer Orders",
   "/distributor/dealers": "My Dealers",
+  "/distributor/enquiries": "Enquiries",
 };
 
 export function DistributorShell({ children }: { children: ReactNode }) {

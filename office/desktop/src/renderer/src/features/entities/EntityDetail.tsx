@@ -5,6 +5,7 @@ import { useNavigate } from "react-router";
 import { formatINR, GST_STATES, indiaDate } from "@technofluid/core";
 import { Badge, Banner, Button, Detail, Details, Dialog, Field, IconButton, Input, LoadingState, Menu, Section, Select, SidePanel, Spinner, Table, Tabs, Td, Th, Tr } from "@/components/ui";
 import { useStaff } from "@/features/auth/session";
+import { MatchPaymentsDialog } from "./MatchPaymentsDialog";
 import { useEntities, useEntityHistory, useEntityStatement } from "@/hooks/useEntities";
 import { useMoneyEntry, useRegisters } from "@/hooks/useMoney";
 import { CorrectionDialog, MoneyEntryForm } from "@/features/money/MoneyForms";
@@ -70,13 +71,15 @@ export function EntityDetail({
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const { role } = useStaff();
+  const { role, access } = useStaff();
   const isAdmin = role === "admin";
   const navigate = useNavigate();
   const [tab, setTab] = useState<"statement" | "history">("statement");
   const [archiving, setArchiving] = useState(false);
   const [linking, setLinking] = useState(false);
   const [paying, setPaying] = useState(false);
+  const [matching, setMatching] = useState(false);
+  const canMatch = e.syncStatus === "SYNCED" && !e.isWalkIn && (access.isAdmin || access.rights.has("money"));
   const [correcting, setCorrecting] = useState(false);
   // After a payment or correction, refresh the balance only once it's in the books.
   const [lastSaved, setLastSaved] = useState<string | null>(null);
@@ -172,10 +175,16 @@ export function EntityDetail({
                 Record payment
               </Button>
             ) : null}
+            {canMatch ? (
+              <Button onClick={() => setMatching(true)} icon={<Link2 />}>
+                Match payments
+              </Button>
+            ) : null}
             <Button onClick={onEdit} icon={<Pencil />}>
               Edit
             </Button>
           </div>
+          {matching ? <MatchPaymentsDialog entityId={e.id} name={e.name} onClose={() => setMatching(false)} onChanged={onChanged} /> : null}
         </Section>
 
         <Section title="Details">

@@ -69,7 +69,14 @@ export default function Header() {
           })}
         </ul>
 
-        <div className="hidden md:block">
+        <div className="hidden items-center gap-3 md:flex">
+          <Link
+            href="/login"
+            style={{ ["--login-accent" as string]: BRAND.orange }}
+            className="inline-block rounded-lg border border-border px-4 py-2 text-[13px] font-semibold text-textPrimary transition-all duration-200 hover:scale-105 hover:[border-color:var(--login-accent)] hover:[color:var(--login-accent)]"
+          >
+            Login
+          </Link>
           <Link
             href="/contact"
             style={
@@ -130,11 +137,18 @@ export default function Header() {
                 );
               })}
             </ul>
-            <div className="px-4 pb-5 pt-2">
+            <div className="flex gap-3 px-4 pb-5 pt-2">
+              <Link
+                href="/login"
+                className="block flex-1 rounded-xl border border-border py-3 text-center text-[14px] font-semibold text-textPrimary"
+                onClick={() => setMenuOpen(false)}
+              >
+                Login
+              </Link>
               <Link
                 href="/contact"
                 style={{ backgroundColor: BRAND.orange }}
-                className="block rounded-xl py-3 text-center text-[14px] font-semibold text-white shadow-sm"
+                className="block flex-1 rounded-xl py-3 text-center text-[14px] font-semibold text-white shadow-sm"
                 onClick={() => setMenuOpen(false)}
               >
                 Enquire

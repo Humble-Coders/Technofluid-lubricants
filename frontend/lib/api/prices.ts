@@ -32,7 +32,7 @@ export async function getMyPrices(distributorId?: string): Promise<MyPrices> {
     const { data } = await httpsCallable<{ distributorId?: string }, MyPrices>(functions, "getMyPrices")(distributorId ? { distributorId } : {});
     return data;
   } catch (error) {
-    if (error instanceof FunctionsError && error.code === "permission-denied") throw new Error("Prices aren't shown for your login.");
+    if (error instanceof FunctionsError && error.code === "functions/permission-denied") throw new Error("Prices aren't shown for your login.");
     throw new Error("Couldn't load prices. Please try again.");
   }
 }

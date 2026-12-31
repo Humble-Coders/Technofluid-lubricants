@@ -89,6 +89,17 @@ const navItems: SidebarItem[] = [
     ),
   },
   {
+    href: "/distributor/enquiries",
+    label: "Enquiries",
+    icon: (
+      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        <path d="M8 9h8" />
+        <path d="M8 13h5" />
+      </svg>
+    ),
+  },
+  {
     href: "/distributor/rate-list",
     label: "Rate List",
     icon: (

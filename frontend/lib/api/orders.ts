@@ -22,8 +22,8 @@ type PlaceResponse = { orderId: string; totalPaise: number; alreadyDone: boolean
 /** The server's own words (they're written for people), or a plain fallback. */
 function orderError(error: unknown): Error {
   if (error instanceof FunctionsError) {
-    if (error.code === "unauthenticated") return new Error("Please sign in again.");
-    if (error.code === "internal" || error.code === "unavailable") return new Error("Couldn't reach the server. Please try again.");
+    if (error.code === "functions/unauthenticated") return new Error("Please sign in again.");
+    if (error.code === "functions/internal" || error.code === "functions/unavailable") return new Error("Couldn't reach the server. Please try again.");
     return new Error(error.message.replace(/\s*\[\d{3}\]$/, ""));
   }
   return error instanceof Error ? error : new Error("Something went wrong. Please try again.");

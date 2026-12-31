@@ -365,7 +365,7 @@ describe("cancelling", () => {
     await accounts.call("cancelPurchase", { requestId: rid(), purchaseId: r.purchaseId, reason: "Duplicate of a paper bill" });
     assert.equal((await get("purchases", r.purchaseId)).cancelSyncStatus, null);
     await control({});
-    assert.equal((await accounts.call("retryPurchaseSync", { purchaseId: r.purchaseId })).retrying, "bill");
+    assert.equal((await accounts.call("retrySync", { kind: "purchase", purchaseId: r.purchaseId })).retrying, "bill");
     const p = await status("purchases", r.purchaseId, "SYNCED", "cancelSyncStatus");
     assert.equal(p.syncStatus, "SYNCED");
     assert.ok(await txn(`purchase_${r.purchaseId}:payout_0`)); // the cash paid stays in the books

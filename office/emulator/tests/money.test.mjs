@@ -363,7 +363,7 @@ describe("posting routes", () => {
       } finally {
         await control({});
       }
-      await accounts.call("retryMoneyEntrySync", { entryId: mirrorId });
+      await accounts.call("retrySync", { kind: "money", entryId: mirrorId });
       const m = await status("moneyEntries", mirrorId, "SYNCED");
       assert.equal(model.isCancelled(await get("moneyEntries", orig), m.syncStatus), true);
       assert.equal(model.isCancelled(m), true);

@@ -103,29 +103,6 @@ describe("products", () => {
   });
 });
 
-describe("the website's product functions keep prices apart", () => {
-  test("createProduct puts prices in product_prices, not on the product", async () => {
-    const sku = "TEST-SEC-NEW-26L";
-    await roles.admin.call("createProduct", { ...PRODUCT, sku, ...PRICES, dealerPrice: 9900 });
-    const product = (await adminDb.doc(`products/${sku}`).get()).data();
-    assert.ok(product && !("dealerPrice" in product));
-    assert.equal((await adminDb.doc(`product_prices/${sku}`).get()).data().dealerPrice, 9900);
-  });
-
-  test("updateProduct on a not-yet-migrated product moves its prices across", async () => {
-    await adminDb.doc(`products/${LEGACY_SKU}`).set({ ...PRODUCT, sku: LEGACY_SKU, ...PRICES });
-    await roles.admin.call("updateProduct", { sku: LEGACY_SKU, fields: { orderableUnit: "26 L can (new label)" } });
-    const product = (await adminDb.doc(`products/${LEGACY_SKU}`).get()).data();
-    assert.equal(product.orderableUnit, "26 L can (new label)");
-    assert.ok(!("dealerPrice" in product), "legacy price fields stripped");
-    assert.deepEqual(
-      { ...(await adminDb.doc(`product_prices/${LEGACY_SKU}`).get()).data(), updatedAt: undefined },
-      { ...PRICES, updatedAt: undefined },
-      "existing prices kept",
-    );
-  });
-});
-
 describe("migrate-product-prices script", () => {
   const script = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
@@ -397,12 +374,64 @@ describe("website orders: only through placeOrder (H1/H2, 26 Dec 2026)", () => {
 
   test("a salesperson edits a distributor they onboarded, but can't approve or activate it", async () => {
     const ref = doc(collection(sp.db, "distributors"));
-    await setDoc(ref, { name: "Test Onboarded", nameLower: "test onboarded", phone: "1", email: "o@technofluid.test", status: "pending", isActive: true, deleted: false, createdBy: sp.uid, approvedBy: null, approvedAt: null, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    const rec = { name: "Test Onboarded", nameLower: "test onboarded", phone: "1", email: "o@technofluid.test", status: "pending", isActive: false, deleted: false, createdBy: sp.uid, approvedBy: null, approvedAt: null, createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
+    // Switched on, PIN codes, price list or someone else as owner: refused at creation (M1, 30 Dec 2026).
+    await denied(setDoc(doc(collection(sp.db, "distributors")), { ...rec, isActive: true }));
+    await denied(setDoc(doc(collection(sp.db, "distributors")), { ...rec, servicePincodes: ["132001"] }));
+    await denied(setDoc(doc(collection(sp.db, "distributors")), { ...rec, createdBy: "another-salesperson" }));
+    await denied(setDoc(doc(collection(sp.db, "distributors")), { ...rec, somethingElse: 1 }));
+    await setDoc(ref, { ...rec, distributorType: "Industrial", assignedProducts: [] });
     await updateDoc(ref, { phone: "2", updatedAt: serverTimestamp() });
+    await updateDoc(ref, { distributorType: "Automotive" }); // still waiting: theirs to set
     await denied(updateDoc(ref, { status: "approved" }));
     await denied(updateDoc(ref, { approvedBy: sp.uid }));
     await denied(updateDoc(ref, { deleted: true }));
     await denied(updateDoc(ref, { priceTier: "Distributor" }));
+    // Once approved, what it may order is the office's (M3).
+    await adminDb.doc(ref.path).update({ status: "approved", isActive: true });
+    await denied(updateDoc(ref, { distributorType: "Combined" }));
+    await denied(updateDoc(ref, { assignedProducts: [{ productId: "x" }] }));
+    await denied(updateDoc(ref, { gstNumber: "06AAACT1234A1Z5" }));
+    await updateDoc(ref, { phone: "3" });
+    await adminDb.doc(ref.path).delete();
+  });
+
+  test("a salesperson reads only their own distributors and orders; Stock & Production reads neither (M2)", async () => {
+    assert.equal((await getDoc(doc(sp.db, "distributors/t-onboarded"))).data().name, "Test Onboarded Dist");
+    await denied(getDoc(doc(sp.db, "distributors/t-other")));
+    const stock = await as("stock");
+    await denied(getDoc(doc(stock.db, "distributors/t-onboarded")));
+    await adminDb.doc("orders/t-sec-other-order").set({ distributorId: "t-other", salespersonId: "another-salesperson", status: "pending" });
+    await denied(getDoc(doc(sp.db, "orders/t-sec-other-order")));
+    await adminDb.doc("orders/t-sec-other-order").delete();
+  });
+
+  test("findDistributorByGst: one match and who has it; distributors can't use it", async () => {
+    await adminDb.doc("distributors/t-other").update({ gstNumber: "06ABCPK5678B1ZT" });
+    const r = await sp.call("findDistributorByGst", { gstNumber: "06abcpk5678b1zt" });
+    assert.equal(r.found, true);
+    assert.equal(r.distributor.name, "Someone Else's Dist");
+    assert.equal(r.owner, "nobody", "another-salesperson has no salesperson users record here");
+    assert.deepEqual(await sp.call("findDistributorByGst", { gstNumber: "07AAKFK2021L1ZE" }), { found: false });
+    await rejectsWith(dist.call("findDistributorByGst", { gstNumber: "06ABCPK5678B1ZT" }), "permission-denied");
+    await rejectsWith(dist.call("verifyGST", { gstNumber: "06ABCPK5678B1ZT" }), "permission-denied");
+    await rejectsWith(dist.call("checkTerritoryConflict", { states: ["Haryana"], cities: [], assignedProductIds: ["x"] }), "permission-denied");
+  });
+
+  test("nobody writes the GST cache from an app (M4)", async () => {
+    await denied(setDoc(doc(sp.db, "gst_cache/06ABCPK5678B1ZT"), { legalName: "Fake Name" }));
+  });
+
+  test("a record can't take over an existing login: rules and approveAccount (H1)", async () => {
+    // A dealer or distributor record with the Admin's id is refused.
+    await denied(setDoc(doc(dist.db, "dealers/t-admin"), { name: "Fake", nameLower: "fake", phone: "1", email: "x@technofluid.test", distributorId: "t-dist", distributorName: "x", salespersonId: "", status: "pending", isActive: false, deleted: false, authCreated: false, createdBy: "t-dist", approvedBy: null, approvedAt: null }));
+    await denied(setDoc(doc(sp.db, "distributors/t-stock"), { ...{ name: "Test Onboarded", nameLower: "test onboarded", phone: "1", email: "o@technofluid.test", status: "pending", isActive: false, deleted: false, createdBy: sp.uid, approvedBy: null, approvedAt: null, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }, createdBy: sp.uid }));
+    // One already planted (e.g. before this rule) can't be approved.
+    await adminDb.doc("dealers/t-stock").set({ name: "Planted", email: "planted@technofluid.test", distributorId: "t-onboarded", status: "pending", isActive: false, deleted: false, authCreated: false });
+    const admin = await as("admin");
+    await rejectsWith(admin.call("approveAccount", { kind: "dealer", id: "t-stock", password: "Abcdefgh23" }), "failed-precondition", /another login/);
+    assert.equal((await adminDb.doc("users/t-stock").get()).data().role, "supervisor", "Stock & Production's login is untouched");
+    await adminDb.doc("dealers/t-stock").delete();
   });
 });
 

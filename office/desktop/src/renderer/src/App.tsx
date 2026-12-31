@@ -1,3 +1,4 @@
+import { EnquiriesScreen } from "@/features/enquiries/EnquiriesScreen";
 import { createHashRouter, Navigate, Outlet, RouterProvider, useLocation } from "react-router";
 import { AppShell } from "@/components/layout/AppShell";
 import { ScreenError } from "@/components/ScreenError";
@@ -62,6 +63,7 @@ const router = createHashRouter([
           { path: "orders", element: <OrdersScreen /> },
           { path: "website-accounts", element: <WebsiteAccountsScreen /> },
           { path: "field", element: <FieldScreen /> },
+          { path: "enquiries", element: <EnquiriesScreen /> },
           { path: "payments", element: <MoneyScreen /> },
           { path: "payments/registers/:registerId", element: <RegisterHistory /> },
           { path: "stock", element: <StockScreen /> },

@@ -261,7 +261,18 @@ export interface HlClient {
    */
   setBooksLock(p: {lockedThrough: string}): Promise<HlBooksLock>;
   /** A customer's money on account and open bills (GET /customers/{id}/credits — bill matching). */
-  getCustomerCredits(customerId: string): Promise<{availableCredit: string; openInvoices: {id: string; invoiceNumber: string | null; outstanding: string}[]}>;
+  getCustomerCredits(customerId: string): Promise<{availableCredit: string; sources: HlCreditSource[]; openInvoices: {id: string; invoiceNumber: string | null; outstanding: string; date: string | null}[]}>;
+  /**
+   * The supplier side for a party kept as a customer (netting, GET /customers/{id}/payable-credits):
+   * payouts to them with money left, and their open supplier bills.
+   */
+  getPayableCredits(customerId: string): Promise<{availableCredit: string; sources: HlCreditSource[]; openBills: {id: string; billNumber: string | null; outstanding: string; date: string | null}[]}>;
+  /** Matches payouts to a party's supplier bills (POST /customers/{id}/bill-allocations). Same contract as allocateCustomerCredit. */
+  allocateBillCredit(p: {customerId: string; sourceTransactionId: string; allocations: {billId: string; amountPaise: number}[]; date: string; sourceId: string; actorRef: string; note?: string}): Promise<{batchId: string; idempotent: boolean}>;
+  /** Undoes one match (…/allocations/remove or …/bill-allocations/remove), with a reason. Idempotent on (appId, sourceId). */
+  removeAllocation(p: {customerId: string; side: "invoices" | "bills"; sourceTransactionId: string; docId: string; reason: string; date: string; sourceId: string; actorRef: string}): Promise<void>;
+  /** Matching history, newest first (GET …/allocations or …/bill-allocations). */
+  listAllocations(customerId: string, side: "invoices" | "bills"): Promise<HlAllocationEvent[]>;
   /**
    * Matches money already on a customer's account to their bills (POST
    * /customers/{id}/allocations, Tally "Agst Ref"). No ledger posting. All-or-nothing;
@@ -270,6 +281,25 @@ export interface HlClient {
   allocateCustomerCredit(p: {customerId: string; sourceTransactionId: string; allocations: {invoiceId: string; amountPaise: number}[]; date: string; sourceId: string; actorRef: string; note?: string}): Promise<{batchId: string; idempotent: boolean}>;
   /** Group reports over 2–20 companies (GET /group/reports/…), a column per company. */
   getGroupReport(p: {kind: HlGroupReportKind; hlCompanyIds: string[]; from?: string; to?: string; date?: string}): Promise<HlGroupReport>;
+}
+
+/** Money on a party's account that still has some left to match (a payment, advance, opening credit…). */
+export interface HlCreditSource {
+  transactionId: string;
+  date: string | null;
+  postingType: string;
+  amount: string;
+  unallocated: string;
+}
+
+/** One match or undo in a party's matching history. */
+export interface HlAllocationEvent {
+  action: "ALLOCATE" | "REMOVE";
+  date: string | null;
+  sourceTransactionId: string | null;
+  lines: {docId: string; docNumber: string | null; amount: string}[];
+  reason: string | null;
+  actorRef: string | null;
 }
 
 export interface HlCompanySummary {
@@ -429,6 +459,10 @@ export class NotConnectedHlClient implements HlClient {
   getPayableBills = () => this.fail();
   cancelSupplierBill = () => this.fail();
   allocateCustomerCredit = () => this.fail();
+  getPayableCredits = () => this.fail();
+  allocateBillCredit = () => this.fail();
+  removeAllocation = () => this.fail();
+  listAllocations = () => this.fail();
   forCompany = (hlCompanyId: string | null) => new NotConnectedHlClient(hlCompanyId);
 }
 

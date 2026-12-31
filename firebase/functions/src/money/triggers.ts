@@ -35,7 +35,7 @@ export const onMoneyEntryWritten = onDocumentWritten(opts("moneyEntries/{entryId
   await syncMoneyEntry(admin.firestore(), getHlClient(), event.params.entryId, {fromTrigger: true});
 });
 
-/** Every 10 minutes: entities → registers → categories → money entries still waiting. */
-export const reconcileLedgerSync = onSchedule({schedule: "every 10 minutes", region: "asia-south1", secrets: HL_SECRETS}, async () => {
+/** Every 30 minutes (was 10; Sharnya, 30 Dec 2026, to cut cost): entities → registers → categories → money entries still waiting. */
+export const reconcileLedgerSync = onSchedule({schedule: "every 30 minutes", region: "asia-south1", secrets: HL_SECRETS}, async () => {
   logger.info("Ledger reconcile", await reconcileLedgerOnce(admin.firestore(), getHlClient()));
 });
