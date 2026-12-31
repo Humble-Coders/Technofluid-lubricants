@@ -220,7 +220,16 @@ export function DistributorForm({
                 <Badge tone={lookup.match.source === "database" ? "success" : "brand"}>{lookup.match.source === "database" ? "Found in Database" : "Verified via GST Registry"}</Badge>
                 <button
                   type="button"
-                  onClick={() => onChange({ ...form, details: { ...form.details, name: titleCase(lookup.match!.name) }, linkedFirmId: lookup.match!.gstin })}
+                  onClick={() => {
+                    // Name, address and (when the address has one) PIN code from the GST record (31 Dec 2026).
+                    const m = lookup.match!;
+                    const pin = m.address?.match(/\b[1-9]\d{5}\b/)?.[0];
+                    onChange({
+                      ...form,
+                      details: { ...form.details, name: titleCase(m.name), ...(m.address ? { address: m.address.slice(0, 300) } : {}), ...(pin ? { pincode: pin } : {}) },
+                      linkedFirmId: m.gstin,
+                    });
+                  }}
                   className="ml-auto inline-flex h-7 items-center gap-1.5 rounded-control bg-accent px-2.5 text-label font-medium text-white hover:bg-accent-hover disabled:opacity-60"
                   disabled={form.linkedFirmId === lookup.match.gstin}
                 >

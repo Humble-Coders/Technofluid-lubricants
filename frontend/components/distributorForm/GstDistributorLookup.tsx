@@ -40,6 +40,8 @@ type GstDistributorLookupProps = {
   onLinkedFirmIdChange?: (id: string | null) => void;
   onAutoFillState?: (state: string) => void;
   onAutoFillCity?: (city: string) => void;
+  /** Gets the PIN code when the chosen address has one (31 Dec 2026). */
+  onAutoFillPincode?: (pincode: string) => void;
   gstError?: string;
   nameError?: string;
   addressError?: string;
@@ -63,6 +65,7 @@ export function GstDistributorLookup({
   onLinkedFirmIdChange,
   onAutoFillState,
   onAutoFillCity,
+  onAutoFillPincode,
   gstError,
   nameError,
   addressError,
@@ -185,7 +188,11 @@ export function GstDistributorLookup({
   const handleUseFirm = () => {
     if (!matchedFirm) return;
     onNameChange(toTitleCase(matchedFirm.name));
-    if (autoFillAddress && matchedFirm.address) onAddressChange(matchedFirm.address);
+    if (autoFillAddress && matchedFirm.address) {
+      onAddressChange(matchedFirm.address);
+      const pin = matchedFirm.address.match(/\b[1-9]\d{5}\b/)?.[0];
+      if (pin) onAutoFillPincode?.(pin);
+    }
     onLinkedFirmIdChange?.(gstNumber.trim().toUpperCase());
     setFirmLinked(true);
   };
