@@ -65,8 +65,10 @@ export function CompanyPanel({ company: c, companies, onClose, onNewYear }: { co
               icon: <Trash2 />,
               onSelect: () => setDeleting(true),
               danger: true,
-              disabled: !owns || Boolean(info && info.transactionCount > 0),
-              hint: !owns ? NOT_OWNER : info && info.transactionCount > 0 ? "It has entries. Archive it instead" : undefined,
+              // An Admin may delete any empty company (31 Dec 2026); one the app doesn't own
+              // leaves its empty books in Humble Ledger for the owner to clear.
+              disabled: Boolean(info && info.transactionCount > 0),
+              hint: info && info.transactionCount > 0 ? "It has entries. Archive it instead" : undefined,
             },
           ]}
         />
@@ -144,7 +146,7 @@ export function CompanyPanel({ company: c, companies, onClose, onNewYear }: { co
       {closing ? <CloseYearDialog company={c} onClose={() => setClosing(false)} onDone={() => void load()} /> : null}
       {editing ? <EditCompanyDialog company={c} onClose={() => setEditing(false)} /> : null}
       {archiving ? <ArchiveDialog company={c} onClose={() => setArchiving(false)} /> : null}
-      {deleting ? <DeleteDialog company={c} onClose={() => setDeleting(false)} onDeleted={onClose} /> : null}
+      {deleting ? <DeleteDialog company={c} owns={owns} onClose={() => setDeleting(false)} onDeleted={onClose} /> : null}
     </SidePanel>
   );
 }
@@ -313,7 +315,7 @@ function ArchiveDialog({ company: c, onClose }: { company: CompanyRow; onClose: 
 }
 
 /** Delete a company made by mistake — only one with no entries; can't be undone. */
-function DeleteDialog({ company: c, onClose, onDeleted }: { company: CompanyRow; onClose: () => void; onDeleted: () => void }) {
+function DeleteDialog({ company: c, owns, onClose, onDeleted }: { company: CompanyRow; owns: boolean; onClose: () => void; onDeleted: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
@@ -348,7 +350,15 @@ function DeleteDialog({ company: c, onClose, onDeleted }: { company: CompanyRow;
       }
     >
       <p className="text-body text-ink">
-        This removes <strong>{c.name}</strong> ({companyPeriod(c)}) from Humble Ledger and the app, with its own cash and bank accounts. It can't be undone.
+        {owns ? (
+          <>
+            This removes <strong>{c.name}</strong> ({companyPeriod(c)}) from Humble Ledger and the app, with its own cash and bank accounts. It can't be undone.
+          </>
+        ) : (
+          <>
+            This removes <strong>{c.name}</strong> ({companyPeriod(c)}) from the app, with its own cash and bank accounts. Its empty books stay in Humble Ledger, where only its owner can delete them.
+          </>
+        )}
       </p>
       <p className="text-label text-ink-muted">Only a company with no entries can be deleted. One that has been used can be archived instead (hidden and read-only).</p>
       <Field label='Type "delete" to confirm' htmlFor="co-del">

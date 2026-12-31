@@ -50,7 +50,8 @@ export function DistributorIdentitySection({
         onLinkedFirmIdChange={onLinkedFirmIdChange}
         onAutoFillState={onAutoFillState}
         onAutoFillCity={onAutoFillCity}
-        autoFillAddress={false}
+        autoFillAddress
+        onAutoFillPincode={detailsDisabled ? undefined : onPincodeChange}
         gstError={errors.gstNumber}
         nameError={errors.firmName}
         addressError={errors.address}

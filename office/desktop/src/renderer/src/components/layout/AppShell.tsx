@@ -1,3 +1,4 @@
+import { logError } from "@/lib/log";
 import clsx from "clsx";
 import { useWebsiteWaiting } from "@/features/approvals/WebsiteApprovals";
 import { ChevronsUpDown, Download, FlaskConical, LogOut, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, WifiOff } from "lucide-react";
@@ -60,6 +61,14 @@ function Shell() {
     const t = window.setInterval(() => void checkInDevice(who), 5 * 60_000);
     return () => window.clearInterval(t);
   }, [user.uid, profile.name, role]);
+  // Crashes of the app's background process since last time go to clientLogs with the other
+  // app errors, so the daily error email sees them (31 Dec 2026).
+  useEffect(() => {
+    void window.office
+      ?.takeCrashReports?.()
+      .then((list) => list.forEach((c) => logError("Background process crash", new Error(c.message), { at: c.at, detail: c.detail })))
+      .catch(() => undefined);
+  }, [user.uid]);
   const { companyId, company } = useCompany();
   const { pathname } = useLocation();
   const navigate = useNavigate();

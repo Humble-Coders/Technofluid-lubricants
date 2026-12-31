@@ -7,7 +7,7 @@ import type { AppInfo } from "../shared/ipc";
 import { registerCsv } from "./csv";
 import { registerInvoicePdf, stopInvoicePdf } from "./hbe/invoices";
 import { startUpdates } from "./updater";
-import { installMainLogging } from "./log";
+import { installMainLogging, takePendingCrashes } from "./log";
 
 /**
  * Electron main process. Deliberately small: it owns the window and a short list of
@@ -180,6 +180,7 @@ function installId(): string {
 // ─── What the screens may ask for ────────────────────────────────────────────────
 
 function registerIpc(): void {
+  ipcMain.handle("log:takeCrashes", () => takePendingCrashes());
   ipcMain.handle("app:info", (): AppInfo => ({
     name: app.getName(),
     version: app.getVersion(),

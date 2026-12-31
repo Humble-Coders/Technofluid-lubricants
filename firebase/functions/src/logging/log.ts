@@ -1,3 +1,4 @@
+import * as admin from "firebase-admin";
 import {logger} from "firebase-functions/v2";
 import {onDocumentWritten as baseOnDocumentWritten} from "firebase-functions/v2/firestore";
 import {HttpsError, onCall as baseOnCall} from "firebase-functions/v2/https";
@@ -66,6 +67,26 @@ function errorInfo(e: unknown): Record<string, unknown> {
 type AnyOnCall = (...args: unknown[]) => unknown;
 
 /**
+ * A server crash (not a refusal) is also kept in Firestore `serverErrors` for 30 days, so the
+ * hourly errorDigest can email it (31 Dec 2026). Never throws: logging must not break a call.
+ */
+export async function recordServerError(fn: string, kind: string, e: unknown): Promise<void> {
+  try {
+    const info = errorInfo(e);
+    await admin.firestore().collection("serverErrors").add({
+      fn,
+      kind,
+      message: String(info.message ?? "").slice(0, 1000),
+      stack: typeof info.stack === "string" ? info.stack.slice(0, 4000) : null,
+      at: new Date(),
+      expireAt: new Date(Date.now() + 30 * 86_400_000),
+    });
+  } catch (err) {
+    logger.warn("Couldn't keep the server error for the digest", {error: String(err)});
+  }
+}
+
+/**
  * `onCall` with logging: a drop-in for firebase-functions' own (same options, same
  * handler). Every function file imports it from here instead.
  */
@@ -82,7 +103,10 @@ export const onCall: typeof baseOnCall = ((optsOrHandler: unknown, maybeHandler?
       const info = errorInfo(e);
       const entry = {kind: "activity", ...who, ms: Date.now() - started, input: redact(request.data), error: info};
       if (REFUSALS.has(String(info.code))) logger.warn(`${who.fn} refused: ${String(info.message)}`, entry);
-      else logger.error(`${who.fn} failed: ${String(info.message)}`, entry);
+      else {
+        logger.error(`${who.fn} failed: ${String(info.message)}`, entry);
+        await recordServerError(who.fn, "call", e);
+      }
       throw e;
     }
   };
@@ -101,6 +125,7 @@ export const onDocumentWritten: typeof baseOnDocumentWritten = ((opts: unknown, 
       return result;
     } catch (e) {
       logger.error(`${base.fn} failed: ${e instanceof Error ? e.message : String(e)}`, {...base, ms: Date.now() - started, error: errorInfo(e)});
+      await recordServerError(base.fn, "trigger", e);
       throw e;
     }
   };
@@ -117,6 +142,7 @@ export const onSchedule: typeof baseOnSchedule = ((opts: unknown, handler: AnyOn
       logger.info(`${base.fn} ran`, {...base, ms: Date.now() - started});
     } catch (e) {
       logger.error(`${base.fn} failed: ${e instanceof Error ? e.message : String(e)}`, {...base, ms: Date.now() - started, error: errorInfo(e)});
+      await recordServerError(base.fn, "schedule", e);
       throw e;
     }
   };

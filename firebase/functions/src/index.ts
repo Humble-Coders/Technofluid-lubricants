@@ -52,6 +52,8 @@ export { cancelEInvoice, generateEInvoice, saveEInvoiceSettings } from "./einvoi
 export { submitAreaEnquiry } from "./enquiries/submitAreaEnquiry";
 export { getOpenItems, matchPayments, unmatchPayment } from "./money/matching";
 export { findDistributorByGst } from "./distributors/findDistributorByGst";
+export { errorDigest } from "./monitoring/errorDigest";
+export { logClientError } from "./monitoring/logClientError";
 export { cancelSale } from "./sales/cancelSale";
 export { onSaleWritten } from "./sales/triggers";
 export { createPurchase } from "./purchases/createPurchase";

@@ -68,4 +68,6 @@ export interface OfficeBridge {
   onUpdate(listener: (event: UpdateEvent) => void): () => void;
   /** Download the offered update, install it now (restart), or open the download page. */
   update(action: UpdateAction): Promise<void>;
+  /** Background-process crashes since the last call, to report (the list is then emptied). */
+  takeCrashReports(): Promise<{ at: string; message: string; detail: string }[]>;
 }
