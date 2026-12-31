@@ -579,6 +579,19 @@ describe("Deleting a company made by mistake", () => {
     await rejectsWith(admin.call("deleteCompany", { companyId: used }), "invalid-argument", /archive it instead/);
     assert.notEqual((await company(used)).deleted, true);
   });
+
+  test("one the app doesn't own (made in Humble Ledger) goes from the app if empty; its books stay (31 Dec 2026)", async () => {
+    const theirs = (await admin.call("createCompany", { name: "Made in HL", requestId: rid() })).companyId;
+    // As if the owner made it in Humble Ledger: the app is only its accountant.
+    await adminDb.doc(`_fakeHl/registry/companies/${theirs}`).set({ appRole: "ACCOUNTANT" }, { merge: true });
+    await adminDb.doc(`companies/${theirs}`).set({ hlRole: "ACCOUNTANT" }, { merge: true });
+    const r = await admin.call("deleteCompany", { companyId: theirs });
+    assert.equal(r.keptInLedger, true);
+    assert.equal((await company(theirs)).deleted, true);
+    assert.equal((await adminDb.doc(`_fakeHl/registry/companies/${theirs}`).get()).exists, true, "its empty books stay for the owner");
+    await admin.call("refreshCompaniesList", {});
+    assert.equal((await company(theirs)).deleted, true, "refreshing doesn't bring it back");
+  });
 });
 
 describe("Our record of the computers using the app", () => {

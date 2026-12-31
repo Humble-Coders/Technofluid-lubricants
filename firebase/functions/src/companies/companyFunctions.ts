@@ -341,16 +341,23 @@ export const deleteCompany = onCall(OPTS, async (request) => {
       const used = await db.collection(col).where("companyId", "==", company.id).limit(1).get();
       if (!used.empty) bad(`${company.name} already has entries. Archive it instead (archived companies are hidden and read-only).`, "COMPANY_HAS_ENTRIES");
     }
-    if (company.hlCompanyId) await getHlClient(null).deleteCompany(company.hlCompanyId);
+    // Humble Ledger lets only a company's OWNER delete its books. A company the app doesn't own
+    // (made by Ansh in Humble Ledger) can still go from the app if its books are empty; its
+    // empty books stay in Humble Ledger until the owner removes them (31 Dec 2026).
+    const owns = (await db.collection(COMPANIES).doc(company.id).get()).get("hlRole") === "OWNER";
+    if (company.hlCompanyId) {
+      if (owns) await getHlClient(null).deleteCompany(company.hlCompanyId);
+      else if ((await getHlClient(company.hlCompanyId).getCompany()).transactionCount > 0) bad(`${company.name} already has entries. Archive it instead (archived companies are hidden and read-only).`, "COMPANY_HAS_ENTRIES");
+    }
     const batch = db.batch();
-    batch.set(db.collection(COMPANIES).doc(company.id), {deleted: true, deletedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()}, {merge: true});
+    batch.set(db.collection(COMPANIES).doc(company.id), {deleted: true, deletedAt: FieldValue.serverTimestamp(), keptInLedger: !owns && !!company.hlCompanyId, updatedAt: FieldValue.serverTimestamp()}, {merge: true});
     // Its own cash / bank (a separate line nobody else keeps) go too.
     if (company.line === company.id && !companies.some((c) => c.id !== company.id && c.line === company.line)) {
       const regs = await db.collection("registers").where("line", "==", company.line).get();
       regs.docs.forEach((r) => batch.set(r.ref, {deleted: true, isActive: false, updatedAt: FieldValue.serverTimestamp()}, {merge: true}));
     }
     await batch.commit();
-    return {ok: true};
+    return {ok: true, keptInLedger: !owns && !!company.hlCompanyId};
   } catch (e) {
     throw refusal(e, {
       COMPANY_HAS_ENTRIES: "This company already has entries in the books. Archive it instead (archived companies are hidden and read-only).",
