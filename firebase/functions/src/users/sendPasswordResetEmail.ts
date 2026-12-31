@@ -1,7 +1,7 @@
 import * as admin from "firebase-admin";
 import {createHash} from "node:crypto";
 import {logger} from "firebase-functions";
-import {defineSecret} from "firebase-functions/params";
+import {RESEND_API_KEY} from "../monitoring/email";
 import {HttpsError} from "firebase-functions/v2/https";
 import {onCall} from "../logging/log";
 
@@ -18,7 +18,6 @@ import {onCall} from "../logging/log";
  *    On the local test server with no key, the link is written to the log instead of sent.
  */
 
-const RESEND_API_KEY = defineSecret("RESEND_API_KEY");
 const FROM = "Technofluid Lubricants <support@humblesolutions.in>";
 const PER_EMAIL_PER_DAY = 3;
 const ALL_PER_DAY = 90;

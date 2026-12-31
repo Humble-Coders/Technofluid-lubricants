@@ -8,6 +8,7 @@ import { UPDATE_ACTION_CHANNEL, UPDATE_EVENT_CHANNEL, type OfficeBridge, type Up
 const office: OfficeBridge = {
   platform: process.platform,
   getAppInfo: () => ipcRenderer.invoke("app:info"),
+  takeCrashReports: () => ipcRenderer.invoke("log:takeCrashes"),
   invoicePdf: (req) => ipcRenderer.invoke("invoice:pdf", req),
   invoicePdfReady: () => ipcRenderer.invoke("invoice:pdfReady"),
   saveCsv: (req) => ipcRenderer.invoke("report:saveCsv", req),

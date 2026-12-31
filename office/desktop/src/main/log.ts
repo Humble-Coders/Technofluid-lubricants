@@ -1,5 +1,5 @@
 import { app } from "electron";
-import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { join } from "node:path";
 
@@ -17,7 +17,39 @@ function file(): string {
   return join(dir, "main.log");
 }
 
+/**
+ * Crashes waiting to be sent (31 Dec 2026): the screens collect them after the next sign-in
+ * (takePendingCrashes) and send them to clientLogs with the other app errors. At most 20.
+ */
+const pendingFile = () => join(app.getPath("logs"), "pending-crashes.json");
+type PendingCrash = { at: string; message: string; detail: string };
+
+function rememberCrash(message: string, detail: string): void {
+  try {
+    const f = pendingFile();
+    const list: PendingCrash[] = existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")) as PendingCrash[]) : [];
+    list.push({ at: new Date().toISOString(), message: message.slice(0, 500), detail: detail.slice(0, 3000) });
+    writeFileSync(f, JSON.stringify(list.slice(-20)));
+  } catch {
+    /* never stop the app */
+  }
+}
+
+/** The crashes not sent yet; the list is emptied once read. */
+export function takePendingCrashes(): PendingCrash[] {
+  try {
+    const f = pendingFile();
+    if (!existsSync(f)) return [];
+    const list = JSON.parse(readFileSync(f, "utf8")) as PendingCrash[];
+    writeFileSync(f, "[]");
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
 export function logMain(level: "info" | "warn" | "error", message: string, detail?: unknown): void {
+  if (level === "error") rememberCrash(message, detail instanceof Error ? (detail.stack ?? detail.message) : detail !== undefined ? JSON.stringify(detail) : "");
   try {
     const f = file();
     if (existsSync(f) && statSync(f).size > MAX_BYTES) renameSync(f, `${f}.old`);

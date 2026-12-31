@@ -1,12 +1,14 @@
 // File: frontend/lib/log.ts
-// Website error reporting (26 Dec 2026). Errors still go to the browser console, and for a
-// signed-in user they are also saved to the backend-only `clientLogs` collection
+// Website error reporting (26 Dec 2026). Errors still go to the browser console, and they are
+// also saved to the backend-only `clientLogs` collection (signed out: through the
+// logClientError function, errors only, 31 Dec 2026)
 // (firestore.rules: write-only, never shown in the app) so developers can see what went
 // wrong for whom. Read them in the Firebase console (Firestore → clientLogs).
 
 import { addDoc, collection, serverTimestamp } from "firebase/firestore";
+import { httpsCallable } from "firebase/functions";
 
-import { auth, db } from "@/lib/firebase";
+import { auth, db, functions } from "@/lib/firebase";
 
 type Level = "error" | "warn" | "info";
 
@@ -30,7 +32,9 @@ function describe(value: unknown, depth = 0): unknown {
 
 function send(level: Level, context: string, details: unknown[]) {
   const user = auth.currentUser;
-  if (!user || typeof window === "undefined") return;
+  if (typeof window === "undefined") return;
+  // Signed out (public pages): only errors, sent through logClientError (31 Dec 2026).
+  if (!user && level !== "error") return;
   const err = details.find((d): d is Error => d instanceof Error);
   const others = details.filter((d) => d !== err);
   const message = (err?.message || (typeof details[0] === "string" ? details[0] : "") || context).slice(0, 1000);
@@ -49,6 +53,20 @@ function send(level: Level, context: string, details: unknown[]) {
     detail = others.length ? JSON.stringify(describe(others)).slice(0, 4000) : "";
   } catch {
     detail = "";
+  }
+  if (!user) {
+    httpsCallable(functions, "logClientError")({
+      level,
+      message,
+      context: context.slice(0, 200),
+      ...(detail ? { detail } : {}),
+      ...(err?.stack ? { stack: err.stack.slice(0, 4000) } : {}),
+      page: window.location.pathname,
+      userAgent: navigator.userAgent.slice(0, 300),
+    }).catch(() => {
+      /* never let reporting break the page */
+    });
+    return;
   }
   addDoc(collection(db, "clientLogs"), {
     uid: user.uid,
