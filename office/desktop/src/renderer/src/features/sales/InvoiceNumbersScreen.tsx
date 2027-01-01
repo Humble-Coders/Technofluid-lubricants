@@ -45,12 +45,13 @@ const fyAround = (fy: string, by: number) => {
 
 /**
  * Invoice numbers (25 Dec 2026): every number of a financial year accounted for —
- * invoices, cancelled ones, and numbers skipped by an Admin with the reason — the
- * GSTR-1 "Documents issued" figures, and (Admin) moving the next number forward.
+ * invoices, cancelled ones, and numbers skipped on purpose with the reason — the
+ * GSTR-1 "Documents issued" figures, and (Choose invoice numbers right) moving the next number forward.
  */
 export function InvoiceNumbersScreen() {
-  const { role } = useStaff();
+  const { role, access } = useStaff();
   const isAdmin = role === "admin";
+  const canNumber = access.rights.has("invoiceNumbers");
   const company = useCompany();
   const prefix = company.status === "ready" ? (company.data?.invoicePrefix ?? null) : null;
   const thisFy = financialYear(indiaDate());
@@ -86,7 +87,8 @@ export function InvoiceNumbersScreen() {
       return String(seq);
     }
   };
-  const canMove = isAdmin && (fy === thisFy || fy === fyAround(thisFy, 1));
+  const openFy = fy === thisFy || fy === fyAround(thisFy, 1);
+  const canMove = canNumber && openFy;
   // Numbers skipped as "issued outside this app" whose bill isn't entered here yet.
   const toRecord = useMemo(() => {
     if (!events || !rows) return [];
@@ -146,7 +148,7 @@ export function InvoiceNumbersScreen() {
         {toRecord.length ? (
           <Banner tone="info" title={`Issued outside this app, not in this app: ${toRecord.length === 1 ? "1 number" : `${fmt(toRecord.length)} numbers`}`}>
             {ranges(toRecord).map(([a, b]) => (a === b ? no(a) : `${no(a)} to ${pad(b)}`)).join(", ")}. {toRecord.length === 1 ? "It counts" : "They count"} as issued in GSTR-1. If they&apos;re already in your old software&apos;s books, nothing to do. If a bill&apos;s stock and money aren&apos;t in any books yet (e.g. a hand-written bill), enter it here
-            {isAdmin ? (
+            {canNumber ? (
               <>
                 {": "}
                 <Link className="font-medium underline" to={`/sales/new?outside=${toRecord[0]!}`}>
@@ -154,7 +156,7 @@ export function InvoiceNumbersScreen() {
                 </Link>
                 .
               </>
-            ) : " (an Admin can do this)."}
+            ) : " (someone with Choose invoice numbers can do this)."}
           </Banner>
         ) : null}
 
@@ -187,11 +189,11 @@ export function InvoiceNumbersScreen() {
           )}
         </Section>
 
-        {series ? <NumberFormatSection series={series} canEdit={canMove} hasInvoices={Boolean(rows && rows.length)} nextFy={fyAround(fy, 1)} onShowFy={setFy} /> : null}
+        {series ? <NumberFormatSection series={series} canEdit={isAdmin && openFy} hasInvoices={Boolean(rows && rows.length)} nextFy={fyAround(fy, 1)} onShowFy={setFy} /> : null}
 
         {canMove && series ? <MoveNextNumber series={series} /> : null}
 
-        <Section title="Number log" description="Every time an Admin jumped ahead (who, when, why, and what the numbers were), every outside bill entered afterwards, and every skipped number used after all. Nobody can edit or delete this log.">
+        <Section title="Number log" description="Every time someone jumped ahead (who, when, why, and what the numbers were), every outside bill entered afterwards, and every skipped number used after all. Nobody can edit or delete this log.">
           {!events ? (
             <p className="text-label text-ink-muted">Loading…</p>
           ) : events.length === 0 ? (
@@ -253,7 +255,7 @@ export function InvoiceNumbersScreen() {
   );
 }
 
-/** Admin: move the next number forward (with a confirmation that says what it does). */
+/** Move the next number forward (with a confirmation that says what it does). */
 function MoveNextNumber({ series }: { series: InvoiceSeries }) {
   const [seq, setSeq] = useState("");
   const [kind, setKind] = useState<SkipKind | null>(null);
@@ -287,7 +289,7 @@ function MoveNextNumber({ series }: { series: InvoiceSeries }) {
   };
 
   return (
-    <Section title="Set the next number (Admin)" description="E.g. to continue from old software. Only forward.">
+    <Section title="Set the next number" description="E.g. to continue from old software. Only forward.">
       <div className="max-w-2xl space-y-3">
         {done ? (
           <Banner tone="success" title="Done">

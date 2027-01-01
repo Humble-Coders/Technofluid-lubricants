@@ -36,6 +36,19 @@ const yesterday = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" })
 const fy = model.financialYear(today);
 const get = async (col, id) => (await adminDb.doc(`${col}/${id}`).get()).data();
 const control = (data) => adminDb.doc("_fakeHl/control").set(data);
+/** Runs fn with the Accounts role WITHOUT "Choose invoice numbers" (it has it by default), then puts the role back. */
+async function withoutNumberRight(fn) {
+  const ref = adminDb.doc("officeRoles/accounts");
+  const before = (await ref.get()).data();
+  const rights = (before?.rights ?? ["sales", "salesChange", "invoiceNumbers", "customers", "purchases", "purchasesChange", "money", "reports", "stockView", "prices", "orders", "ordersChange"]).filter((r) => r !== "invoiceNumbers");
+  await ref.set({ name: "Accounts", saleChangeDays: 3, purchaseChangeDays: 2, ...before, rights });
+  try {
+    await fn();
+  } finally {
+    if (before) await ref.set(before);
+    else await ref.delete();
+  }
+}
 
 async function waitFor(fn, what, ms = 20_000) {
   const end = Date.now() + ms;
@@ -702,9 +715,11 @@ describe("choosing invoice numbers (forward only, every skip logged)", () => {
     for (const c of NUM_CASES.choice) assert.deepEqual(numbers.checkNumberChoice(c.input), c.expect, c.case);
   });
 
-  test("on an invoice: Admin only; a jump needs a reason and logs the skipped numbers; never back", async () => {
+  test("on an invoice: needs Choose invoice numbers; a jump needs a reason and logs the skipped numbers; never back", async () => {
     const last = (await series()).lastSeq;
-    await rejectsWith(sell(accounts, haryana, lines, { invoiceSeq: last + 3, numberReason: "Old software" }), "permission-denied", /Only an Admin/);
+    await withoutNumberRight(() => rejectsWith(sell(accounts, haryana, lines, { invoiceSeq: last + 3, numberReason: "Old software" }), "permission-denied", /right to choose/));
+    // Accounts has the right by default: gets past the gate to the reason check.
+    await rejectsWith(sell(accounts, haryana, lines, { invoiceSeq: last + 3 }), "invalid-argument", /Say why/);
     await rejectsWith(sell(admin, haryana, lines, { invoiceSeq: last + 3 }), "invalid-argument", /Say why/);
     await rejectsWith(sell(admin, haryana, lines, { invoiceSeq: last, numberReason: "Old software" }), "failed-precondition", /already used or skipped/);
     await rejectsWith(sell(admin, haryana, lines, { invoiceSeq: last + 3, numberReason: "Hand-written bills while offline" }), "invalid-argument", /used outside this app/);
@@ -732,10 +747,11 @@ describe("choosing invoice numbers (forward only, every skip logged)", () => {
     assert.equal((await get("sales", n.saleId)).numbering, null);
   });
 
-  test("Settings: Admin moves the next number forward; the skip is logged; the next invoice takes it", async () => {
+  test("Settings: Admin (or Choose invoice numbers) moves the next number forward; the skip is logged; the next invoice takes it", async () => {
     const last = (await series()).lastSeq;
     const set = (who, data) => who.call("setNextInvoiceNumber", { fy, ...data });
-    await rejectsWith(set(accounts, { nextSeq: last + 10, reason: "Continue from old software" }), "permission-denied");
+    await withoutNumberRight(() => rejectsWith(set(accounts, { nextSeq: last + 10, reason: "Continue from old software" }), "permission-denied"));
+    await rejectsWith(set(accounts, { nextSeq: last + 1, reason: "Continue from old software" }), "invalid-argument", /already the next number/);
     await rejectsWith(set(admin, { nextSeq: last + 1, reason: "Continue from old software" }), "invalid-argument", /already the next number/);
     await rejectsWith(set(admin, { nextSeq: last - 1, reason: "Continue from old software" }), "failed-precondition", /already used or skipped/);
     await rejectsWith(set(admin, { fy: "2020-21", nextSeq: 5, reason: "Continue from old software" }), "invalid-argument", /Only this financial year/);
@@ -756,7 +772,8 @@ describe("choosing invoice numbers (forward only, every skip logged)", () => {
   test("a bill issued outside the app is entered under its skipped number, once; the counter doesn't move back", async () => {
     const [first] = marks.outside;
     const counter = (await series()).lastSeq;
-    await rejectsWith(sell(accounts, haryana, lines, { outsideSeq: first }), "permission-denied", /Only an Admin/);
+    await withoutNumberRight(() => rejectsWith(sell(accounts, haryana, lines, { outsideSeq: first }), "permission-denied", /right to record/));
+    await rejectsWith(sell(accounts, haryana, lines, { outsideSeq: marks.unused }), "failed-precondition", /issued outside this app/);
     await rejectsWith(sell(admin, haryana, lines, { outsideSeq: marks.unused }), "failed-precondition", /issued outside this app/);
     const r = await sell(admin, haryana, lines, { outsideSeq: first });
     assert.equal(r.invoiceNo, no(first));
@@ -776,7 +793,8 @@ describe("choosing invoice numbers (forward only, every skip logged)", () => {
     const counter = (await series()).lastSeq;
     const ok = { reuseSeq: n, numberReason: "Skipped by mistake while moving the next number", reuseConfirmed: true };
     for (const c of NUM_CASES.reuse) assert.equal(numbers.reuseError(c.input), c.expect, c.case);
-    await rejectsWith(sell(accounts, haryana, lines, ok), "permission-denied", /Only an Admin/);
+    await withoutNumberRight(() => rejectsWith(sell(accounts, haryana, lines, ok), "permission-denied", /right to use a skipped/));
+    await rejectsWith(sell(accounts, haryana, lines, { ...ok, reuseConfirmed: false }), "failed-precondition", /Tick the box/);
     await rejectsWith(sell(admin, haryana, lines, { ...ok, reuseConfirmed: false }), "failed-precondition", /Tick the box/);
     await rejectsWith(sell(admin, haryana, lines, { ...ok, numberReason: "oops" }), "failed-precondition", /Say why/);
     await rejectsWith(sell(admin, haryana, lines, { ...ok, reuseSeq: marks.outside[1] }), "failed-precondition", /not used/);
@@ -800,7 +818,7 @@ describe("choosing invoice numbers (forward only, every skip logged)", () => {
     const fmt = (who, data) => who.call("setNextInvoiceNumber", { action: "format", ...data });
     const nextFy = model.financialYear(`${Number(fy.slice(0, 4)) + 1}-04-01`);
     const TL = { before: "TL-", year: "SHORT", between: "-", digits: 5, after: "" };
-    await rejectsWith(fmt(accounts, { fy: nextFy, format: TL, reason: "Same as old software" }), "permission-denied");
+    await rejectsWith(fmt(accounts, { fy: nextFy, format: TL, reason: "Same as old software" }), "permission-denied", /Only an Admin/);
     await rejectsWith(fmt(admin, { fy, format: TL, reason: "Same as old software" }), "failed-precondition", /before the first invoice/);
     await rejectsWith(fmt(admin, { fy: nextFy, format: { ...TL, digits: 2 }, reason: "Same as old software" }), "invalid-argument", /3 to 6 digits/);
     await rejectsWith(fmt(admin, { fy: nextFy, format: TL, reason: "x" }), "invalid-argument", /Say why/);

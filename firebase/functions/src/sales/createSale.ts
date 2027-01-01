@@ -210,18 +210,18 @@ export async function prepareSale(db: admin.firestore.Firestore, caller: OfficeC
   const freightPaise = chargesTotal(charges);
   // An Admin may choose the invoice number (forward only; checked again in the transaction).
   const chosenSeq = data.invoiceSeq === undefined || data.invoiceSeq === null ? null : Number(data.invoiceSeq);
-  if (chosenSeq !== null && !caller.isAdmin) throw new HttpsError("permission-denied", "Only an Admin can choose the invoice number.");
+  if (chosenSeq !== null && !caller.rights.has("invoiceNumbers")) throw new HttpsError("permission-denied", "You don't have the right to choose the invoice number.");
   if (chosenSeq !== null && (!Number.isInteger(chosenSeq) || chosenSeq < 1)) refuseNumber("NOT_A_NUMBER");
   const numberReason = typeof data.numberReason === "string" ? data.numberReason : "";
   const skipKind = data.skipKind === "OUTSIDE" || data.skipKind === "UNUSED" ? data.skipKind : null;
   // A bill issued outside the app (old software, hand-written) recorded under its own number.
   const outsideSeq = data.outsideSeq === undefined || data.outsideSeq === null ? null : Number(data.outsideSeq);
-  if (outsideSeq !== null && !caller.isAdmin) throw new HttpsError("permission-denied", "Only an Admin can record a bill issued outside the app.");
+  if (outsideSeq !== null && !caller.rights.has("invoiceNumbers")) throw new HttpsError("permission-denied", "You don't have the right to record a bill issued outside the app.");
   if (outsideSeq !== null && (!Number.isInteger(outsideSeq) || outsideSeq < 1)) refuseNumber("NOT_A_NUMBER");
   if (outsideSeq !== null && chosenSeq !== null) bad("Either choose a new number or record a bill issued outside the app, not both.");
   // A number skipped as "not used", given to this invoice after all (Admin; checked in the transaction).
   const reuseSeq = data.reuseSeq === undefined || data.reuseSeq === null ? null : Number(data.reuseSeq);
-  if (reuseSeq !== null && !caller.isAdmin) throw new HttpsError("permission-denied", "Only an Admin can use a skipped number.");
+  if (reuseSeq !== null && !caller.rights.has("invoiceNumbers")) throw new HttpsError("permission-denied", "You don't have the right to use a skipped number.");
   if (reuseSeq !== null && (!Number.isInteger(reuseSeq) || reuseSeq < 1)) refuseNumber("NOT_A_NUMBER");
   if (reuseSeq !== null && (chosenSeq !== null || outsideSeq !== null)) bad("Use one way of numbering this invoice, not two.");
   const reuseConfirmed = data.reuseConfirmed === true;

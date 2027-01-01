@@ -3,7 +3,7 @@ import {onCall} from "../logging/log";
 import {FieldValue} from "firebase-admin/firestore";
 import {HttpsError} from "firebase-functions/v2/https";
 
-import {requireRole} from "../auth/requireRole";
+import {requireRight} from "../auth/rights";
 import {indiaToday} from "../stock/stockModel";
 import {COMPANY_DOC, INVOICE_SERIES, OFFICE_SETTINGS, financialYear, invoiceNumber} from "./saleModel";
 
@@ -139,12 +139,14 @@ export function skipEvent(
 }
 
 /**
- * Settings → Invoice numbers → "Set the next number" (Admin): moves this or next
- * financial year's series forward; the numbers in between are skipped and logged.
+ * Settings → Invoice numbers → "Set the next number" (Admin, or the "Choose invoice numbers"
+ * right, 1 Jan 2027): moves this or next financial year's series forward; the numbers in
+ * between are skipped and logged. Changing the number FORMAT stays Admin only.
  */
 export const setNextInvoiceNumber = onCall({region: "us-central1"}, async (request) => {
-  const caller = await requireRole(request, ["admin"]);
+  const caller = await requireRight(request, "invoiceNumbers");
   const d = (request.data ?? {}) as Record<string, unknown>;
+  if (d.action === "format" && !caller.isAdmin) throw new HttpsError("permission-denied", "Only an Admin can change the number format.");
   const fy = typeof d.fy === "string" ? d.fy : "";
   const today = indiaToday();
   const thisFy = financialYear(today);

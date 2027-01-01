@@ -136,6 +136,7 @@ export function NewSaleScreen() {
   const [params] = useSearchParams();
   const { role, access } = useStaff();
   const isAdmin = role === "admin";
+  const canNumber = access.rights.has("invoiceNumbers");
   const today = indiaDate();
   // Changing an invoice (22 Dec 2026): the form starts as the old invoice; saving cancels it
   // and a new invoice with the next number takes its place (with the stock and the money).
@@ -225,7 +226,7 @@ export function NewSaleScreen() {
   const [note, setNote] = useState("");
   // Admin: choose this invoice's number (forward only; skipped numbers are logged).
   const [numberChoice, setNumberChoice] = useState<NumberChoiceState>(NO_CHOICE);
-  // Admin: record a bill already issued outside the app under its (skipped) number.
+  // "Choose invoice numbers": record a bill already issued outside the app under its (skipped) number.
   const [outsideSeq, setOutsideSeq] = useState<number | null>(() => {
     const o = Number(new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("outside"));
     return Number.isInteger(o) && o > 0 ? o : null;
@@ -302,7 +303,7 @@ export function NewSaleScreen() {
   const freightPaise = charged.totalPaise;
   const payments = pays.map((p) => ({ registerId: p.registerId, amountPaise: paiseOf(p.amount) }));
   const series = useInvoiceSeries(invoiceDate, seller?.invoicePrefix ?? null, seller?.invoiceFormat ?? null);
-  const skippedNumbers = useSkippedNumbers(invoiceDate, isAdmin && !changeId);
+  const skippedNumbers = useSkippedNumbers(invoiceDate, canNumber && !changeId);
   const reuseContext = { unused: skippedNumbers.unused, today, invoiceDate };
   const chosen = readChoice(numberChoice, series, reuseContext);
   const toRecord = skippedNumbers.outside;
@@ -688,7 +689,7 @@ export function NewSaleScreen() {
           }
         />
         {outsideSeq === null ? <InvoiceNumberChoice series={series} value={numberChoice} onChange={setNumberChoice} reuse={reuseContext} /> : null}
-        {isAdmin && series && !numberChoice.open && outsideSeq === null ? (
+        {canNumber && series && !numberChoice.open && outsideSeq === null ? (
           <div className="mt-2 flex flex-wrap gap-2">
             <Button size="sm" variant="secondary" icon={<Hash />} onClick={() => setNumberChoice({ ...NO_CHOICE, open: true })}>
               Change number
