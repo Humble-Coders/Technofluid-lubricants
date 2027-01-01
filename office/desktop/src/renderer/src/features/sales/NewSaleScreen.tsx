@@ -534,7 +534,7 @@ export function NewSaleScreen() {
                 <Button variant="ghost" onClick={() => navigate("/sales")} disabled={busy}>
                   Cancel
                 </Button>
-                <Button variant="primary" className="flex-1" onClick={() => void save()} loading={busy} disabled={Boolean(problem)}>
+                <Button variant="primary" className="flex-1" onClick={() => void save()} loading={busy} whyDisabled={problem}>
                   {busy ? "Saving…" : outsideNo ? `Save record of ${outsideNo}` : chosen.seq !== null && chosen.no ? `Save as ${chosen.no}` : changing ? "Save as new invoice" : "Save invoice"}
                 </Button>
               </div>

@@ -457,7 +457,7 @@ function ReceivePaymentDialog({ sale: s, duePaise, onClose }: { sale: SaleRow; d
           <Button
             variant="primary"
             loading={busy}
-            disabled={Boolean(problem)}
+            whyDisabled={problem}
             onClick={async () => {
               if (!reg) return;
               setBusy(true);

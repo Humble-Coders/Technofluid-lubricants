@@ -35,11 +35,11 @@ type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 type ButtonSize = "sm" | "md";
 
 const buttonStyles: Record<ButtonVariant, string> = {
-  primary: "bg-accent text-white shadow-control hover:bg-accent-hover active:bg-accent-pressed disabled:bg-accent/45",
+  primary: "bg-accent text-white shadow-control hover:bg-accent-hover active:bg-accent-pressed disabled:bg-accent/45 aria-disabled:bg-accent/45 aria-disabled:hover:bg-accent/45 aria-disabled:active:bg-accent/45",
   secondary:
-    "bg-surface text-ink border border-line-strong shadow-control hover:bg-surface-alt active:bg-line-row disabled:text-ink-faint disabled:shadow-none",
-  ghost: "bg-transparent text-ink-muted hover:bg-surface-alt hover:text-ink active:bg-line-row disabled:text-ink-faint disabled:hover:bg-transparent",
-  danger: "bg-danger text-white shadow-control hover:bg-danger/90 active:bg-danger/80 disabled:bg-danger/45",
+    "bg-surface text-ink border border-line-strong shadow-control hover:bg-surface-alt active:bg-line-row disabled:text-ink-faint disabled:shadow-none aria-disabled:bg-surface aria-disabled:hover:bg-surface aria-disabled:active:bg-surface aria-disabled:text-ink-faint aria-disabled:shadow-none",
+  ghost: "bg-transparent text-ink-muted hover:bg-surface-alt hover:text-ink active:bg-line-row disabled:text-ink-faint disabled:hover:bg-transparent aria-disabled:text-ink-faint aria-disabled:hover:bg-transparent aria-disabled:hover:text-ink-faint aria-disabled:active:bg-transparent",
+  danger: "bg-danger text-white shadow-control hover:bg-danger/90 active:bg-danger/80 disabled:bg-danger/45 aria-disabled:bg-danger/45 aria-disabled:hover:bg-danger/45 aria-disabled:active:bg-danger/45",
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -51,19 +51,27 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   loading?: boolean;
   /** A 16px lucide icon, shown on the left. */
   icon?: ReactNode;
+  /** Why it can't be pressed yet: the button is disabled and shows this on hover. */
+  whyDisabled?: string | null;
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = "secondary", size = "md", loading = false, icon, className, children, disabled, type = "button", ...rest },
+  { variant = "secondary", size = "md", loading = false, icon, className, children, disabled, type = "button", whyDisabled, title, onClick, ...rest },
   ref,
 ) {
+  // A disabled <button> shows no tooltip, so a button with a reason stays hoverable
+  // (aria-disabled) and simply ignores clicks.
+  const blocked = !disabled && !loading && Boolean(whyDisabled);
   return (
     <button
       ref={ref}
       type={type}
       disabled={disabled || loading}
+      aria-disabled={blocked || undefined}
+      title={blocked ? (whyDisabled ?? undefined) : title}
+      onClick={blocked ? (e) => e.preventDefault() : onClick}
       className={clsx(
-        "inline-flex shrink-0 select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-control font-medium transition-colors disabled:cursor-not-allowed [&_svg]:size-4 [&_svg]:shrink-0",
+        "inline-flex shrink-0 select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-control font-medium transition-colors disabled:cursor-not-allowed aria-disabled:cursor-not-allowed [&_svg]:size-4 [&_svg]:shrink-0",
         size === "sm" ? "h-7 px-2.5 text-label" : "h-8 px-3 text-body",
         buttonStyles[variant],
         className,

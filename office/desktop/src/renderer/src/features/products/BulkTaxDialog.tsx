@@ -91,7 +91,7 @@ export function BulkTaxDialog({ products, onClose }: { products: Product[]; onCl
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={() => void save()} loading={busy} disabled={Boolean(problem)}>
+          <Button variant="primary" onClick={() => void save()} loading={busy} whyDisabled={problem}>
             {busy ? "Changing…" : `Change ${preview.any.toLocaleString("en-IN")} product${preview.any === 1 ? "" : "s"}`}
           </Button>
         </>

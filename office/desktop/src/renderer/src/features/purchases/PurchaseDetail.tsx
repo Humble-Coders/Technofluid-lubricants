@@ -320,7 +320,7 @@ function PayDialog({ purchase: p, duePaise, onClose }: { purchase: PurchaseRow; 
           <Button
             variant="primary"
             loading={busy}
-            disabled={Boolean(problem)}
+            whyDisabled={problem}
             onClick={async () => {
               if (!reg) return;
               setBusy(true);

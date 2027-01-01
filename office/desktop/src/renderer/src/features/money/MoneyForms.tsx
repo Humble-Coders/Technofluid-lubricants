@@ -148,7 +148,7 @@ export function MoneyEntryForm({
           <Button variant="ghost" onClick={() => onClose(null)} disabled={busy}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={() => void save()} loading={busy} disabled={Boolean(problem)}>
+          <Button variant="primary" onClick={() => void save()} loading={busy} whyDisabled={problem}>
             {busy ? "Saving…" : "Save"}
           </Button>
         </>

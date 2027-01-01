@@ -335,7 +335,7 @@ function MoveNextNumber({ series }: { series: InvoiceSeries }) {
               />
             </Field>
             <div className="flex items-center gap-3">
-              <Button variant="primary" onClick={() => setConfirm(true)} disabled={Boolean(problem)}>
+              <Button variant="primary" onClick={() => setConfirm(true)} whyDisabled={problem}>
                 Set next number
               </Button>
               {problem ? <span className="text-label text-ink-muted">{problem}</span> : null}
@@ -489,7 +489,7 @@ function NumberFormatSection({ series, canEdit, hasInvoices, nextFy, onShowFy }:
             <Field label="Reason" htmlFor="nf-reason" help="Kept in the log.">
               <Input id="nf-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} placeholder="e.g. Same format as our old software" />
             </Field>
-            <Button variant="primary" onClick={() => setConfirm(true)} disabled={Boolean(problem)}>
+            <Button variant="primary" onClick={() => setConfirm(true)} whyDisabled={problem}>
               Use this format
             </Button>
           </>

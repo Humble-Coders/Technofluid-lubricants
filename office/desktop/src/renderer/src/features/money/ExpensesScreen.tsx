@@ -219,7 +219,7 @@ function ExpenseForm({ categories, registers, suppliers, onClose }: { categories
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={() => void save()} loading={busy} disabled={Boolean(problem)}>
+          <Button variant="primary" onClick={() => void save()} loading={busy} whyDisabled={problem}>
             {busy ? "Saving…" : "Save expense"}
           </Button>
         </>

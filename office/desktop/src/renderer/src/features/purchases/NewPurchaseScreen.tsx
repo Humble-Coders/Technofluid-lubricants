@@ -341,7 +341,7 @@ export function NewPurchaseScreen() {
                   <Button variant="ghost" onClick={() => navigate("/purchases")} disabled={busy}>
                     Cancel
                   </Button>
-                  <Button variant="primary" className="flex-1" onClick={() => void save()} loading={busy} disabled={Boolean(problem)}>
+                  <Button variant="primary" className="flex-1" onClick={() => void save()} loading={busy} whyDisabled={problem}>
                     {busy ? "Saving…" : changing ? "Save as new bill" : "Save purchase"}
                   </Button>
                 </div>
