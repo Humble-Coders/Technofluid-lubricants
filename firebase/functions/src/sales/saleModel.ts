@@ -150,7 +150,7 @@ export interface SaleProduct {
   printName?: string | null;
 }
 
-/** manualPackPricePaise: an Admin's pack price for THIS sale, only when the product has no price. */
+/** manualPackPricePaise: a pack price typed for THIS sale (replaces the list price, or gives one). */
 /** orderPrice: a website order's price at order time, set by the server when invoicing a dispatch (29 Dec 2026). */
 export interface SaleLineInput {sku: string; packs: number; discountBp: number; manualPackPricePaise?: number | null; orderPrice?: {pricePer: string; listPricePaise: number; packPricePaise: number} | null}
 
@@ -198,7 +198,7 @@ export interface SaleTotals {
 
 export type SaleLineErrorCode =
   | "UNKNOWN_PRODUCT" | "PRODUCT_INACTIVE" | "NO_PRICE" | "NO_PRICE_BASIS" | "BAD_PACK_SIZE" | "BAD_PACKS" | "BAD_DISCOUNT" | "BAD_GST_RATE"
-  | "MANUAL_PRICE_NOT_ALLOWED" | "BAD_MANUAL_PRICE";
+  | "BAD_MANUAL_PRICE";
 
 export const SALE_LINE_ERROR_TEXT: Record<SaleLineErrorCode, string> = {
   UNKNOWN_PRODUCT: "This product doesn't exist any more.",
@@ -209,7 +209,6 @@ export const SALE_LINE_ERROR_TEXT: Record<SaleLineErrorCode, string> = {
   BAD_PACKS: `Packs must be a whole number from 1 to ${MAX_PACKS_PER_LINE.toLocaleString("en-IN")}.`,
   BAD_DISCOUNT: "Discount must be between 0 and 100 %, at most two decimals.",
   BAD_GST_RATE: "This product's GST rate isn't usable. An Admin must fix it.",
-  MANUAL_PRICE_NOT_ALLOWED: "This product already has a price for this price list. Use a discount instead.",
   BAD_MANUAL_PRICE: `The price for one pack must be from ₹0.01 to ₹${(MAX_MANUAL_PACK_PRICE_PAISE / 100).toLocaleString("en-IN")}.`,
 };
 
@@ -232,13 +231,13 @@ function preLine(p: SaleProduct | undefined, line: SaleLineInput, tier: PriceTie
   if (!Number.isInteger(line.discountBp) || line.discountBp < 0 || line.discountBp > 10_000) return {ok: false, code: "BAD_DISCOUNT"};
   const list = tierPrice(p, tier);
   const hasList = list !== null && Number.isInteger(list) && list >= 0;
-  // An Admin may type a pack price for this one sale, only when there is no list price.
+  // A pack price typed for this one sale (the "Change prices on an invoice" right, 1 Jan 2027):
+  // it replaces the list price, or gives one where the product has none.
   const manual = line.manualPackPricePaise ?? null;
   const fixed = line.orderPrice ?? null;
   if (fixed !== null) {
     if (!Number.isInteger(fixed.packPricePaise) || fixed.packPricePaise < 0 || !Number.isInteger(fixed.listPricePaise)) return {ok: false, code: "NO_PRICE"};
   } else if (manual !== null) {
-    if (hasList) return {ok: false, code: "MANUAL_PRICE_NOT_ALLOWED"};
     if (!Number.isInteger(manual) || manual < 1 || manual > MAX_MANUAL_PACK_PRICE_PAISE) return {ok: false, code: "BAD_MANUAL_PRICE"};
   } else {
     if (!hasList) return {ok: false, code: "NO_PRICE"};

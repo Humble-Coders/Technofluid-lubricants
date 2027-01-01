@@ -17,6 +17,7 @@ export const RIGHTS = [
   "sales",
   "salesChange",
   "invoiceNumbers",
+  "invoicePrices",
   "customers",
   "purchases",
   "purchasesChange",
@@ -48,6 +49,7 @@ export const RIGHT_INFO: Record<Right, RightInfo> = {
   sales: { label: "Make sale invoices", help: "Make invoices, take payment at billing, see all sales." },
   salesChange: { label: "Cancel sale invoices", help: "Only for the days set on the role." },
   invoiceNumbers: { label: "Choose invoice numbers", help: "Set the next number, pick a number on a sale, use a skipped number, enter an old bill." },
+  invoicePrices: { label: "Change prices on an invoice", help: "Type a different price for one pack, for that invoice only." },
   customers: { label: "Add and change customers & suppliers", help: "Their details, GSTIN and opening balances." },
   purchases: { label: "Enter purchase bills", help: "Including reading a bill with AI." },
   purchasesChange: { label: "Cancel purchase bills", help: "Only for the days set on the role." },
@@ -68,7 +70,7 @@ export const RIGHT_INFO: Record<Right, RightInfo> = {
 
 /** The rights by what they cover, in the order the screens show them. */
 export const RIGHT_GROUPS: readonly { label: string; rights: readonly Right[] }[] = [
-  { label: "Sales", rights: ["sales", "salesChange", "invoiceNumbers", "customers"] },
+  { label: "Sales", rights: ["sales", "salesChange", "invoiceNumbers", "invoicePrices", "customers"] },
   { label: "Purchases", rights: ["purchases", "purchasesChange"] },
   { label: "Money", rights: ["money", "reports"] },
   { label: "Stock", rights: ["stockView", "prices", "stock", "production", "recipes"] },
@@ -94,7 +96,7 @@ export interface RoleSettings {
 export const BUILT_IN_ROLES: Readonly<Record<"accounts" | "supervisor", RoleSettings>> = {
   accounts: {
     name: "Accounts",
-    rights: ["sales", "salesChange", "invoiceNumbers", "customers", "purchases", "purchasesChange", "money", "reports", "stockView", "prices", "orders", "ordersChange"],
+    rights: ["sales", "salesChange", "invoiceNumbers", "invoicePrices", "customers", "purchases", "purchasesChange", "money", "reports", "stockView", "prices", "orders", "ordersChange"],
     saleChangeDays: 3,
     purchaseChangeDays: 2,
   },

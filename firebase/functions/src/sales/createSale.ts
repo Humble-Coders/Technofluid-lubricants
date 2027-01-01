@@ -193,8 +193,8 @@ export async function prepareSale(db: admin.firestore.Firestore, caller: OfficeC
   const placeOfSupply = isWalkIn ? company.stateCode : String(customer.address?.stateCode ?? "");
 
   const lines = parseLines(data.lines);
-  if (caller.role !== "admin" && lines.some((l) => l.manualPackPricePaise !== null)) {
-    throw new HttpsError("permission-denied", "Only an Admin can set a price for one sale.");
+  if (!caller.rights.has("invoicePrices") && lines.some((l) => l.manualPackPricePaise !== null)) {
+    throw new HttpsError("permission-denied", "You don't have the right to change prices on an invoice.");
   }
   // From a website order's dispatch: its products and packs, at the order's prices.
   const orderLink = await linkFromOrder(db, caller, data.fromOrder, c, lines, replacingSaleId);

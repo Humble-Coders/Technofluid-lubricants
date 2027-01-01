@@ -36,11 +36,11 @@ const yesterday = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" })
 const fy = model.financialYear(today);
 const get = async (col, id) => (await adminDb.doc(`${col}/${id}`).get()).data();
 const control = (data) => adminDb.doc("_fakeHl/control").set(data);
-/** Runs fn with the Accounts role WITHOUT "Choose invoice numbers" (it has it by default), then puts the role back. */
-async function withoutNumberRight(fn) {
+/** Runs fn with the Accounts role WITHOUT one right it has by default, then puts the role back. */
+async function withoutRight(right, fn) {
   const ref = adminDb.doc("officeRoles/accounts");
   const before = (await ref.get()).data();
-  const rights = (before?.rights ?? ["sales", "salesChange", "invoiceNumbers", "customers", "purchases", "purchasesChange", "money", "reports", "stockView", "prices", "orders", "ordersChange"]).filter((r) => r !== "invoiceNumbers");
+  const rights = (before?.rights ?? ["sales", "salesChange", "invoiceNumbers", "invoicePrices", "customers", "purchases", "purchasesChange", "money", "reports", "stockView", "prices", "orders", "ordersChange"]).filter((r) => r !== right);
   await ref.set({ name: "Accounts", saleChangeDays: 3, purchaseChangeDays: 2, ...before, rights });
   try {
     await fn();
@@ -612,10 +612,15 @@ describe("books not connected, reconcile, rules", () => {
 });
 
 describe("an Admin's one-off price; the walk-in buyer", () => {
-  test("only an Admin may price a product with no price, for that sale only; a priced product can't be re-priced", async () => {
+  test("a typed pack price needs Change prices on an invoice; for that sale only; also over a list price", async () => {
     const line = { sku: PRODUCTS[2].sku, packs: 2, discountBp: 1000, manualPackPricePaise: 400_000 };
-    await rejectsWith(sell(accounts, haryana, [line]), "permission-denied", /Only an Admin/);
-    await assert.rejects(sell(admin, haryana, [{ sku: PRODUCTS[0].sku, packs: 1, discountBp: 0, manualPackPricePaise: 100 }]), (e) => e.details?.code === "MANUAL_PRICE_NOT_ALLOWED");
+    await withoutRight("invoicePrices", () => rejectsWith(sell(accounts, haryana, [line]), "permission-denied", /change prices/));
+    // Accounts has it by default: a priced product re-priced for this sale only.
+    const listed = await sell(accounts, haryana, [{ sku: PRODUCTS[0].sku, packs: 1, discountBp: 0, manualPackPricePaise: 100 }]);
+    const ls = await get("sales", listed.saleId);
+    assert.equal(ls.lines[0].manualPrice, true);
+    assert.equal(ls.lines[0].packPricePaise, 100);
+    assert.equal((await get("product_prices", PRODUCTS[0].sku)).dealerPrice, PRODUCTS[0].prices.dealerPrice);
     // The same figures as the one-off price case in sale.cases.json.
     const r = await sell(admin, haryana, [line]);
     assert.equal(r.grandTotalPaise, 849_600);
@@ -717,7 +722,7 @@ describe("choosing invoice numbers (forward only, every skip logged)", () => {
 
   test("on an invoice: needs Choose invoice numbers; a jump needs a reason and logs the skipped numbers; never back", async () => {
     const last = (await series()).lastSeq;
-    await withoutNumberRight(() => rejectsWith(sell(accounts, haryana, lines, { invoiceSeq: last + 3, numberReason: "Old software" }), "permission-denied", /right to choose/));
+    await withoutRight("invoiceNumbers", () => rejectsWith(sell(accounts, haryana, lines, { invoiceSeq: last + 3, numberReason: "Old software" }), "permission-denied", /right to choose/));
     // Accounts has the right by default: gets past the gate to the reason check.
     await rejectsWith(sell(accounts, haryana, lines, { invoiceSeq: last + 3 }), "invalid-argument", /Say why/);
     await rejectsWith(sell(admin, haryana, lines, { invoiceSeq: last + 3 }), "invalid-argument", /Say why/);
@@ -750,7 +755,7 @@ describe("choosing invoice numbers (forward only, every skip logged)", () => {
   test("Settings: Admin (or Choose invoice numbers) moves the next number forward; the skip is logged; the next invoice takes it", async () => {
     const last = (await series()).lastSeq;
     const set = (who, data) => who.call("setNextInvoiceNumber", { fy, ...data });
-    await withoutNumberRight(() => rejectsWith(set(accounts, { nextSeq: last + 10, reason: "Continue from old software" }), "permission-denied"));
+    await withoutRight("invoiceNumbers", () => rejectsWith(set(accounts, { nextSeq: last + 10, reason: "Continue from old software" }), "permission-denied"));
     await rejectsWith(set(accounts, { nextSeq: last + 1, reason: "Continue from old software" }), "invalid-argument", /already the next number/);
     await rejectsWith(set(admin, { nextSeq: last + 1, reason: "Continue from old software" }), "invalid-argument", /already the next number/);
     await rejectsWith(set(admin, { nextSeq: last - 1, reason: "Continue from old software" }), "failed-precondition", /already used or skipped/);
@@ -772,7 +777,7 @@ describe("choosing invoice numbers (forward only, every skip logged)", () => {
   test("a bill issued outside the app is entered under its skipped number, once; the counter doesn't move back", async () => {
     const [first] = marks.outside;
     const counter = (await series()).lastSeq;
-    await withoutNumberRight(() => rejectsWith(sell(accounts, haryana, lines, { outsideSeq: first }), "permission-denied", /right to record/));
+    await withoutRight("invoiceNumbers", () => rejectsWith(sell(accounts, haryana, lines, { outsideSeq: first }), "permission-denied", /right to record/));
     await rejectsWith(sell(accounts, haryana, lines, { outsideSeq: marks.unused }), "failed-precondition", /issued outside this app/);
     await rejectsWith(sell(admin, haryana, lines, { outsideSeq: marks.unused }), "failed-precondition", /issued outside this app/);
     const r = await sell(admin, haryana, lines, { outsideSeq: first });
@@ -793,7 +798,7 @@ describe("choosing invoice numbers (forward only, every skip logged)", () => {
     const counter = (await series()).lastSeq;
     const ok = { reuseSeq: n, numberReason: "Skipped by mistake while moving the next number", reuseConfirmed: true };
     for (const c of NUM_CASES.reuse) assert.equal(numbers.reuseError(c.input), c.expect, c.case);
-    await withoutNumberRight(() => rejectsWith(sell(accounts, haryana, lines, ok), "permission-denied", /right to use a skipped/));
+    await withoutRight("invoiceNumbers", () => rejectsWith(sell(accounts, haryana, lines, ok), "permission-denied", /right to use a skipped/));
     await rejectsWith(sell(accounts, haryana, lines, { ...ok, reuseConfirmed: false }), "failed-precondition", /Tick the box/);
     await rejectsWith(sell(admin, haryana, lines, { ...ok, reuseConfirmed: false }), "failed-precondition", /Tick the box/);
     await rejectsWith(sell(admin, haryana, lines, { ...ok, numberReason: "oops" }), "failed-precondition", /Say why/);

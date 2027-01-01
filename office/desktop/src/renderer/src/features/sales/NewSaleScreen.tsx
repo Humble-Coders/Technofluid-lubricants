@@ -17,6 +17,7 @@ import {
   saleError,
   salePaymentError,
   tierPrice,
+  listPackPricePaise,
   toMilli,
   cleanDispatch,
   cleanShipTo,
@@ -50,8 +51,8 @@ import { ChargesEditor, chargesFromRows, rowsFromCharges, type ChargeRow } from 
 import { SearchPicker } from "./SearchPicker";
 import { MissingTaxDetails, hasFullHsn } from "./MissingTaxDetails";
 
-/** manualPrice: an Admin's pack price (₹) for this sale, only for a product with no price. */
-type Line = { key: number; product: Product | null; packs: string; discount: string; manualPrice: string };
+/** manualPrice: a pack price (₹) typed for this sale ("Change prices on an invoice"); null = the price list's. */
+type Line = { key: number; product: Product | null; packs: string; discount: string; manualPrice: string | null };
 type Pay = { registerId: string; amount: string };
 
 const toSaleProduct = (p: Product): SaleProduct => ({
@@ -81,7 +82,7 @@ function percentToBp(text: string): number {
 
 const STATES = Object.entries(GST_STATES).sort((a, b) => a[1].localeCompare(b[1]));
 
-const EMPTY_LINE = { product: null, packs: "1", discount: "", manualPrice: "" } as const;
+const EMPTY_LINE = { product: null, packs: "1", discount: "", manualPrice: null } as const;
 
 const packsOf = (t: string) => (/^\d+$/.test(t.trim()) ? Number(t.trim()) : NaN);
 const paiseOf = (t: string) => {
@@ -137,6 +138,7 @@ export function NewSaleScreen() {
   const { role, access } = useStaff();
   const isAdmin = role === "admin";
   const canNumber = access.rights.has("invoiceNumbers");
+  const canPrice = access.rights.has("invoicePrices");
   const today = indiaDate();
   // Changing an invoice (22 Dec 2026): the form starts as the old invoice; saving cancels it
   // and a new invoice with the next number takes its place (with the stock and the money).
@@ -252,7 +254,7 @@ export function NewSaleScreen() {
     const bySku = new Map(products.data.map((p) => [p.sku, p]));
     const cust = entities.data.find((e) => e.isActive && e.distributorId === src.distributorId);
     if (cust) setCustomerId(cust.id);
-    const ls = src.lines.map((l, i) => ({ key: i, product: bySku.get(l.sku) ?? null, packs: String(l.packs), discount: "", manualPrice: "" }));
+    const ls = src.lines.map((l, i) => ({ key: i, product: bySku.get(l.sku) ?? null, packs: String(l.packs), discount: "", manualPrice: null }));
     setLines(ls.length ? ls : [{ key: 0, ...EMPTY_LINE }]);
     setNextKey(ls.length + 1);
     setNote(src.note.slice(0, 300));
@@ -276,7 +278,7 @@ export function NewSaleScreen() {
       product: bySku.get(l.sku) ?? null,
       packs: String(l.packs),
       discount: l.discountBp ? String(l.discountBp / 100) : "",
-      manualPrice: l.manualPrice ? String(l.packPricePaise / 100) : "",
+      manualPrice: l.manualPrice ? String(l.packPricePaise / 100) : null,
     }));
     setLines(ls.length ? ls : [{ key: 0, ...EMPTY_LINE }]);
     setNextKey(ls.length + 1);
@@ -325,9 +327,15 @@ export function NewSaleScreen() {
   const shipTo = shipElsewhere && !customer?.isWalkIn ? cleanShipTo({ ...ship, stateCode: ship.stateCode || placeOfSupply || "" }) : null;
   const buyer = customer?.isWalkIn ? cleanWalkInBuyer({ name: buyerName, phone: buyerPhone, address: buyerAddress }) : null;
 
-  /** True when this line's product has no price for the customer's price list. */
-  const noListPrice = (p: Product) => (tier ? tierPrice(toSaleProduct(p), tier) === null : false);
-  /** The lines as the sale sends them; an Admin's typed price only where there is no list price. */
+  /** One pack's price on the customer's price list (null = none). */
+  const listPack = (p: Product) => (tier ? listPackPricePaise(toSaleProduct(p), tier) : null);
+  /** The pack price typed for this line, or null when it's the price list's (or typing isn't allowed). */
+  const typedPrice = (l: Line, fixedByOrder: boolean): number | null => {
+    if (fixedByOrder || !canPrice || !l.product || l.manualPrice === null || !l.manualPrice.trim()) return null;
+    const typed = paiseOf(l.manualPrice);
+    return typed === listPack(l.product) ? null : typed;
+  };
+  /** The lines as the sale sends them; a typed price only where it differs from the price list. */
   const lineInputs = (): SaleLineInput[] =>
     filled.map((l, i) => {
       // From a dispatch: line by line, the price its order was placed at (the server sets the same itself).
@@ -336,7 +344,7 @@ export function NewSaleScreen() {
         sku: l.product!.sku,
         packs: packsOf(l.packs),
         discountBp: percentToBp(l.discount),
-        manualPackPricePaise: !orderPrice && isAdmin && noListPrice(l.product!) && l.manualPrice.trim() ? paiseOf(l.manualPrice) : null,
+        manualPackPricePaise: typedPrice(l, Boolean(orderPrice)),
         orderPrice,
       };
     });
@@ -355,13 +363,13 @@ export function NewSaleScreen() {
       freightPaise,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- lineInputs reads only what is listed here.
-  }, [filled, tier, placeOfSupply, seller, freightPaise, isAdmin, printNames, src]);
+  }, [filled, tier, placeOfSupply, seller, freightPaise, canPrice, printNames, src]);
 
   const lineError = (l: Line): string | null => {
     if (!l.product || !priced || priced.ok) return null;
     const i = filled.indexOf(l);
     const e = priced.errors.find((x) => x.line === i);
-    if (e?.code === "NO_PRICE") return isAdmin ? "No price on this price list. Type a price for one pack (this sale only)." : "No price on this price list. An Admin can set one for this sale.";
+    if (e?.code === "NO_PRICE") return canPrice ? "No price on this price list. Type a price for one pack (this sale only)." : "No price on this price list. Someone with Change prices on an invoice can set one for this sale.";
     return e ? SALE_LINE_ERROR_TEXT[e.code] : null;
   };
   const pricedLine = (l: Line) => (priced?.ok ? priced.lines[filled.indexOf(l)] : undefined);
@@ -428,7 +436,7 @@ export function NewSaleScreen() {
   const balance = customer ? (balances.balances?.[customer.id]?.balancePaise ?? null) : null;
   const moved = changing && customer && orig && customer.id === orig.customer.entityId && t ? Math.min(receivedOnOld, t.grandTotalPaise) : 0;
   const paidNow = moved + payments.reduce((s, p) => s + (Number.isInteger(p.amountPaise) ? p.amountPaise : 0), 0);
-  const changes = orig && prefilled ? changesFrom(orig, { customerName: customer?.name ?? "-", customerId: customer?.id ?? null, invoiceDate, lines: filled.map((l) => ({ sku: l.product!.sku, name: `${l.product!.name} ${l.product!.grade}`.trim(), packs: packsOf(l.packs), discountBp: percentToBp(l.discount) })), freightPaise, note: note.trim() || null, totalPaise: t?.grandTotalPaise ?? null, buyerName: buyer?.name ?? null, dispatch, shipTo }) : [];
+  const changes = orig && prefilled ? changesFrom(orig, { customerName: customer?.name ?? "-", customerId: customer?.id ?? null, invoiceDate, lines: filled.map((l) => ({ sku: l.product!.sku, name: `${l.product!.name} ${l.product!.grade}`.trim(), packs: packsOf(l.packs), discountBp: percentToBp(l.discount), packPricePaise: pricedLine(l)?.packPricePaise ?? null })), freightPaise, note: note.trim() || null, totalPaise: t?.grandTotalPaise ?? null, buyerName: buyer?.name ?? null, dispatch, shipTo }) : [];
   const overLimit = customer?.creditLimitPaise != null && t && balance !== null && balance + t.grandTotalPaise - paidNow > customer.creditLimitPaise;
 
   const save = async () => {
@@ -632,6 +640,9 @@ export function NewSaleScreen() {
           ) : null}
           <Field label="Invoice date" htmlFor="ns-date">
             <Input id="ns-date" type="date" value={invoiceDate} max={today} onChange={(e) => e.target.value && setInvoiceDate(e.target.value)} />
+            {invoiceDate.slice(0, 7) < today.slice(0, 7) ? (
+              <p className="mt-1 text-caption text-warning">Earlier month. Make sure that month&apos;s GST return (GSTR-1) isn&apos;t filed yet.</p>
+            ) : null}
           </Field>
           <ChargesEditor id="ns-charges" title="Charges before GST" help="GST added at the goods' rate" rows={chargeRows} onChange={setChargeRows} error={charged.error} />
           <Field label="Note on the invoice" htmlFor="ns-note">
@@ -763,7 +774,8 @@ export function NewSaleScreen() {
               const pool = l.product ? `pool_${l.product.productKey}` : null;
               const packQtyMilli = l.product ? toMilli(l.product.packQty) : 0;
               const left = pool && packQtyMilli > 0 ? packsAvailable(Math.max(shortPools.onHand.get(pool) ?? 0, 0), packQtyMilli) : null;
-              const listPrice = l.product && tier ? tierPrice(toSaleProduct(l.product), tier) : null;
+              const listPaise = l.product ? listPack(l.product) : null;
+              const priceTyped = l.manualPrice !== null && (listPaise === null || paiseOf(l.manualPrice) !== listPaise);
               return (
                 <tr key={l.key} className={clsx(stackRow, "@max-xl:grid-cols-[4.5rem_minmax(0,1fr)_4.5rem_minmax(0,1fr)_2rem]")}>
                   <td className={clsx(lineTd, "@max-xl:col-span-full @max-xl:[&_[role=listbox]]:max-w-full")}>
@@ -773,7 +785,7 @@ export function NewSaleScreen() {
                     <SearchPicker
                       items={productList}
                       value={l.product}
-                      onChange={(p) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, product: p } : x)))}
+                      onChange={(p) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, product: p, manualPrice: null } : x)))}
                       keyOf={(p) => p.sku}
                       labelOf={(p) => `${[p.name, p.grade].filter(Boolean).join(" ")} · ${p.packLabel}`}
                       searchOf={(p) => `${p.name} ${p.grade} ${p.packLabel} ${p.sku}`.toLowerCase()}
@@ -808,15 +820,28 @@ export function NewSaleScreen() {
                     <span className={stackLabel} aria-hidden>
                       Price / pack
                     </span>
-                    {isAdmin && l.product && noListPrice(l.product) ? (
+                    {canPrice && l.product && tier && !fromOrder ? (
                       <>
                         <MoneyInput
-                          value={l.manualPrice}
+                          value={l.manualPrice ?? (listPaise !== null ? (listPaise / 100).toFixed(2) : "")}
                           onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, manualPrice: e.target.value } : x)))}
+                          onBlur={() => setLines((ls) => ls.map((x) => (x.key === l.key && x.manualPrice !== null && !x.manualPrice.trim() ? { ...x, manualPrice: null } : x)))}
                           placeholder="per pack"
-                          aria-label={`Line ${idx + 1} price for one pack, this sale only`}
+                          className="num"
+                          aria-label={`Line ${idx + 1} price for one pack`}
                         />
-                        <span className="mt-1 block text-caption text-ink-subtle">this sale only</span>
+                        {priceTyped && listPaise !== null ? (
+                          <button
+                            type="button"
+                            className="mt-1 block w-full text-right text-caption text-ink-subtle hover:text-accent hover:underline"
+                            title="Use the price list's price again"
+                            onClick={() => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, manualPrice: null } : x)))}
+                          >
+                            List {formatINR(listPaise)} · reset
+                          </button>
+                        ) : listPaise === null ? (
+                          <span className="mt-1 block text-caption text-ink-subtle">this sale only</span>
+                        ) : null}
                       </>
                     ) : pl ? (
                       formatINR(pl.packPricePaise)
@@ -976,7 +1001,7 @@ type ChangedSale = {
   customerName: string;
   customerId: string | null;
   invoiceDate: string;
-  lines: { sku: string; name: string; packs: number; discountBp: number }[];
+  lines: { sku: string; name: string; packs: number; discountBp: number; packPricePaise: number | null }[];
   freightPaise: number;
   note: string | null;
   totalPaise: number | null;
@@ -990,15 +1015,15 @@ function changesFrom(o: SaleRow, n: ChangedSale): string[] {
   const out: string[] = [];
   if (n.customerId !== o.customer.entityId) out.push(`Customer: ${o.customer.name} → ${n.customerName}`);
   if (n.invoiceDate !== o.invoiceDate) out.push(`Date: ${o.invoiceDate} → ${n.invoiceDate}`);
-  const was = new Map<string, { packs: number; discountBp: number; name: string }>();
+  const was = new Map<string, { packs: number; discountBp: number; name: string; packPricePaise: number | null }>();
   for (const l of o.lines) {
     const p = was.get(l.sku);
-    was.set(l.sku, { packs: (p?.packs ?? 0) + l.packs, discountBp: l.discountBp, name: l.productName });
+    was.set(l.sku, { packs: (p?.packs ?? 0) + l.packs, discountBp: l.discountBp, name: l.productName, packPricePaise: l.packPricePaise });
   }
-  const now = new Map<string, { packs: number; discountBp: number; name: string }>();
+  const now = new Map<string, { packs: number; discountBp: number; name: string; packPricePaise: number | null }>();
   for (const l of n.lines) {
     const p = now.get(l.sku);
-    now.set(l.sku, { packs: (p?.packs ?? 0) + (Number.isInteger(l.packs) ? l.packs : 0), discountBp: l.discountBp, name: l.name });
+    now.set(l.sku, { packs: (p?.packs ?? 0) + (Number.isInteger(l.packs) ? l.packs : 0), discountBp: l.discountBp, name: l.name, packPricePaise: l.packPricePaise });
   }
   for (const [sku, w] of was) {
     const x = now.get(sku);
@@ -1006,6 +1031,7 @@ function changesFrom(o: SaleRow, n: ChangedSale): string[] {
     else {
       if (x.packs !== w.packs) out.push(`${w.name}: ${w.packs} → ${x.packs} packs`);
       if (x.discountBp !== w.discountBp) out.push(`${w.name}: discount ${w.discountBp / 100}% → ${x.discountBp / 100}%`);
+      if (x.packPricePaise !== null && w.packPricePaise !== null && x.packPricePaise !== w.packPricePaise) out.push(`${w.name}: price ${formatINR(w.packPricePaise)} → ${formatINR(x.packPricePaise)} a pack`);
     }
   }
   for (const [sku, x] of now) if (!was.has(sku)) out.push(`Added: ${x.name} (${sku}), ${x.packs} pack${x.packs === 1 ? "" : "s"}`);

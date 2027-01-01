@@ -11,7 +11,7 @@ import {HttpsError, type CallableRequest} from "firebase-functions/v2/https";
  */
 
 export const RIGHTS = [
-  "sales", "salesChange", "invoiceNumbers", "customers", "purchases", "purchasesChange", "money", "reports",
+  "sales", "salesChange", "invoiceNumbers", "invoicePrices", "customers", "purchases", "purchasesChange", "money", "reports",
   "stockView", "prices", "stock", "production", "recipes", "products", "costs", "approvals",
   "orders", "ordersChange", "ordersProduction",
 ] as const;
@@ -32,7 +32,7 @@ interface RoleSettings {
 export const BUILT_IN_ROLES: Readonly<Record<"accounts" | "supervisor", RoleSettings>> = {
   accounts: {
     name: "Accounts",
-    rights: ["sales", "salesChange", "invoiceNumbers", "customers", "purchases", "purchasesChange", "money", "reports", "stockView", "prices", "orders", "ordersChange"],
+    rights: ["sales", "salesChange", "invoiceNumbers", "invoicePrices", "customers", "purchases", "purchasesChange", "money", "reports", "stockView", "prices", "orders", "ordersChange"],
     saleChangeDays: 3,
     purchaseChangeDays: 2,
   },

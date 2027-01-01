@@ -43,10 +43,10 @@ service cloud.firestore {
     // an officeRoles/{id} an Admin made — plus its own users.extraRights. Admin holds every
     // right. Mirrors office/core/src/rights.ts (its test checks these lists agree).
     function allRights() {
-      return ["sales", "salesChange", "invoiceNumbers", "customers", "purchases", "purchasesChange", "money", "reports", "stockView", "prices", "stock", "production", "recipes", "products", "costs", "approvals", "orders", "ordersChange", "ordersProduction"];
+      return ["sales", "salesChange", "invoiceNumbers", "invoicePrices", "customers", "purchases", "purchasesChange", "money", "reports", "stockView", "prices", "stock", "production", "recipes", "products", "costs", "approvals", "orders", "ordersChange", "ordersProduction"];
     }
     function defaultRights(role) {
-      return role == "accounts" ? ["sales", "salesChange", "invoiceNumbers", "customers", "purchases", "purchasesChange", "money", "reports", "stockView", "prices", "orders", "ordersChange"]
+      return role == "accounts" ? ["sales", "salesChange", "invoiceNumbers", "invoicePrices", "customers", "purchases", "purchasesChange", "money", "reports", "stockView", "prices", "orders", "ordersChange"]
            : role == "supervisor" ? ["stockView", "stock", "production", "recipes", "ordersProduction"]
            : [];
     }

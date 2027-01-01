@@ -132,7 +132,6 @@ export type SaleLineErrorCode =
   | "BAD_PACKS"
   | "BAD_DISCOUNT"
   | "BAD_GST_RATE"
-  | "MANUAL_PRICE_NOT_ALLOWED"
   | "BAD_MANUAL_PRICE";
 
 export const SALE_LINE_ERROR_TEXT: Record<SaleLineErrorCode, string> = {
@@ -144,7 +143,6 @@ export const SALE_LINE_ERROR_TEXT: Record<SaleLineErrorCode, string> = {
   BAD_PACKS: `Packs must be a whole number from 1 to ${MAX_PACKS_PER_LINE.toLocaleString("en-IN")}.`,
   BAD_DISCOUNT: "Discount must be between 0 and 100 %, at most two decimals.",
   BAD_GST_RATE: "This product's GST rate isn't usable. An Admin must fix it.",
-  MANUAL_PRICE_NOT_ALLOWED: "This product already has a price for this price list. Use a discount instead.",
   BAD_MANUAL_PRICE: `The price for one pack must be from ₹0.01 to ₹${(MAX_MANUAL_PACK_PRICE_PAISE / 100).toLocaleString("en-IN")}.`,
 };
 
@@ -160,6 +158,17 @@ export function gstRateBp(gstPct: number | null | undefined): number | null {
 export const tierPrice = (p: SaleProduct, tier: PriceTier): number | null =>
   tier === "Distributor" ? p.distributorPricePaise : p.dealerPricePaise;
 
+/** One pack's price on the price list (what the invoice's price box starts with); null when there is none. */
+export function listPackPricePaise(p: SaleProduct, tier: PriceTier): number | null {
+  const list = tierPrice(p, tier);
+  if (list === null || !Number.isInteger(list) || list < 0 || !p.pricePer || !Number.isFinite(p.packQty) || p.packQty <= 0) return null;
+  try {
+    return packPricePaise({ basis: priceBasisFromLabel(p.pricePer), pricePaise: list, packQtyMilli: toMilli(p.packQty), piecesPerPack: piecesPerPackFromLabel(p.packLabel) ?? undefined });
+  } catch {
+    return null;
+  }
+}
+
 type Pre = Omit<PricedSaleLine, "cgstPaise" | "sgstPaise" | "igstPaise" | "totalPaise">;
 
 /** Prices one line before tax. */
@@ -170,13 +179,13 @@ function preLine(p: SaleProduct | undefined, line: SaleLineInput, tier: PriceTie
   if (!Number.isInteger(line.discountBp) || line.discountBp < 0 || line.discountBp > 10_000) return { ok: false, code: "BAD_DISCOUNT" };
   const list = tierPrice(p, tier);
   const hasList = list !== null && Number.isInteger(list) && list >= 0;
-  // An Admin may type a pack price for this one sale, only when there is no list price.
+  // A pack price typed for this one sale (the "Change prices on an invoice" right, 1 Jan 2027):
+  // it replaces the list price, or gives one where the product has none.
   const manual = line.manualPackPricePaise ?? null;
   const fixed = line.orderPrice ?? null;
   if (fixed !== null) {
     if (!Number.isInteger(fixed.packPricePaise) || fixed.packPricePaise < 0 || !Number.isInteger(fixed.listPricePaise)) return { ok: false, code: "NO_PRICE" };
   } else if (manual !== null) {
-    if (hasList) return { ok: false, code: "MANUAL_PRICE_NOT_ALLOWED" };
     if (!Number.isInteger(manual) || manual < 1 || manual > MAX_MANUAL_PACK_PRICE_PAISE) return { ok: false, code: "BAD_MANUAL_PRICE" };
   } else {
     if (!hasList) return { ok: false, code: "NO_PRICE" };

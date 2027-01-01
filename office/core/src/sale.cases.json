@@ -117,10 +117,22 @@
       }
     },
     {
-      "case": "a one-off price is refused when the product has a list price, or isn't whole paise from ₹0.01 to ₹10,00,000",
+      "case": "a pack price typed for this sale replaces the list price (Haryana)",
+      "_note": "List would be 26 L × ₹145.50 = ₹3,783 a pack; typed ₹3,500 × 2 = 7000; CGST/SGST 9% = 630 each; 8260.00.",
+      "input": { "lines": [{ "sku": "HYD-68-26L", "packs": 2, "discountBp": 0, "manualPackPricePaise": 350000 }], "tier": "Dealer", "placeOfSupply": "06", "freightPaise": 0 },
+      "expect": {
+        "lines": [
+          { "sku": "HYD-68-26L", "qtyMilli": 52000, "packPricePaise": 350000, "manualPrice": true, "grossPaise": 700000, "discountPaise": 0, "taxablePaise": 700000, "gstRateBp": 1800, "cgstPaise": 63000, "sgstPaise": 63000, "igstPaise": 0, "totalPaise": 826000 }
+        ],
+        "freight": null,
+        "totals": { "supplyType": "INTRA_STATE", "grossPaise": 700000, "discountPaise": 0, "taxablePaise": 700000, "cgstPaise": 63000, "sgstPaise": 63000, "igstPaise": 0, "taxPaise": 126000, "roundOffPaise": 0, "grandTotalPaise": 826000 },
+        "missingHsn": ["HYD-68-26L"]
+      }
+    },
+    {
+      "case": "a one-off price is refused when it isn't whole paise from ₹0.01 to ₹10,00,000",
       "input": {
         "lines": [
-          { "sku": "HYD-68-26L", "packs": 1, "discountBp": 0, "manualPackPricePaise": 100000 },
           { "sku": "NOPRICE", "packs": 1, "discountBp": 0, "manualPackPricePaise": 0 },
           { "sku": "NOPRICE", "packs": 1, "discountBp": 0, "manualPackPricePaise": 1.5 },
           { "sku": "NOPRICE", "packs": 1, "discountBp": 0, "manualPackPricePaise": 100000001 },
@@ -130,7 +142,7 @@
         "placeOfSupply": "06",
         "freightPaise": 0
       },
-      "expect": { "errors": [{ "line": 0, "code": "MANUAL_PRICE_NOT_ALLOWED" }, { "line": 1, "code": "BAD_MANUAL_PRICE" }, { "line": 2, "code": "BAD_MANUAL_PRICE" }, { "line": 3, "code": "BAD_MANUAL_PRICE" }, { "line": 4, "code": "NO_PRICE" }] }
+      "expect": { "errors": [{ "line": 0, "code": "BAD_MANUAL_PRICE" }, { "line": 1, "code": "BAD_MANUAL_PRICE" }, { "line": 2, "code": "BAD_MANUAL_PRICE" }, { "line": 3, "code": "NO_PRICE" }] }
     }
   ],
   "header": [
