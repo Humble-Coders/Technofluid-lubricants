@@ -89,10 +89,11 @@ function parsePayments(raw: unknown): SalePaymentInput[] {
 }
 
 /** Products and their prices, for the SKUs on the sale. Deleted products are left out. */
-export async function loadProducts(db: admin.firestore.Firestore, skus: string[]): Promise<Record<string, SaleProduct>> {
+export async function loadProducts(db: admin.firestore.Firestore, skus: string[], opts: {services?: boolean} = {}): Promise<Record<string, SaleProduct>> {
   const out: Record<string, SaleProduct> = {};
-  // Services ("svc:<id>", 3 Jan 2027): priced per unit as saved, never in stock.
-  const svcSkus = [...new Set(skus.filter((s) => s && s.startsWith(SERVICE_SKU_PREFIX) && s.length > SERVICE_SKU_PREFIX.length))];
+  // Services ("svc:<id>", 3 Jan 2027): office sales only (website orders never load them);
+  // priced per unit as saved, never in stock.
+  const svcSkus = opts.services ? [...new Set(skus.filter((s) => s && s.startsWith(SERVICE_SKU_PREFIX) && s.length > SERVICE_SKU_PREFIX.length))] : [];
   if (svcSkus.length) {
     const snaps = await db.getAll(...svcSkus.map((s) => db.collection(SERVICES).doc(s.slice(SERVICE_SKU_PREFIX.length))));
     snaps.forEach((snap, i) => {
@@ -249,7 +250,7 @@ export async function prepareSale(db: admin.firestore.Firestore, caller: OfficeC
   const headerCode = saleError({customerEntityId: customerId, priceTier, placeOfSupplyStateCode: placeOfSupply || null, invoiceDate, lineCount: lines.length, freightPaise, payments, note}, day);
   if (headerCode) bad(SALE_ERROR_TEXT[headerCode], headerCode);
 
-  const products = await loadProducts(db, lines.map((l) => l.sku));
+  const products = await loadProducts(db, lines.map((l) => l.sku), {services: true});
   const priced = priceSale({products, lines, tier: priceTier as PriceTier, sellerStateCode: company.stateCode, placeOfSupplyStateCode: placeOfSupply, freightPaise});
   if (!priced.ok) {
     const first = priced.errors[0];
