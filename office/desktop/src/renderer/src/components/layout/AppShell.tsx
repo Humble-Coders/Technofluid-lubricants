@@ -16,6 +16,7 @@ import { useRealBooks } from "@/hooks/useSales";
 import { useSession, useStaff } from "@/features/auth/session";
 import { CommandPalette } from "./CommandPalette";
 import { CompanyProvider, useCompany } from "@/features/companies/CompanyContext";
+import { resumeRoute } from "@/lib/drafts";
 import { CompanySwitcher } from "@/features/companies/CompanySwitcher";
 import { useBusyCount } from "@/lib/screenLoading";
 import { checkInDevice } from "@/services/deviceService";
@@ -99,12 +100,12 @@ function Shell() {
       const target = items.find((i) => i.shortcut === e.key);
       if (target) {
         e.preventDefault();
-        navigate(target.path);
+        navigate(resumeRoute(user.uid, companyId, target.path) ?? target.path);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [items, navigate]);
+  }, [items, navigate, user.uid, companyId]);
 
   return (
     <div className="flex h-full bg-canvas">
@@ -154,6 +155,9 @@ function Sidebar({
   }, [items]);
 
   const waiting = useApprovalsWaiting();
+  const { user } = useStaff();
+  const { companyId } = useCompany();
+  const navigate = useNavigate();
 
   return (
     // Collapsed width still clears the Mac traffic lights (they end at ~68px).
@@ -209,6 +213,14 @@ function Sidebar({
                   key={item.path}
                   to={item.path}
                   end={item.path === "/"}
+                  onClick={(e) => {
+                    // A half-filled invoice or bill under this section opens straight away.
+                    const resume = resumeRoute(user.uid, companyId, item.path);
+                    if (resume) {
+                      e.preventDefault();
+                      navigate(resume);
+                    }
+                  }}
                   title={item.shortcut ? `${item.label} (${modKey()}${item.shortcut})` : collapsed ? item.label : undefined}
                   aria-label={collapsed ? (count ? `${item.label}, ${count} waiting` : item.label) : undefined}
                   className={({ isActive }) =>

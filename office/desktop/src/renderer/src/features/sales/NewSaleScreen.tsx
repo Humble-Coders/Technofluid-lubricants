@@ -268,6 +268,7 @@ export function NewSaleScreen() {
     },
     {
       what: changeId ? "invoice change" : "invoice",
+      screen: true,
       ready: products.status === "ready" && services.status !== "loading" && (!changeId && !fromOrder ? true : prefilled),
       restore: (d) => {
         const bySku = new Map(sellables.map((p) => [p.sku, p]));

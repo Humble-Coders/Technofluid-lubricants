@@ -174,6 +174,7 @@ export function NewPurchaseScreen() {
     },
     {
       what: changeId ? "bill change" : "purchase bill",
+      screen: true,
       ready: stock.status === "ready" && (!changeId || prefilled),
       restore: (d) => {
         const byId = new Map(items.map((i) => [i.id, i]));

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useLocation } from "react-router";
 import { Banner, Button, Dialog } from "@/components/ui";
 import { useStaff } from "@/features/auth/session";
 import { useCompany as useCurrentCompany } from "@/features/companies/CompanyContext";
@@ -20,6 +21,8 @@ const PREFIX = "tf-draft:";
 interface Stored {
   at: number;
   data: unknown;
+  /** The screen it was typed on (path + query), so the sidebar can open it again. */
+  route?: string;
 }
 
 function read(key: string): Stored | null {
@@ -64,6 +67,28 @@ function sweepOld() {
   }
 }
 
+/**
+ * Where the sidebar should open for a section (3 Jan 2027): the screen of the newest unsaved
+ * draft under it (e.g. a half-filled invoice under /sales), or null to open the section itself.
+ */
+export function resumeRoute(uid: string, companyId: string, basePath: string): string | null {
+  if (basePath === "/") return null;
+  const mine = `${PREFIX}${uid}:${companyId}:`;
+  let best: Stored | null = null;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k?.startsWith(mine)) continue;
+      const d = read(k);
+      if (!d?.route || !d.route.startsWith(`${basePath}/`) || Date.now() - d.at > FORGET_AFTER_MS) continue;
+      if (!best || d.at > best.at) best = d;
+    }
+  } catch {
+    return null;
+  }
+  return best?.route ?? null;
+}
+
 const when = (at: number) => {
   const d = new Date(at);
   const time = d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
@@ -85,11 +110,18 @@ export interface Draft {
  * @param restore puts a snapshot back into the form.
  * @param ready true once the form has what it needs to restore (e.g. products loaded).
  * @param what "invoice", "purchase bill"…, for the messages.
+ * @param screen true for a whole-screen form: the sidebar opens it again while unsaved.
  */
-export function useDraft<T>(formKey: string | null, snapshot: T, { restore, ready = true, what }: { restore: (data: T) => void; ready?: boolean; what: string }): Draft {
+export function useDraft<T>(
+  formKey: string | null,
+  snapshot: T,
+  { restore, ready = true, what, screen = false }: { restore: (data: T) => void; ready?: boolean; what: string; /** A whole screen (invoice, bill): the sidebar opens it while it's unsaved. */ screen?: boolean },
+): Draft {
   const { user } = useStaff();
   const { companyId } = useCurrentCompany();
   const key = formKey ? `${PREFIX}${user.uid}:${companyId}:${formKey}` : null;
+  const location = useLocation();
+  const route = `${location.pathname}${location.search}`;
   const json = JSON.stringify(snapshot);
   const [phase, setPhase] = useState<"checking" | "asking" | "live">("checking");
   const [restoredAt, setRestoredAt] = useState<number | null>(null);
@@ -125,8 +157,8 @@ export function useDraft<T>(formKey: string | null, snapshot: T, { restore, read
   useEffect(() => {
     if (!key || phase !== "live" || !touched.current) return;
     if (json === blank.current) remove(key);
-    else write(key, { at: Date.now(), data: JSON.parse(json) });
-  }, [key, json, phase]);
+    else write(key, { at: Date.now(), data: JSON.parse(json), ...(screen ? { route } : {}) });
+  }, [key, json, phase, route, screen]);
 
   useEffect(() => {
     if (!el) return;
