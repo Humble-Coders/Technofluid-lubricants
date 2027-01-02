@@ -39,6 +39,7 @@ import { useProducts } from "@/hooks/useProducts";
 import { useServices } from "@/hooks/useServices";
 import { serviceAsProduct } from "@/services/serviceService";
 import { ServiceDialog } from "./ServicesScreen";
+import { useDraft } from "@/lib/drafts";
 import { useStaff } from "@/features/auth/session";
 import { useCompany, useInvoiceSeries, useSkippedNumbers, useSale, useSalesPaid } from "@/hooks/useSales";
 import { InvoiceNumberChoice, NO_CHOICE, OutsideBillPanel, readChoice, type NumberChoiceState } from "./InvoiceNumberChoice";
@@ -255,6 +256,44 @@ export function NewSaleScreen() {
   const [error, setError] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [prefilled, setPrefilled] = useState(false);
+
+  // Unsaved work is remembered when leaving the screen (3 Jan 2027).
+  const draftKey = changeId ? `sale:change:${changeId}` : fromShipmentId ? `sale:shipment:${fromShipmentId}` : fromDispatchId ? `sale:dispatch:${fromDispatchId}` : "sale:new";
+  const draft = useDraft(
+    draftKey,
+    {
+      customerId, invoiceDate, chargeRows, pays, note, numberChoice, outsideSeq, buyerName, buyerPhone, buyerAddress,
+      transport, vehicleNo, station, ewayBillNo, shipElsewhere, ship, reason,
+      lines: lines.map((l) => ({ sku: l.product?.sku ?? null, packs: l.packs, discount: l.discount, manualPrice: l.manualPrice })),
+    },
+    {
+      what: changeId ? "invoice change" : "invoice",
+      ready: products.status === "ready" && services.status !== "loading" && (!changeId && !fromOrder ? true : prefilled),
+      restore: (d) => {
+        const bySku = new Map(sellables.map((p) => [p.sku, p]));
+        const ls = d.lines.map((l, i) => ({ key: i, product: l.sku ? (bySku.get(l.sku) ?? null) : null, packs: l.packs, discount: l.discount, manualPrice: l.manualPrice }));
+        setLines(ls.length ? ls : [{ key: 0, ...EMPTY_LINE }]);
+        setNextKey(ls.length + 1);
+        setCustomerId(d.customerId);
+        setInvoiceDate(d.invoiceDate);
+        setChargeRows(d.chargeRows);
+        setPays(d.pays);
+        setNote(d.note);
+        setNumberChoice(d.numberChoice);
+        setOutsideSeq(d.outsideSeq);
+        setBuyerName(d.buyerName);
+        setBuyerPhone(d.buyerPhone);
+        setBuyerAddress(d.buyerAddress);
+        setTransport(d.transport);
+        setVehicleNo(d.vehicleNo);
+        setStation(d.station);
+        setEwayBillNo(d.ewayBillNo);
+        setShipElsewhere(d.shipElsewhere);
+        setShip(d.ship);
+        setReason(d.reason);
+      },
+    },
+  );
 
   // From a dispatch: the distributor's customer and exactly the dispatch's packs (once).
   useEffect(() => {
@@ -473,6 +512,7 @@ export function NewSaleScreen() {
         ...(src ? { fromOrder: src.link } : {}),
       };
       const r = changing && orig ? await editSale(requestId, orig.id, reason.trim(), input) : await createSale(requestId, input);
+      draft.clear();
       navigate(`/sales/${r.saleId}`, { state: { justCreated: r } });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -491,7 +531,7 @@ export function NewSaleScreen() {
   const loading = entities.status === "loading" || products.status === "loading" || company.status === "loading";
 
   return (
-    <>
+    <div ref={draft.ref} className="contents">
     <Workspace
       panel={
         <WorkspacePanel
@@ -541,7 +581,7 @@ export function NewSaleScreen() {
               {error ? <Banner tone="danger">{error}</Banner> : null}
               {problem ? <p className="text-label text-ink-muted">{problem}</p> : null}
               <div className="flex items-center gap-2">
-                <Button variant="ghost" onClick={() => navigate("/sales")} disabled={busy}>
+                <Button variant="ghost" onClick={() => (draft.clear(), navigate("/sales"))} disabled={busy}>
                   Cancel
                 </Button>
                 <Button variant="primary" className="flex-1" onClick={() => void save()} loading={busy} whyDisabled={problem}>
@@ -697,6 +737,7 @@ export function NewSaleScreen() {
       }
     >
       <div className="@container px-8 pt-6 pb-10">
+        {draft.notice}
         <PageHeader
           back={{ to: "/sales", label: "Sales" }}
           title={changing ? `Change ${orig?.invoiceNo ?? "invoice"}` : src ? `Invoice for ${src.title}` : "New sale"}
@@ -1002,7 +1043,7 @@ export function NewSaleScreen() {
         }}
       />
     ) : null}
-    </>
+    </div>
   );
 }
 

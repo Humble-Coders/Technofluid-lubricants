@@ -13,6 +13,7 @@ import {
 import { Badge, Banner, Button, Dialog, Field, Input, MoneyInput, Select } from "@/components/ui";
 import type { EntityRow } from "@/services/entityService";
 import { correctBalance, recordMoneyEntry, type RegisterRow } from "@/services/moneyService";
+import { useDraft } from "@/lib/drafts";
 
 type Option = { value: string; label: string; ref: MoneyAccountRef };
 
@@ -107,6 +108,22 @@ export function MoneyEntryForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Unsaved work is remembered when leaving the screen (3 Jan 2027).
+  const draft = useDraft(`money:${initial?.from ?? initial?.to ?? "new"}`, { from, to, amount, day, note }, {
+    what: "money entry",
+    restore: (d) => {
+      setFrom(d.from);
+      setTo(d.to);
+      setAmount(d.amount);
+      setDay(d.day);
+      setNote(d.note);
+    },
+  });
+  const close = (savedEntryId: string | null) => {
+    draft.clear();
+    onClose(savedEntryId);
+  };
+
   const fromRef = opts.all.find((o) => o.value === from)?.ref;
   const toRef = opts.all.find((o) => o.value === to)?.ref;
   let amountPaise = NaN;
@@ -129,7 +146,7 @@ export function MoneyEntryForm({
     setError(null);
     try {
       const { entryId } = await recordMoneyEntry({ from: fromRef, to: toRef, amountPaise, businessDay: day, note: note.trim() || null });
-      onClose(entryId);
+      close(entryId);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
@@ -140,12 +157,12 @@ export function MoneyEntryForm({
     <Dialog
       title="Record money in or out"
       size="md"
-      onClose={() => onClose(null)}
+      onClose={() => close(null)}
       busy={busy}
       footer={
         <>
           {problem ? <span className="mr-auto min-w-0 text-label text-ink-muted">{problem}</span> : null}
-          <Button variant="ghost" onClick={() => onClose(null)} disabled={busy}>
+          <Button variant="ghost" onClick={() => close(null)} disabled={busy}>
             Cancel
           </Button>
           <Button variant="primary" onClick={() => void save()} loading={busy} whyDisabled={problem}>
@@ -154,6 +171,8 @@ export function MoneyEntryForm({
         </>
       }
     >
+      <div ref={draft.ref} className="space-y-4">
+      {draft.notice}
       <div className="grid grid-cols-2 gap-x-3 gap-y-4">
         <Field label="From" htmlFor="me-from">
           <AccountPicker id="me-from" value={from} onChange={setFrom} parties={opts.partyOpts} registers={opts.regOpts} />
@@ -180,6 +199,7 @@ export function MoneyEntryForm({
         <p className="text-label text-ink-muted">From and To can each be a customer / supplier or our cash / bank: money received, money paid, a transfer between our accounts, or a balance moved between two parties.</p>
       )}
       {error ? <Banner tone="danger">{error}</Banner> : null}
+      </div>
     </Dialog>
   );
 }
@@ -212,6 +232,21 @@ export function CorrectionDialog({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
+  // Unsaved work is remembered when leaving the screen (3 Jan 2027).
+  const unsaved = useDraft(`correction:${initialTarget ?? "new"}`, { target, wanted, owedBy, reason }, {
+    what: "balance correction",
+    restore: (d) => {
+      setTarget(d.target);
+      setWanted(d.wanted);
+      setOwedBy(d.owedBy);
+      setReason(d.reason);
+    },
+  });
+  const close = (savedEntryId: string | null) => {
+    unsaved.clear();
+    onClose(savedEntryId);
+  };
+
   const ref = opts.all.find((o) => o.value === target)?.ref;
   const isParty = ref?.kind === "PARTY";
   const current = !ref ? null : ref.kind === "PARTY" ? (partyBalances?.[ref.entityId]?.balancePaise ?? null) : ref.kind === "CASH" || ref.kind === "BANK" ? (registerBalances?.[ref.registerId] ?? null) : null;
@@ -233,9 +268,10 @@ export function CorrectionDialog({
     try {
       const r = await correctBalance(ref, wantedSigned, indiaDate(), reason);
       if (r.noChange) {
+        unsaved.clear();
         setDone("Already right. Nothing was recorded.");
         setBusy(false);
-      } else onClose(r.entryId ?? null);
+      } else close(r.entryId ?? null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
@@ -246,12 +282,12 @@ export function CorrectionDialog({
     <Dialog
       title="Correct a balance"
       size="md"
-      onClose={() => onClose(null)}
+      onClose={() => close(null)}
       busy={busy}
       footer={
         <>
           {blocked ? <span className="mr-auto min-w-0 text-label text-ink-muted">{blocked}</span> : null}
-          <Button variant="ghost" onClick={() => onClose(null)} disabled={busy}>
+          <Button variant="ghost" onClick={() => close(null)} disabled={busy}>
             {done ? "Close" : "Cancel"}
           </Button>
           <Button variant="primary" onClick={() => void save()} loading={busy} disabled={!draft || !reason.trim() || Boolean(done)}>
@@ -260,6 +296,8 @@ export function CorrectionDialog({
         </>
       }
     >
+      <div ref={unsaved.ref} className="space-y-4">
+      {unsaved.notice}
       <Field label="Whose balance" htmlFor="cb-target" help={ref ? `Now in the books: ${current === null ? "- (books unreachable or not saved yet)" : describe(current)}` : undefined}>
         <AccountPicker id="cb-target" value={target} onChange={setTarget} parties={opts.partyOpts} registers={opts.regOpts} />
       </Field>
@@ -287,6 +325,7 @@ export function CorrectionDialog({
       ) : null}
       {done ? <Banner tone="success">{done}</Banner> : null}
       {error ? <Banner tone="danger">{error}</Banner> : null}
+      </div>
     </Dialog>
   );
 }

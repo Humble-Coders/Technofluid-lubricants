@@ -24,6 +24,7 @@ import type { EntityRow } from "@/services/entityService";
 import { ExpenseDetail } from "./ExpenseDetail";
 import { EntriesTable } from "./MoneyScreen";
 import { byDate, useDateRange } from "@/components/DateRangeFilter";
+import { useDraft } from "@/lib/drafts";
 
 const STATES = Object.entries(GST_STATES).sort((a, b) => a[1].localeCompare(b[1]));
 const RATES = [0, 500, 1200, 1800, 2800, 4000];
@@ -144,6 +145,36 @@ function ExpenseForm({ categories, registers, suppliers, onClose }: { categories
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Unsaved work is remembered when leaving the screen (3 Jan 2027).
+  const draft = useDraft(
+    "expense:new",
+    { categoryId, newCategory, registerId, amount, day, note, gstOn, supplierId, supName, supGstin, supState, billNo, billDate, rateBp, enterAs },
+    {
+      what: "expense",
+      restore: (d) => {
+        setCategoryId(d.categoryId);
+        setNewCategory(d.newCategory);
+        setRegisterId(d.registerId);
+        setAmount(d.amount);
+        setDay(d.day);
+        setNote(d.note);
+        setGstOn(d.gstOn);
+        setSupplierId(d.supplierId);
+        setSupName(d.supName);
+        setSupGstin(d.supGstin);
+        setSupState(d.supState);
+        setBillNo(d.billNo);
+        setBillDate(d.billDate);
+        setRateBp(d.rateBp);
+        setEnterAs(d.enterAs);
+      },
+    },
+  );
+  const close = () => {
+    draft.clear();
+    onClose();
+  };
+
   const register = registers.find((r) => r.id === registerId);
   const category = categories.find((c) => c.id === categoryId);
   const supplier = suppliers.find((s) => s.id === supplierId);
@@ -200,7 +231,7 @@ function ExpenseForm({ categories, registers, suppliers, onClose }: { categories
     setError(null);
     try {
       await recordExpense({ categoryId: category.id, registerId: register.id, registerKind: register.kind, amountPaise: gross, businessDay: day, note: note.trim() || null, gst });
-      onClose();
+      close();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
@@ -211,12 +242,12 @@ function ExpenseForm({ categories, registers, suppliers, onClose }: { categories
     <Dialog
       title="Add expense"
       size="lg"
-      onClose={onClose}
+      onClose={close}
       busy={busy}
       footer={
         <>
           {problem ? <span className="mr-auto min-w-0 text-label text-ink-muted">{problem}</span> : null}
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
+          <Button variant="ghost" onClick={close} disabled={busy}>
             Cancel
           </Button>
           <Button variant="primary" onClick={() => void save()} loading={busy} whyDisabled={problem}>
@@ -225,6 +256,8 @@ function ExpenseForm({ categories, registers, suppliers, onClose }: { categories
         </>
       }
     >
+      <div ref={draft.ref} className="space-y-4">
+      {draft.notice}
       <div className="grid grid-cols-2 gap-x-4 gap-y-4">
         <Field label="Category" htmlFor="ex-cat">
           <div className="space-y-2">
@@ -342,6 +375,7 @@ function ExpenseForm({ categories, registers, suppliers, onClose }: { categories
       ) : null}
 
       {error ? <Banner tone="danger">{error}</Banner> : null}
+      </div>
     </Dialog>
   );
 }

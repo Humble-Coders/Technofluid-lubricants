@@ -2,6 +2,7 @@ import { CircleCheck, Lock } from "lucide-react";
 import { useMemo, useState } from "react";
 import { MAIN_LINE, companyFormErrors, companyPeriod, companyPeriodIn, indiaDate, nextYearDates, prettyDay } from "@technofluid/core";
 import { Banner, Button, Checkbox, Dialog, Field, FormError, Input, Segmented, Select } from "@/components/ui";
+import { useDraft } from "@/lib/drafts";
 import { companyRequestId, createCompany, type CompanyDetails, type CompanyRow, type Copied } from "@/services/companyService";
 import { CloseYearDialog, CompanyDetailsFields } from "./CompanyPanel";
 
@@ -39,6 +40,32 @@ export function CompanyFormDialog({ mode, companies, onClose, onCreated }: { mod
   const [closingSource, setClosingSource] = useState(false);
   const [done, setDone] = useState<{ companyId: string; copied: Copied | null } | null>(null);
 
+  // Unsaved work is remembered when leaving the screen (3 Jan 2027).
+  const draft = useDraft(
+    newYear ? `company:newYear:${newYear.id}` : "company:new",
+    { name, details, fyStartMonth, booksBeginFrom, sourceId, copy, carry, asOf, pendingBills, joinsMain, lineFrom },
+    {
+      what: newYear ? "new financial year" : "company",
+      restore: (d) => {
+        setName(d.name);
+        setDetails(d.details);
+        setFyStartMonth(d.fyStartMonth);
+        setBooksBeginFrom(d.booksBeginFrom);
+        setSourceId(d.sourceId);
+        setCopy(d.copy);
+        setCarry(d.carry);
+        setAsOf(d.asOf);
+        setPendingBills(d.pendingBills);
+        setJoinsMain(d.joinsMain);
+        setLineFrom(d.lineFrom);
+      },
+    },
+  );
+  const cancel = () => {
+    draft.clear();
+    onClose();
+  };
+
   const source = usable.find((c) => c.id === sourceId) ?? null;
   // A new year of a money-only company simply continues that company's books.
   const continuesPerson = Boolean(newYear && newYear.line !== MAIN_LINE);
@@ -71,6 +98,7 @@ export function CompanyFormDialog({ mode, companies, onClose, onCreated }: { mod
         },
         requestId,
       );
+      draft.clear();
       setDone({ companyId: r.companyId, copied: r.copied });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -85,12 +113,12 @@ export function CompanyFormDialog({ mode, companies, onClose, onCreated }: { mod
     <Dialog
       title={newYear ? "New financial year" : "Add company"}
       subtitle={newYear ? `Continues ${newYear.name} (${companyPeriodIn(newYear, companies)})` : "A separate set of books in Humble Ledger"}
-      onClose={onClose}
+      onClose={cancel}
       busy={busy}
       size="lg"
       footer={
         <>
-          <Button onClick={onClose} disabled={busy}>
+          <Button onClick={cancel} disabled={busy}>
             Cancel
           </Button>
           <Button variant="primary" loading={busy} onClick={() => void submit()}>
@@ -99,6 +127,8 @@ export function CompanyFormDialog({ mode, companies, onClose, onCreated }: { mod
         </>
       }
     >
+      <div ref={draft.ref} className="contents">
+      {draft.notice}
       <CompanyDetailsFields name={name} onName={setName} details={details} set={set} nameError={shown.name} />
 
       <div className="grid grid-cols-2 gap-3">
@@ -209,6 +239,7 @@ export function CompanyFormDialog({ mode, companies, onClose, onCreated }: { mod
       {error ? <FormError>{error}</FormError> : null}
 
       {closingSource && source ? <CloseYearDialog company={source} defaultDate={asOf} onClose={() => setClosingSource(false)} /> : null}
+      </div>
     </Dialog>
   );
 }

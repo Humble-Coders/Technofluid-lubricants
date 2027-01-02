@@ -5,6 +5,7 @@ import { Button, Dialog, Field, FormError, Input, MoneyInput, Select } from "@/c
 import { useCompany } from "@/features/companies/CompanyContext";
 import { newRequestId } from "@/services/stockService";
 import { recordCompanyTransfer, watchRegistersOfLine, type RegisterRow } from "@/services/moneyService";
+import { useDraft } from "@/lib/drafts";
 
 /**
  * Money between companies (Admin): from this company's cash / bank into another company's.
@@ -26,6 +27,23 @@ export function CompanyTransferDialog({ registers, onClose, onSaved }: { registe
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Unsaved work is remembered when leaving the screen (3 Jan 2027).
+  const draft = useDraft("company-transfer:new", { fromId, toCompanyId, toId, amount, day, note }, {
+    what: "money move",
+    restore: (d) => {
+      setFromId(d.fromId);
+      setToCompanyId(d.toCompanyId);
+      setToId(d.toId);
+      setAmount(d.amount);
+      setDay(d.day);
+      setNote(d.note);
+    },
+  });
+  const close = () => {
+    draft.clear();
+    onClose();
+  };
 
   useEffect(() => {
     if (!toCompany) return setTheirs([]);
@@ -52,6 +70,7 @@ export function CompanyTransferDialog({ registers, onClose, onSaved }: { registe
     setError(null);
     try {
       const r = await recordCompanyTransfer({ requestId, toCompanyId: toCompany.id, fromRegisterId: fromId, toRegisterId: toId, amountPaise: paise, businessDay: day, note: note.trim() || null });
+      draft.clear();
       onSaved(r.entryId);
       onClose();
     } catch (e) {
@@ -64,12 +83,12 @@ export function CompanyTransferDialog({ registers, onClose, onSaved }: { registe
     <Dialog
       title="Move money to another company"
       subtitle={company ? `From ${company.name}` : undefined}
-      onClose={onClose}
+      onClose={close}
       busy={busy}
       size="md"
       footer={
         <>
-          <Button onClick={onClose} disabled={busy}>
+          <Button onClick={close} disabled={busy}>
             Cancel
           </Button>
           <Button variant="primary" icon={<ArrowRightLeft />} loading={busy} onClick={() => void submit()}>
@@ -78,6 +97,8 @@ export function CompanyTransferDialog({ registers, onClose, onSaved }: { registe
         </>
       }
     >
+      <div ref={draft.ref} className="space-y-4">
+      {draft.notice}
       {others.length === 0 ? (
         <p className="text-body text-ink">There's no other company to move money to. Add one in Companies first.</p>
       ) : (
@@ -126,6 +147,7 @@ export function CompanyTransferDialog({ registers, onClose, onSaved }: { registe
         </>
       )}
       {error ? <FormError>{error}</FormError> : null}
+      </div>
     </Dialog>
   );
 }

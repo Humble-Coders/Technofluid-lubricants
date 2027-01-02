@@ -14,6 +14,7 @@ import {
 } from "@technofluid/core";
 import { Banner, Button, Checkbox, Dialog, Field, IconButton, Input, MoneyInput, Segmented, Select } from "@/components/ui";
 import { useStaff } from "@/features/auth/session";
+import { useDraft } from "@/lib/drafts";
 import { lookUpGstin, saveEntity, type EntityRow } from "@/services/entityService";
 
 const STATES = Object.entries(GST_STATES).sort((a, b) => a[1].localeCompare(b[1]));
@@ -68,6 +69,41 @@ export function EntityForm({
   const [gstNote, setGstNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const formId = useId();
+
+  // Unsaved work is remembered when leaving the screen (3 Jan 2027).
+  // Opened with details already filled in (from a picker or a bill): those win, nothing is remembered.
+  const draft = useDraft(
+    defaults && !entity ? null : `entity:${entity?.id ?? "new"}`,
+    { name, kinds, phones, email, gstin, gstVerified: gstVerified ?? null, gstTouched: gstVerified !== undefined, line1, line2, city, district, pincode, stateCode, priceTier, credit, notes, hasOpening, openDir, openAmount, openAsOf },
+    {
+      what: kinds.includes("supplier") && !kinds.includes("customer") ? "supplier" : "customer",
+      restore: (d) => {
+        setName(d.name);
+        setKinds(d.kinds);
+        setPhones(d.phones);
+        setEmail(d.email);
+        setGstin(d.gstin);
+        setGstVerified(d.gstTouched ? d.gstVerified : undefined);
+        setLine1(d.line1);
+        setLine2(d.line2);
+        setCity(d.city);
+        setDistrict(d.district);
+        setPincode(d.pincode);
+        setStateCode(d.stateCode);
+        setPriceTier(d.priceTier);
+        setCredit(d.credit);
+        setNotes(d.notes);
+        setHasOpening(d.hasOpening);
+        setOpenDir(d.openDir);
+        setOpenAmount(d.openAmount);
+        setOpenAsOf(d.openAsOf);
+      },
+    },
+  );
+  const close = (savedId: string | null) => {
+    draft.clear();
+    onClose(savedId);
+  };
 
   // A valid GSTIN decides the state (GST place of supply).
   const gstCheck = gstin.trim() ? checkGstin(gstin) : null;
@@ -143,7 +179,7 @@ export function EntityForm({
         ...(allowSameGstin ? { allowSameGstin: true } : {}),
         ...(gstVerified !== undefined ? { gstVerified } : {}),
       });
-      onClose(r.entityId);
+      close(r.entityId);
     } catch (e) {
       const text = e instanceof Error ? e.message : String(e);
       if (/already used by/i.test(text)) setSameGstin(text);
@@ -157,11 +193,11 @@ export function EntityForm({
       title={entity ? `Edit ${entity.name}` : "Add customer or supplier"}
       subtitle={walkIn ? "The walk-in customer. Only its notes can change." : "Saved here and in the books (Humble Ledger)."}
       size="lg"
-      onClose={() => onClose(null)}
+      onClose={() => close(null)}
       busy={busy}
       footer={
         <>
-          <Button variant="ghost" onClick={() => onClose(null)} disabled={busy}>
+          <Button variant="ghost" onClick={() => close(null)} disabled={busy}>
             Cancel
           </Button>
           <Button type="submit" form={formId} variant="primary" loading={busy}>
@@ -170,6 +206,8 @@ export function EntityForm({
         </>
       }
     >
+      <div ref={draft.ref} className="contents">
+      {draft.notice}
       <form
         id={formId}
         onSubmit={(e) => {
@@ -363,6 +401,7 @@ export function EntityForm({
           {message ? <Banner tone="danger">{message}</Banner> : null}
         </fieldset>
       </form>
+      </div>
     </Dialog>
   );
 }

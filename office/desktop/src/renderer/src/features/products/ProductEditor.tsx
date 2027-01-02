@@ -2,6 +2,7 @@ import { AlertTriangle, Lock } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { formatINR, packPricePaise, piecesPerPackFromLabel, priceBasisFromLabel, toMilli } from "@technofluid/core";
 import { Banner, Button, Checkbox, Field, Input, MoneyInput, Select, Switch, modKey } from "@/components/ui";
+import { useDraft } from "@/lib/drafts";
 import { addProduct, editProduct, GST_SLABS } from "@/services/productEditService";
 import { PRICE_PER_OPTIONS } from "@/services/priceService";
 import type { Product } from "@/services/productService";
@@ -44,6 +45,20 @@ export function ProductEditor({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
+  // Unsaved work is remembered when leaving the screen (3 Jan 2027).
+  const draft = useDraft(
+    mode.kind === "edit" ? `product:edit:${mode.product.sku}` : mode.from ? `product:copy:${mode.from.sku}` : "product:new",
+    { values, skuTouched, switchOff },
+    {
+      what: isNew ? "product" : "product change",
+      restore: (d) => {
+        setValues(d.values);
+        setSkuTouched(d.skuTouched);
+        setSwitchOff(d.switchOff);
+      },
+    },
+  );
+
   // Suggest a SKU from name, grade and pack until the person types their own.
   const sku = isNew && !skuTouched ? suggestSku(values, mode.from?.sku) : values.sku;
 
@@ -64,6 +79,7 @@ export function ProductEditor({
 
   const cancel = () => {
     if (dirty && !window.confirm("Discard your unsaved changes?")) return;
+    draft.clear();
     onDone({ saved: 0 });
   };
 
@@ -76,6 +92,7 @@ export function ProductEditor({
       setSaving(true);
       try {
         const saved = await editProduct(mode.product.sku, changes);
+        draft.clear();
         onDone({ saved: saved.length });
       } catch (error) {
         setSaveError(error instanceof Error ? error.message : String(error));
@@ -90,6 +107,7 @@ export function ProductEditor({
     setSaving(true);
     try {
       const newSku = await addProduct(product, mode.from ? { of: mode.from.sku, switchOffOriginal: switchOff } : undefined);
+      draft.clear();
       onDone({ saved: 1, newSku });
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : String(error));
@@ -147,6 +165,7 @@ export function ProductEditor({
 
   return (
     <form
+      ref={draft.ref}
       className="flex min-h-0 flex-1 flex-col"
       onSubmit={(e) => {
         e.preventDefault();
@@ -164,6 +183,7 @@ export function ProductEditor({
       }}
     >
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-6">
+        {draft.notice}
         <Field label="Name" htmlFor="pf-name" error={errors.name}>
           {input("name", { autoFocus: true })}
         </Field>

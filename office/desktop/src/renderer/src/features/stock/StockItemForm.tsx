@@ -3,6 +3,7 @@ import { useState } from "react";
 import { PACKING_PARTS, partItem } from "@technofluid/core";
 import { Banner, Button, Field, Input, Select } from "@/components/ui";
 import { useStaff } from "@/features/auth/session";
+import { useDraft } from "@/lib/drafts";
 import { saveStockItem, type StockItem } from "@/services/stockService";
 
 /**
@@ -46,6 +47,29 @@ export function StockItemForm({
   const [error, setError] = useState<string | null>(null);
   const hasHistory = Boolean(item?.lastMovementAt) || (item?.onHandMilli ?? 0) !== 0;
 
+  // Unsaved work is remembered when leaving the screen (3 Jan 2027).
+  const draft = useDraft(
+    `stockItem:${item?.id ?? "new"}`,
+    { kind, name, code, baseUnit, density, aliases, printName, weight },
+    {
+      what: "stock item",
+      restore: (d) => {
+        setKind(d.kind);
+        setName(d.name);
+        setCode(d.code);
+        setBaseUnit(d.baseUnit);
+        setDensity(d.density);
+        setAliases(d.aliases);
+        setPrintName(d.printName);
+        setWeight(d.weight);
+      },
+    },
+  );
+  const done = (itemId: string | null) => {
+    draft.clear();
+    onDone(itemId);
+  };
+
   const save = async () => {
     setError(null);
     if (!name.trim()) return setError("Enter a name.");
@@ -65,7 +89,7 @@ export function StockItemForm({
         printName: printValid && printName && printName.toLowerCase() !== name.trim().toLowerCase() ? printName : null,
         ...(kind === "consumable" ? { emptyWeightGrams: w } : {}),
       });
-      onDone(itemId);
+      done(itemId);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy(false);
@@ -74,16 +98,18 @@ export function StockItemForm({
 
   return (
     <form
+      ref={draft.ref}
       className="flex min-h-0 flex-1 flex-col"
       onSubmit={(e) => {
         e.preventDefault();
         void save();
       }}
       onKeyDown={(e) => {
-        if (e.key === "Escape") onDone(null);
+        if (e.key === "Escape") done(null);
       }}
     >
       <div className="-mx-1 min-h-0 flex-1 space-y-4 overflow-y-auto px-1 pb-4">
+        {draft.notice}
         {item ? null : (
           <Field label="Kind" htmlFor="si-kind">
             <Select id="si-kind" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
@@ -160,7 +186,7 @@ export function StockItemForm({
         {error ? <Banner tone="danger">{error}</Banner> : null}
       </div>
       <div className="flex shrink-0 justify-end gap-2 border-t border-line pt-4">
-        <Button variant="ghost" onClick={() => onDone(null)} disabled={busy}>
+        <Button variant="ghost" onClick={() => done(null)} disabled={busy}>
           Cancel
         </Button>
         <Button type="submit" variant="primary" loading={busy}>

@@ -41,6 +41,7 @@ import { AiBillBar } from "./AiBillBar";
 import { otherUnitPrice } from "@/features/stock/OtherUnitText";
 import { UnitQtyInput } from "@/features/stock/UnitQtyInput";
 import { chargeRow, ChargesEditor, chargesFromRows, rowsFromCharges, type ChargeRow } from "@/components/ChargesEditor";
+import { useDraft } from "@/lib/drafts";
 
 type Line = { key: number; item: StockItem | null; qty: string; taxable: string; gst: string; printed?: string; note?: string | null };
 type Pay = { registerId: string; amount: string };
@@ -112,6 +113,7 @@ export function NewPurchaseScreen() {
   // so GST shows correctly before they're added.
   const [newSupplier, setNewSupplier] = useState<BillSupplierDetails | null>(null);
   const [billGstin, setBillGstin] = useState<string | null>(null);
+  const [supplierNote, setSupplierNote] = useState<string | null>(null);
   const [learned, setLearned] = useState<BillMatch[]>([]);
   useEffect(() => (AI_BILL_READING_ENABLED ? watchBillMatches(setLearned) : undefined), []);
   const [tab, setTab] = useState<PanelTab>("bill");
@@ -161,6 +163,41 @@ export function NewPurchaseScreen() {
     setNote(orig.note ?? "");
     setPrefilled(true);
   }, [orig, prefilled, stock]);
+
+  // Unsaved work is remembered when leaving the screen (3 Jan 2027).
+  const draft = useDraft(
+    changeId ? `purchase:change:${changeId}` : "purchase:new",
+    {
+      supplierId, billNo, billDate, chargeRows, afterRows, roundOff, supplierTotal, alreadyCounted, cash, bank, note, reason,
+      supplierNote, newSupplier, billGstin,
+      lines: lines.map((l) => ({ itemId: l.item?.id ?? null, qty: l.qty, taxable: l.taxable, gst: l.gst, printed: l.printed ?? null, note: l.note ?? null })),
+    },
+    {
+      what: changeId ? "bill change" : "purchase bill",
+      ready: stock.status === "ready" && (!changeId || prefilled),
+      restore: (d) => {
+        const byId = new Map(items.map((i) => [i.id, i]));
+        const ls = d.lines.map((l, i) => ({ key: i, item: l.itemId ? (byId.get(l.itemId) ?? null) : null, qty: l.qty, taxable: l.taxable, gst: l.gst, printed: l.printed ?? undefined, note: l.note }));
+        setLines(ls.length ? ls : [{ key: 0, ...EMPTY_LINE }]);
+        setNextKey(ls.length + 1);
+        setSupplierId(d.supplierId);
+        setBillNo(d.billNo);
+        setBillDate(d.billDate);
+        setChargeRows(d.chargeRows.map((r) => chargeRow(r.label, r.amount)));
+        setAfterRows(d.afterRows.map((r) => chargeRow(r.label, r.amount)));
+        setRoundOff(d.roundOff);
+        setSupplierTotal(d.supplierTotal);
+        setAlreadyCounted(d.alreadyCounted);
+        setCash(d.cash);
+        setBank(d.bank);
+        setNote(d.note);
+        setReason(d.reason);
+        setSupplierNote(d.supplierNote);
+        setNewSupplier(d.newSupplier);
+        setBillGstin(d.billGstin);
+      },
+    },
+  );
   const paidOnOld = orig ? (origPaid?.paidPaise ?? orig.paidAtPurchasePaise) : 0;
   const changeBlocked = changeId ? whyNotChangeable(orig, original.status, access) : null;
 
@@ -291,6 +328,7 @@ export function NewPurchaseScreen() {
         note: note.trim() || null,
       };
       const r = changing && orig ? await editPurchase(requestId, orig.id, reason.trim(), input) : await createPurchase(requestId, input);
+      draft.clear();
       navigate(`/purchases/${r.purchaseId}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -300,7 +338,6 @@ export function NewPurchaseScreen() {
   };
 
   // The AI read a bill: fill the form from it (everything stays editable; notes say what to check).
-  const [supplierNote, setSupplierNote] = useState<string | null>(null);
   const applyReading = (reading: ReadBill) => {
     const d = billToPurchaseDraft(reading, suppliers.map((s) => ({ id: s.id, name: s.name, gstin: s.gstin })), items, learned);
     setSupplierId(d.supplierId);
@@ -323,7 +360,7 @@ export function NewPurchaseScreen() {
   const loading = entities.status === "loading" || stock.status === "loading";
 
   return (
-    <>
+    <div ref={draft.ref} className="contents">
       <Workspace
         panel={
           <WorkspacePanel
@@ -338,7 +375,7 @@ export function NewPurchaseScreen() {
                 {error ? <Banner tone="danger">{error}</Banner> : null}
                 {problem ? <p className="text-label text-ink-muted">{problem}</p> : null}
                 <div className="flex items-center gap-2">
-                  <Button variant="ghost" onClick={() => navigate("/purchases")} disabled={busy}>
+                  <Button variant="ghost" onClick={() => (draft.clear(), navigate("/purchases"))} disabled={busy}>
                     Cancel
                   </Button>
                   <Button variant="primary" className="flex-1" onClick={() => void save()} loading={busy} whyDisabled={problem}>
@@ -527,6 +564,7 @@ export function NewPurchaseScreen() {
         }
       >
         <div className="@container px-8 pt-6 pb-10">
+          {draft.notice}
           <PageHeader back={{ to: "/purchases", label: "Purchases" }} title={changing ? `Change ${orig?.ref ?? "bill"}` : "New purchase"} badge={loading ? <Spinner /> : null} subtitle={changing ? "The new bill gets the next PB number when it's saved." : "Our reference (PB/…) is given on save."} />
           {AI_BILL_READING_ENABLED ? <AiBillBar onRead={applyReading} /> : null}
 
@@ -683,7 +721,7 @@ export function NewPurchaseScreen() {
           }}
         />
       ) : null}
-    </>
+    </div>
   );
 }
 

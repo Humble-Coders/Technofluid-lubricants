@@ -3,6 +3,7 @@ import { checkAccountDetails, mobileOf, type AccountDetails, type DetailErrors }
 import { Banner, Button, Dialog, Field, FormError, Input, Select, Textarea } from "@/components/ui";
 import { useStaff } from "@/features/auth/session";
 import { useEntities } from "@/hooks/useEntities";
+import { useDraft } from "@/lib/drafts";
 import {
   addDealer,
   addDistributor,
@@ -92,7 +93,13 @@ export function DistributorDialog({
   const [password, setPassword] = useState(suggestPassword);
   // Created and approved in one go: the WhatsApp message and the customer it's linked to.
   const [created, setCreated] = useState<{ name: string; phone: string; loginId: string; password: string; customer: ApprovedCustomer | null } | null>(null);
-  const actions = useAccountActions("distributor", distributor?.id ?? null, onClose);
+  // Unsaved work is remembered when leaving the screen (3 Jan 2027). The password isn't kept.
+  const draft = useDraft(`websiteDistributor:${distributor?.id ?? "new"}`, { form }, { what: "distributor", restore: (d) => setForm(d.form) });
+  const close = () => {
+    draft.clear();
+    onClose();
+  };
+  const actions = useAccountActions("distributor", distributor?.id ?? null, close);
   const changed = creating || !same(form, start);
   const customer = distributor && entities.status === "ready" ? entities.data.find((e) => e.distributorId === distributor.id) ?? null : null;
 
@@ -114,6 +121,7 @@ export function DistributorDialog({
     try {
       if (creating) {
         const id = await addDistributor(r.value, { uid: user.uid });
+        draft.clear();
         const name = titleCase(r.value.details.name);
         try {
           // The password was set here, so approve at once (login made, customer linked).
@@ -126,7 +134,7 @@ export function DistributorDialog({
         setBusy(false);
       } else {
         await updateDistributor(distributor, r.value);
-        onClose();
+        close();
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -136,7 +144,7 @@ export function DistributorDialog({
 
   if (created) {
     return (
-      <Dialog title="Distributor created" subtitle="Send the login on WhatsApp" onClose={onClose} size="md" footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
+      <Dialog title="Distributor created" subtitle="Send the login on WhatsApp" onClose={close} size="md" footer={<Button variant="primary" onClick={close}>Done</Button>}>
         <div className="space-y-3">
           <LoginMessage name={created.name} phone={created.phone} loginId={created.loginId} password={created.password} />
           <CustomerNote customer={created.customer} />
@@ -144,7 +152,7 @@ export function DistributorDialog({
       </Dialog>
     );
   }
-  if (approving) return <ApproveDialog kind="distributor" id={approving.id} name={approving.name} phone={approving.phone} ownLogin={approving.ownLogin} onClose={onClose} />;
+  if (approving) return <ApproveDialog kind="distributor" id={approving.id} name={approving.name} phone={approving.phone} ownLogin={approving.ownLogin} onClose={close} />;
   if (removing && distributor) {
     return <ConfirmRemove name={distributor.name} what="distributor" busy={actions.busy} error={actions.error} onConfirm={() => void actions.remove()} onClose={() => setRemoving(false)} />;
   }
@@ -153,7 +161,7 @@ export function DistributorDialog({
     <Dialog
       title={creating ? "Create Distributor" : distributor.name}
       subtitle={creating ? "New distributor account. Set their password here; creating approves them." : `Added by ${addedBy(distributor.createdBy, distributor.id)}`}
-      onClose={onClose}
+      onClose={close}
       busy={busy || actions.busy}
       size="lg"
       footer={
@@ -168,7 +176,7 @@ export function DistributorDialog({
               onRemove={() => setRemoving(true)}
             />
           ) : null}
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
+          <Button variant="ghost" onClick={close} disabled={busy}>
             Cancel
           </Button>
           <Button variant="primary" onClick={() => void save()} loading={busy} disabled={!changed || conflict} title={conflict ? "Another distributor already covers this territory" : changed ? undefined : "Nothing changed yet"}>
@@ -177,6 +185,8 @@ export function DistributorDialog({
         </>
       }
     >
+      <div ref={draft.ref} className="contents">
+      {draft.notice}
       {distributor ? (
         <div className="flex flex-wrap items-center gap-2 text-label text-ink-muted">
           <AccountStatusBadge status={distributor.status} isActive={distributor.isActive} />
@@ -187,6 +197,7 @@ export function DistributorDialog({
       ) : null}
       <DistributorForm form={form} onChange={setForm} errors={errors} distributor={distributor} others={all} onConflict={setConflict} password={creating ? { value: password, onChange: setPassword } : undefined} />
       {error || actions.error ? <FormError>{error ?? actions.error}</FormError> : null}
+      </div>
     </Dialog>
   );
 }
@@ -204,7 +215,23 @@ export function DealerDialog({ dealer, distributors, addedBy, onClose }: { deale
   const [error, setError] = useState<string | null>(null);
   const [approving, setApproving] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const actions = useAccountActions("dealer", dealer?.id ?? null, onClose);
+  // Unsaved work is remembered when leaving the screen (3 Jan 2027).
+  const draft = useDraft(
+    `websiteDealer:${dealer?.id ?? "new"}`,
+    { details, distributorId },
+    {
+      what: "dealer",
+      restore: (d) => {
+        setDetails(d.details);
+        setDistributorId(d.distributorId);
+      },
+    },
+  );
+  const close = () => {
+    draft.clear();
+    onClose();
+  };
+  const actions = useAccountActions("dealer", dealer?.id ?? null, close);
 
   const distributor = distributors.find((d) => d.id === (dealer?.distributorId ?? distributorId)) ?? null;
   const changed = creating || !same(details, start);
@@ -236,7 +263,7 @@ export function DealerDialog({ dealer, distributors, addedBy, onClose }: { deale
     try {
       if (creating) await addDealer(r.value, distributor!, { uid: user.uid });
       else await updateDealer(dealer, r.value);
-      onClose();
+      close();
     } catch (e) {
       const msg = e instanceof Error ? e.message : "";
       setError(/permission|only an admin/i.test(msg) ? (creating ? "You can't add a dealer under this distributor." : "You can't edit this dealer.") : creating ? "Couldn't add the dealer. Please try again." : "Couldn't save the changes. Please try again.");
@@ -246,7 +273,7 @@ export function DealerDialog({ dealer, distributors, addedBy, onClose }: { deale
 
   if (approving && dealer) {
     const blocked = !distributor ? "This dealer's distributor doesn't exist any more." : distributor.status !== "approved" ? `Approve the distributor ${distributor.name} first.` : null;
-    return <ApproveDialog kind="dealer" id={dealer.id} name={dealer.name} phone={dealer.phone} ownLogin={false} blocked={blocked} onClose={onClose} />;
+    return <ApproveDialog kind="dealer" id={dealer.id} name={dealer.name} phone={dealer.phone} ownLogin={false} blocked={blocked} onClose={close} />;
   }
   if (removing && dealer) {
     return <ConfirmRemove name={dealer.name} what="dealer" busy={actions.busy} error={actions.error} onConfirm={() => void actions.remove()} onClose={() => setRemoving(false)} />;
@@ -256,7 +283,7 @@ export function DealerDialog({ dealer, distributors, addedBy, onClose }: { deale
     <Dialog
       title={creating ? "New dealer" : `Edit ${dealer.name}`}
       subtitle={creating ? "New dealers wait for an Admin's approval before they can log in." : `Buys from ${dealer.distributorName} · added by ${addedBy(dealer.createdBy, dealer.id)}`}
-      onClose={onClose}
+      onClose={close}
       busy={busy || actions.busy}
       size="lg"
       footer={
@@ -265,7 +292,7 @@ export function DealerDialog({ dealer, distributors, addedBy, onClose }: { deale
             <LifecycleButtons status={dealer.status} isActive={dealer.isActive} busy={busy || actions.busy} onApprove={() => setApproving(true)} onSetActive={(a) => void actions.setActive(a)} onRemove={() => setRemoving(true)} />
           ) : null}
           {problem ? <span className="mr-auto text-caption text-ink-subtle">{problem}</span> : !creating && !changed ? <span className="mr-auto text-caption text-ink-subtle">Nothing changed yet.</span> : null}
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
+          <Button variant="ghost" onClick={close} disabled={busy}>
             Cancel
           </Button>
           <Button variant="primary" onClick={() => void save()} loading={busy} disabled={Boolean(problem) || !changed}>
@@ -274,6 +301,8 @@ export function DealerDialog({ dealer, distributors, addedBy, onClose }: { deale
         </>
       }
     >
+      <div ref={draft.ref} className="contents">
+      {draft.notice}
       {dealer ? (
         <div className="flex flex-wrap items-center gap-2">
           <AccountStatusBadge status={dealer.status} isActive={dealer.isActive} />
@@ -296,6 +325,7 @@ export function DealerDialog({ dealer, distributors, addedBy, onClose }: { deale
         </Field>
       ) : null}
       {error || actions.error ? <FormError>{error ?? actions.error}</FormError> : null}
+      </div>
     </Dialog>
   );
 }
@@ -313,7 +343,24 @@ export function SalespersonDialog({ person, distributorCount, onClose }: { perso
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<{ name: string; phone: string; email: string; password: string } | null>(null);
   const [removing, setRemoving] = useState(false);
-  const actions = useAccountActions("salesperson", person?.id ?? null, onClose);
+  // Unsaved work is remembered when leaving the screen (3 Jan 2027). The password isn't kept.
+  const draft = useDraft(
+    `salesperson:${person?.id ?? "new"}`,
+    { name, phone, email },
+    {
+      what: "salesperson",
+      restore: (d) => {
+        setName(d.name);
+        setPhone(d.phone);
+        setEmail(d.email);
+      },
+    },
+  );
+  const close = () => {
+    draft.clear();
+    onClose();
+  };
+  const actions = useAccountActions("salesperson", person?.id ?? null, close);
   const changed = creating || name.trim() !== person.name || (mobileOf(phone) ?? phone) !== person.phone;
 
   const save = async () => {
@@ -330,11 +377,12 @@ export function SalespersonDialog({ person, distributorCount, onClose }: { perso
     try {
       if (creating) {
         await addSalesperson({ name: r.value.name, email: r.value.email, phone: r.value.phone, password });
+        draft.clear();
         setCreated({ name: r.value.name, phone: r.value.phone, email: r.value.email, password });
         setBusy(false);
       } else {
         await updateSalesperson(person.id, { name: r.value.name, phone: r.value.phone });
-        onClose();
+        close();
       }
     } catch (e) {
       // Shown, never swallowed (the website's form closes silently on a failure).
@@ -345,7 +393,7 @@ export function SalespersonDialog({ person, distributorCount, onClose }: { perso
 
   if (created) {
     return (
-      <Dialog title="Salesperson created" subtitle="Send the login on WhatsApp" onClose={onClose} size="md" footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
+      <Dialog title="Salesperson created" subtitle="Send the login on WhatsApp" onClose={close} size="md" footer={<Button variant="primary" onClick={close}>Done</Button>}>
         <LoginMessage name={created.name} phone={created.phone} loginId={created.email} password={created.password} />
       </Dialog>
     );
@@ -358,13 +406,13 @@ export function SalespersonDialog({ person, distributorCount, onClose }: { perso
     <Dialog
       title={creating ? "Create Salesperson" : person.name}
       subtitle={creating ? "Set their password here; you get a message to send them on WhatsApp." : `${person.email} · ${distributorCount} distributor${distributorCount === 1 ? "" : "s"} added`}
-      onClose={onClose}
+      onClose={close}
       busy={busy || actions.busy}
       size="md"
       footer={
         <>
           {person ? <LifecycleButtons status="approved" isActive={person.isActive} busy={busy || actions.busy} onSetActive={(a) => void actions.setActive(a)} onRemove={() => setRemoving(true)} /> : null}
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
+          <Button variant="ghost" onClick={close} disabled={busy}>
             Cancel
           </Button>
           <Button variant="primary" onClick={() => void save()} loading={busy} disabled={!changed} title={changed ? undefined : "Nothing changed yet"}>
@@ -373,6 +421,8 @@ export function SalespersonDialog({ person, distributorCount, onClose }: { perso
         </>
       }
     >
+      <div ref={draft.ref} className="contents">
+      {draft.notice}
       {person ? <AccountStatusBadge status="approved" isActive={person.isActive} /> : null}
       <Field label="Name" htmlFor="sp-name" error={errors.name}>
         <Input id="sp-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Enter salesperson name" maxLength={120} invalid={Boolean(errors.name)} />
@@ -387,6 +437,7 @@ export function SalespersonDialog({ person, distributorCount, onClose }: { perso
       ) : null}
       {creating ? <PasswordField id="sp-password" value={password} onChange={setPassword} help="A strong password is suggested; you can type your own. They sign in on the website with their email and this password." /> : null}
       {error || actions.error ? <FormError>{error ?? actions.error}</FormError> : null}
+      </div>
     </Dialog>
   );
 }

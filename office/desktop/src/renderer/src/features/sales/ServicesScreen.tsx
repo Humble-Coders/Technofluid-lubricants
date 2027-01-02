@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { formatINR, rupeesToPaise } from "@technofluid/core";
 import { Badge, Button, Dialog, EmptyState, ErrorState, Field, FilterPill, FormError, Input, LoadingState, Page, PageHeader, SearchInput, Select, Table, TableFooter, Td, Th, Tr } from "@/components/ui";
 import { useServices } from "@/hooks/useServices";
+import { useDraft } from "@/lib/drafts";
 import { SERVICE_GST_RATES, SERVICE_UNITS, saveService, type ServiceRow } from "@/services/serviceService";
 
 /**
@@ -93,6 +94,26 @@ export function ServiceDialog({ service, onClose, onSaved }: { service: ServiceR
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Unsaved work is remembered when leaving the screen (3 Jan 2027).
+  const draft = useDraft(
+    `service:${service?.id ?? "new"}`,
+    { name, sacCode, gstPct, price, unit },
+    {
+      what: "service",
+      restore: (d) => {
+        setName(d.name);
+        setSacCode(d.sacCode);
+        setGstPct(d.gstPct);
+        setPrice(d.price);
+        setUnit(d.unit);
+      },
+    },
+  );
+  const close = () => {
+    draft.clear();
+    onClose();
+  };
+
   const submit = async (active?: boolean) => {
     setError(null);
     let pricePaise: number | null = null;
@@ -107,6 +128,7 @@ export function ServiceDialog({ service, onClose, onSaved }: { service: ServiceR
     try {
       const input = { name: name.trim(), sacCode: sacCode.replace(/\s+/g, ""), gstPct, pricePaise, unit: unit.trim() || "Job" };
       const r = await saveService(input, { serviceId: service?.id, active });
+      draft.clear();
       onSaved?.(r.serviceId, input);
       onClose();
     } catch (e) {
@@ -119,7 +141,7 @@ export function ServiceDialog({ service, onClose, onSaved }: { service: ServiceR
     <Dialog
       title={service ? "Change service" : "Add service"}
       subtitle="Saved for next time. The price can still be changed on each invoice."
-      onClose={onClose}
+      onClose={close}
       busy={busy}
       size="md"
       footer={
@@ -129,7 +151,7 @@ export function ServiceDialog({ service, onClose, onSaved }: { service: ServiceR
               {service.active ? "Archive" : "Bring back"}
             </Button>
           ) : null}
-          <Button onClick={onClose} disabled={busy}>
+          <Button onClick={close} disabled={busy}>
             Cancel
           </Button>
           <Button variant="primary" loading={busy} onClick={() => void submit()} whyDisabled={!name.trim() ? "Give the service a name." : !/^99\d{4}$/.test(sacCode.replace(/\s+/g, "")) ? "Type the 6-digit SAC code (starts with 99)." : null}>
@@ -138,6 +160,8 @@ export function ServiceDialog({ service, onClose, onSaved }: { service: ServiceR
         </>
       }
     >
+      <div ref={draft.ref} className="contents">
+      {draft.notice}
       <Field label="Service name" htmlFor="sv-name" help="Printed on the invoice.">
         <Input id="sv-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} autoFocus placeholder="e.g. Labour charges" />
       </Field>
@@ -170,6 +194,7 @@ export function ServiceDialog({ service, onClose, onSaved }: { service: ServiceR
         </Field>
       </div>
       {error ? <FormError>{error}</FormError> : null}
+      </div>
     </Dialog>
   );
 }

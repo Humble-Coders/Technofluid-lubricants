@@ -2,6 +2,7 @@ import { Archive, ArchiveRestore, CalendarPlus, Lock, Pencil, RefreshCw, Trash2,
 import { useEffect, useState } from "react";
 import { GST_STATES, checkGstin, companyPeriod, companyPeriodIn, indiaDate, nextYearDates, prettyDay } from "@technofluid/core";
 import { Banner, Button, Detail, Details, Dialog, Field, FormError, IconButton, Input, Menu, Segmented, SidePanel, Spinner, Textarea } from "@/components/ui";
+import { useDraft } from "@/lib/drafts";
 import { lookUpGstin } from "@/services/entityService";
 import { closeCompanyYear, deleteCompany, getCompanyInfo, setCompanyArchived, updateCompany, type CompanyDetails, type CompanyInfo, type CompanyRow } from "@/services/companyService";
 import { CompanyKindBadge } from "./CompaniesScreen";
@@ -208,12 +209,30 @@ function EditCompanyDialog({ company: c, onClose }: { company: CompanyRow; onClo
   const [error, setError] = useState<string | null>(null);
   const set = (k: keyof CompanyDetails) => (e: { target: { value: string } }) => setDetails((d) => ({ ...d, [k]: e.target.value }));
 
+  // Unsaved work is remembered when leaving the screen (3 Jan 2027).
+  const draft = useDraft(
+    `company:edit:${c.id}`,
+    { name, details },
+    {
+      what: "company change",
+      restore: (d) => {
+        setName(d.name);
+        setDetails(d.details);
+      },
+    },
+  );
+  const cancel = () => {
+    draft.clear();
+    onClose();
+  };
+
   const submit = async () => {
     if (!name.trim()) return setError("Give the company a name.");
     setBusy(true);
     setError(null);
     try {
       await updateCompany(c.id, name, details);
+      draft.clear();
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -224,12 +243,12 @@ function EditCompanyDialog({ company: c, onClose }: { company: CompanyRow; onClo
   return (
     <Dialog
       title="Edit company details"
-      onClose={onClose}
+      onClose={cancel}
       busy={busy}
       size="md"
       footer={
         <>
-          <Button onClick={onClose} disabled={busy}>
+          <Button onClick={cancel} disabled={busy}>
             Cancel
           </Button>
           <Button variant="primary" loading={busy} onClick={() => void submit()}>
@@ -238,8 +257,11 @@ function EditCompanyDialog({ company: c, onClose }: { company: CompanyRow; onClo
         </>
       }
     >
+      <div ref={draft.ref} className="contents">
+      {draft.notice}
       <CompanyDetailsFields name={name} onName={setName} details={details} set={set} />
       {error ? <FormError>{error}</FormError> : null}
+      </div>
     </Dialog>
   );
 }

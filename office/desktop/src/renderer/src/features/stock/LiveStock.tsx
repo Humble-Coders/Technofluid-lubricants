@@ -44,6 +44,7 @@ import { MixRecipeSection } from "./MixRecipeSection";
 import { StockItemForm } from "./StockItemForm";
 import { KIND_LABEL, packsSummary, searchText, unitWord } from "./stockFormat";
 import { UnitQtyInput } from "./UnitQtyInput";
+import { useDraft } from "@/lib/drafts";
 
 type KindFilter = "all" | ItemKind;
 const ROW_HEIGHT = 44;
@@ -428,6 +429,21 @@ function OnHandCount({ item, canEdit }: { item: StockItem; canEdit: boolean }) {
   const qtyId = useId();
   const whyId = useId();
 
+  // Unsaved work is remembered when leaving the screen (3 Jan 2027).
+  const draft = useDraft(canEdit && item.unitSet ? `stock-count:${item.id}` : null, { qty, why }, {
+    what: opening ? "opening stock" : "stock count",
+    restore: (d) => {
+      setQty(d.qty);
+      setWhy(d.why);
+      setMessage(null);
+      setEditing(true);
+    },
+  });
+  const cancel = () => {
+    draft.clear();
+    setEditing(false);
+  };
+
   const start = () => {
     setQty(opening ? "" : String(item.onHandMilli / 1000));
     setWhy("");
@@ -452,6 +468,7 @@ function OnHandCount({ item, canEdit }: { item: StockItem; canEdit: boolean }) {
           ? { itemId: item.id, kind: "OPENING", qtyMilli: milli, ...(note ? { note } : {}) }
           : { itemId: item.id, kind: "COUNT", countedMilli: milli, note },
       ]);
+      draft.clear();
       setEditing(false);
       const below = result.belowZero.some((b) => b.itemId === item.id);
       setMessage(
@@ -504,12 +521,14 @@ function OnHandCount({ item, canEdit }: { item: StockItem; canEdit: boolean }) {
           ) : null}
         </div>
         {note}
+        {draft.notice}
       </>
     );
   }
 
   return (
     <form
+      ref={draft.ref}
       className="mt-2 space-y-3"
       onSubmit={(e) => {
         e.preventDefault();
@@ -518,10 +537,11 @@ function OnHandCount({ item, canEdit }: { item: StockItem; canEdit: boolean }) {
       onKeyDown={(e) => {
         if (e.key === "Escape" && !busy) {
           e.stopPropagation();
-          setEditing(false);
+          cancel();
         }
       }}
     >
+      {draft.notice}
       <Field label={opening ? "Opening quantity" : "Quantity actually there"} htmlFor={qtyId}>
         <UnitQtyInput
           id={qtyId}
@@ -546,7 +566,7 @@ function OnHandCount({ item, canEdit }: { item: StockItem; canEdit: boolean }) {
       </Field>
       {note}
       <div className="flex justify-end gap-2">
-        <Button variant="ghost" onClick={() => setEditing(false)} disabled={busy}>
+        <Button variant="ghost" onClick={cancel} disabled={busy}>
           Cancel
         </Button>
         <Button variant="primary" type="submit" loading={busy} disabled={!qty.trim()}>

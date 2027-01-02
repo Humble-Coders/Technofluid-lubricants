@@ -5,6 +5,7 @@ import { amountsFromPercents, parseAlternates, parseRecipe, percentsFromAmounts,
 import { Banner, Button, Dialog, Field, IconButton, Input, Select } from "@/components/ui";
 import { useStaff } from "@/features/auth/session";
 import { useRecipeRequests } from "@/hooks/useRecipeRequests";
+import { useDraft } from "@/lib/drafts";
 import { useStockItems } from "@/hooks/useStock";
 import { materialFinder } from "@/features/stock/reviewModel";
 import { RecipeAmounts, type AmountLine } from "./RecipeAmounts";
@@ -79,6 +80,32 @@ export function RecipeChangeDialog({
   /** The batch the amounts are shown for, and its unit; the percents are of this. */
   const [batch, setBatch] = useState(100);
   const [basis, setBasis] = useState<RecipeUnit>("L");
+
+  // Unsaved work is remembered when leaving the screen (3 Jan 2027).
+  const draft = useDraft(
+    "productKey" in target ? `recipe:product:${target.productKey}` : `recipe:item:${target.itemId}`,
+    {
+      rows: rows.map((r) => ({ code: r.code, percent: r.percent })),
+      alts: alts.map((a) => ({ main: a.main, code: a.code, percent: a.percent })),
+      reason,
+      batch,
+      basis,
+    },
+    {
+      what: "recipe change",
+      restore: (d) => {
+        setRows(d.rows.length ? d.rows.map((r) => ({ key: nextKey++, ...r })) : [{ key: nextKey++, code: "", percent: "" }]);
+        setAlts(d.alts.map((a) => ({ key: nextKey++, ...a })));
+        setReason(d.reason);
+        setBatch(d.batch);
+        setBasis(d.basis);
+      },
+    },
+  );
+  const close = (applied: string[] | null) => {
+    draft.clear();
+    onClose(applied);
+  };
 
   const items = useStockItems();
   const requests = useRecipeRequests(target);
@@ -157,6 +184,7 @@ export function RecipeChangeDialog({
     setBusy(true);
     try {
       const result = await requestRecipeChange(target, recipe, reason, alternates);
+      draft.clear();
       if (result.status === "approved") {
         onClose(recipe.map((r) => `${r.code.toLowerCase()}/${r.percent ?? ""}`));
       } else {
@@ -202,11 +230,11 @@ export function RecipeChangeDialog({
       title="Change recipe"
       subtitle={`${productName}${"productKey" in target ? " · all pack sizes" : ""}`}
       size="md"
-      onClose={() => onClose(null)}
+      onClose={() => close(null)}
       busy={busy}
       footer={
         <>
-          <Button variant="ghost" onClick={() => onClose(null)} disabled={busy}>
+          <Button variant="ghost" onClick={() => close(null)} disabled={busy}>
             Cancel
           </Button>
           <Button variant="primary" type="submit" form={formId} loading={busy} disabled={!isAdmin && Boolean(waiting)}>
@@ -215,6 +243,8 @@ export function RecipeChangeDialog({
         </>
       }
     >
+      <div ref={draft.ref} className="contents">
+      {draft.notice}
       <form
         id={formId}
         className="space-y-4"
@@ -353,6 +383,7 @@ export function RecipeChangeDialog({
 
         {error ? <Banner tone="danger">{error}</Banner> : null}
       </form>
+      </div>
     </Dialog>
   );
 }
