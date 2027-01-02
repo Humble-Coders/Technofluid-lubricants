@@ -136,6 +136,15 @@ describe("Create, close year, carry forward", () => {
       /after the closing date/,
     );
     await rejectsWith(admin.call("createCompany", { name: "Y", requestId: rid(), joinsLine: "source" }), "invalid-argument", /copy from it/);
+    await rejectsWith(admin.call("createCompany", { name: "Y", requestId: rid(), details: { gstRegistration: "REGISTERED" } }), "invalid-argument", /Type the company's GSTIN/);
+    await rejectsWith(admin.call("createCompany", { name: "Y", requestId: rid(), details: { gstRegistration: "REGISTERED", gstin: "06AAACL1234M1ZA" } }), "invalid-argument", /GSTIN: Check digit/);
+  });
+
+  test("GST registration: a registered company keeps its GSTIN; a not-registered one keeps none", async () => {
+    const reg = await admin.call("createCompany", { name: "TEST GST Firm", requestId: rid(), details: { gstRegistration: "REGISTERED", gstin: " 06aaacl1234m1zo " } });
+    assert.deepEqual((await company(reg.companyId)).details, { gstRegistration: "REGISTERED", gstin: "06AAACL1234M1ZO" });
+    const unreg = await admin.call("createCompany", { name: "TEST No GST Firm", requestId: rid(), details: { gstRegistration: "UNREGISTERED", gstin: "06AAACL1234M1ZO" } });
+    assert.deepEqual((await company(unreg.companyId)).details, { gstRegistration: "UNREGISTERED" });
   });
 
   test("a year's books: entries, then carry forward is refused until the year is closed", async () => {

@@ -20,6 +20,8 @@ export interface CompanyDetails {
   phone?: string;
   email?: string;
   website?: string;
+  gstRegistration?: "REGISTERED" | "UNREGISTERED";
+  gstin?: string;
 }
 
 export interface CompanyRow {

@@ -121,7 +121,7 @@ export function CompanyFormDialog({ mode, companies, onClose, onCreated }: { mod
         {newYear ? null : (
           <Field label="Copy from" htmlFor="co-source">
             <Select id="co-source" value={sourceId} onChange={(e) => setSourceId(e.target.value)}>
-              <option value="">Nothing. Start with empty books</option>
+              <option value="">Nothing. Start a fresh company</option>
               {usable.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name} ({companyPeriodIn(c, companies)})
@@ -132,6 +132,15 @@ export function CompanyFormDialog({ mode, companies, onClose, onCreated }: { mod
         )}
         {source ? (
           <>
+            <div className="flex items-center gap-2">
+              <span className="text-label text-ink-muted">What to copy:</span>
+              <Button size="sm" onClick={() => setCopy({ accounts: true, customers: true, vendors: true, members: true })}>
+                Copy all
+              </Button>
+              <Button size="sm" onClick={() => (setCopy({ accounts: false, customers: false, vendors: false, members: false }), setCarry(false))}>
+                Copy nothing
+              </Button>
+            </div>
             <div className="grid grid-cols-2 gap-2">
               <Checkbox label="Ledger accounts (cash, bank, expenses…)" checked={copy.accounts} onChange={(e) => setCopy((c) => ({ ...c, accounts: e.target.checked }))} />
               <Checkbox label="Customers" checked={copy.customers} onChange={(e) => setCopy((c) => ({ ...c, customers: e.target.checked }))} />

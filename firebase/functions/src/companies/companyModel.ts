@@ -1,4 +1,5 @@
 import {HttpsError} from "firebase-functions/v2/https";
+import {checkGstin} from "../entities/entityModel";
 
 /**
  * Companies — real separate books, Tally-style (Ansh, 28 Nov 2026; replaces the
@@ -36,6 +37,9 @@ export interface CompanyDetails {
   phone?: string;
   email?: string;
   website?: string;
+  /** GST registration (3 Jan 2027): registered companies carry their GSTIN. */
+  gstRegistration?: "REGISTERED" | "UNREGISTERED";
+  gstin?: string;
 }
 
 /** What routing needs from a company doc. */
@@ -93,7 +97,7 @@ const text = (v: unknown, label: string, max: number, required: boolean): string
 export function detailsOf(raw: unknown): CompanyDetails {
   const d = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const out: CompanyDetails = {};
-  const put = (k: keyof CompanyDetails, label: string, max: number) => {
+  const put = (k: Exclude<keyof CompanyDetails, "gstRegistration">, label: string, max: number) => {
     const v = text(d[k], label, max, false);
     if (v) out[k] = v;
   };
@@ -107,6 +111,15 @@ export function detailsOf(raw: unknown): CompanyDetails {
   put("website", "Website", 120);
   if (out.pincode && !/^\d{6}$/.test(out.pincode)) bad("The PIN code should be 6 digits.");
   if (out.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(out.email)) bad("That email doesn't look right.");
+  if (d.gstRegistration === "REGISTERED") {
+    const g = checkGstin(typeof d.gstin === "string" ? d.gstin : "");
+    if (!g.gstin) bad("Type the company's GSTIN, or choose Not registered.");
+    if (!g.valid) bad(`GSTIN: ${g.reason}.`);
+    out.gstRegistration = "REGISTERED";
+    out.gstin = g.gstin;
+  } else if (d.gstRegistration === "UNREGISTERED") {
+    out.gstRegistration = "UNREGISTERED";
+  }
   return out;
 }
 

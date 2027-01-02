@@ -1,7 +1,8 @@
 import { Archive, ArchiveRestore, CalendarPlus, Lock, Pencil, RefreshCw, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { companyPeriod, companyPeriodIn, indiaDate, nextYearDates, prettyDay } from "@technofluid/core";
-import { Banner, Button, Detail, Details, Dialog, Field, FormError, IconButton, Input, Menu, SidePanel, Spinner, Textarea } from "@/components/ui";
+import { GST_STATES, checkGstin, companyPeriod, companyPeriodIn, indiaDate, nextYearDates, prettyDay } from "@technofluid/core";
+import { Banner, Button, Detail, Details, Dialog, Field, FormError, IconButton, Input, Menu, Segmented, SidePanel, Spinner, Textarea } from "@/components/ui";
+import { lookUpGstin } from "@/services/entityService";
 import { closeCompanyYear, deleteCompany, getCompanyInfo, setCompanyArchived, updateCompany, type CompanyDetails, type CompanyInfo, type CompanyRow } from "@/services/companyService";
 import { CompanyKindBadge } from "./CompaniesScreen";
 
@@ -245,8 +246,62 @@ function EditCompanyDialog({ company: c, onClose }: { company: CompanyRow; onClo
 
 /** Name + mailing details, shared by Add company and Edit details. */
 export function CompanyDetailsFields({ name, onName, details: d, set, nameError }: { name: string; onName: (v: string) => void; details: CompanyDetails; set: (k: keyof CompanyDetails) => (e: { target: { value: string } }) => void; nameError?: string }) {
+  const [gstBusy, setGstBusy] = useState(false);
+  const [gstNote, setGstNote] = useState<string | null>(null);
+  const put = (k: keyof CompanyDetails, v: string) => set(k)({ target: { value: v } });
+  const registered = d.gstRegistration === "REGISTERED";
+  const gst = d.gstin ? checkGstin(d.gstin) : null;
+  const fillFromGst = async () => {
+    setGstNote(null);
+    if (!gst?.valid) return setGstNote(gst ? `GSTIN: ${gst.reason}.` : "Type the GSTIN first.");
+    setGstBusy(true);
+    try {
+      const g = await lookUpGstin(gst.gstin);
+      if ((g.legalName || g.tradeName) && !name.trim()) onName((g.tradeName || g.legalName).slice(0, 100));
+      if (g.legalName && !d.mailingName?.trim()) put("mailingName", g.legalName.slice(0, 120));
+      if (g.address && !d.address?.trim()) put("address", g.address.slice(0, 300));
+      if (g.pincode && !d.pincode?.trim()) put("pincode", g.pincode.slice(0, 6));
+      setGstNote(`Found: ${g.legalName || g.tradeName}${g.status ? ` (${g.status})` : ""}.`);
+    } catch (e) {
+      setGstNote(`${e instanceof Error ? e.message : String(e)} You can type the details yourself.`);
+    } finally {
+      setGstBusy(false);
+    }
+  };
   return (
     <>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-label font-medium text-ink">GST</span>
+        <Segmented
+          value={d.gstRegistration ?? "UNSET"}
+          onChange={(v) => put("gstRegistration", v === "UNSET" ? "" : v)}
+          options={[
+            ["REGISTERED", "Registered"],
+            ["UNREGISTERED", "Not registered"],
+          ]}
+        />
+      </div>
+      {registered ? (
+        <Field label="GSTIN" htmlFor="co-gstin" error={gst && !gst.valid && d.gstin && d.gstin.length >= 15 ? gst.reason : undefined} help={gstNote ?? (gst?.valid ? `State: ${GST_STATES[gst.stateCode]}` : "15 characters, e.g. 06ABCDE1234F1Z5")}>
+          <div className="flex gap-2">
+            <Input
+              id="co-gstin"
+              value={d.gstin ?? ""}
+              onChange={(e) => {
+                const v = e.target.value.replace(/\s+/g, "").toUpperCase().slice(0, 15);
+                put("gstin", v);
+                const c = checkGstin(v);
+                if (c.valid && !d.state?.trim()) put("state", c.stateName);
+              }}
+              maxLength={15}
+              className="num"
+            />
+            <Button onClick={() => void fillFromGst()} loading={gstBusy} disabled={!gst?.valid}>
+              Fill from GST
+            </Button>
+          </div>
+        </Field>
+      ) : null}
       <Field label="Company name" htmlFor="co-name" error={nameError} help="Two companies can share a name (for example one per financial year).">
         <Input id="co-name" value={name} onChange={(e) => onName(e.target.value)} maxLength={100} autoFocus invalid={Boolean(nameError)} />
       </Field>
