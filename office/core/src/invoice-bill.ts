@@ -186,7 +186,8 @@ export function saleToHbeBill(sale: InvoiceSale, x: InvoiceExtras): HbeBill {
 
   // Lines: product, pack and any discount underneath; price per pack; amount after discount.
   const rows: HbeBill["rows"] = sale.lines.map((l, i) => {
-    const under = [l.packLabel, l.discountPaise > 0 ? `Less ${ratePct(l.discountBp)} discount (${inr(l.discountPaise)})` : ""].filter(Boolean).join(" · ");
+    // A service (3 Jan 2027): no pack underneath; its unit ("Job", "Hour") in the unit column.
+    const under = [l.isService ? "" : l.packLabel, l.discountPaise > 0 ? `Less ${ratePct(l.discountBp)} discount (${inr(l.discountPaise)})` : ""].filter(Boolean).join(" · ");
     return {
       style: "item",
       cells: {
@@ -194,7 +195,7 @@ export function saleToHbeBill(sale: InvoiceSale, x: InvoiceExtras): HbeBill {
         description: { runs: [{ text: l.productName }, ...(under ? [{ text: `\n${under}`, font: "italic" as const, sizePt: 7 }] : [])] },
         hsn: l.hsnCode ?? "",
         qty: `${l.packs}.00`,
-        unit: packUnitWord(l.packLabel),
+        unit: l.isService ? l.packLabel : packUnitWord(l.packLabel),
         rate: inr(l.packPricePaise),
         amount: inr(l.taxablePaise),
       },
@@ -208,9 +209,11 @@ export function saleToHbeBill(sale: InvoiceSale, x: InvoiceExtras): HbeBill {
   }
 
   // Total quantity with its unit ("11.00 Drum"), or "Units" when the packs differ.
-  const units = new Set(sale.lines.map((l) => packUnitWord(l.packLabel)));
-  const packs = sale.lines.reduce((s, l) => s + l.packs, 0);
-  const totalQty = `${packs}.00 ${units.size === 1 ? [...units][0] : "Units"}`;
+  // Services don't count towards it; an invoice of only services has none.
+  const goods = sale.lines.filter((l) => !l.isService);
+  const units = new Set(goods.map((l) => packUnitWord(l.packLabel)));
+  const packs = goods.reduce((s, l) => s + l.packs, 0);
+  const totalQty = goods.length ? `${packs}.00 ${units.size === 1 ? [...units][0] : "Units"}` : "";
 
   // Tax lines: one rate prints next to the tax ("@ 9.00 %"); several rates are in the summary below.
   const oneRate = tot.byRate.length === 1 ? tot.byRate[0]!.gstRateBp : null;

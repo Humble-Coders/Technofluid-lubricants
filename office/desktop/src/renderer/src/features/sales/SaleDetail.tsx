@@ -120,7 +120,7 @@ export function SaleDetail() {
         ) : null}
         {s.lines.some((l) => l.manualPrice) ? (
           <Banner tone="info">
-            The price of {s.lines.filter((l) => l.manualPrice).map((l) => `${l.productName} · ${l.packLabel}`).join(", ")} was typed by an Admin for this sale (no price on the price list).
+            The price of {s.lines.filter((l) => l.manualPrice).map((l) => (l.isService ? l.productName : `${l.productName} · ${l.packLabel}`)).join(", ")} was typed for this sale, not taken from the price list.
           </Banner>
         ) : null}
         {s.reusedNumber ? (
@@ -277,7 +277,7 @@ export function SaleDetail() {
                     <Td>
                       {l.productName}
                       <span className="block text-caption text-ink-muted">
-                        {l.packLabel} · {formatQuantity(l.qtyMilli, l.baseUnit)}
+                        {l.isService ? `Service · SAC ${l.hsnCode ?? "-"} · per ${l.packLabel.toLowerCase()}` : `${l.packLabel} · ${formatQuantity(l.qtyMilli, l.baseUnit)}`}
                       </span>
                     </Td>
                     <Td>

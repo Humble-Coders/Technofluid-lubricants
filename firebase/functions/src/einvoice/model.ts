@@ -33,7 +33,7 @@ export interface SaleForEInvoice {
   seller: {legalName: string; tradeName?: string | null; gstin: string; stateCode: string; address: Addr; phone?: string | null; email?: string | null};
   customer: {name: string; gstin?: string | null; address?: Addr | null; isWalkIn?: boolean};
   shipTo?: {name: string; address?: string | null; city?: string | null; pincode?: string | null; stateCode?: string | null; gstin?: string | null} | null;
-  lines: {sku: string; productName: string; packLabel: string; hsnCode: string | null; packs: number; packPricePaise: number; grossPaise: number; discountPaise: number; taxablePaise: number; gstRateBp: number; cgstPaise: number; sgstPaise: number; igstPaise: number; totalPaise: number}[];
+  lines: {sku: string; productName: string; packLabel: string; hsnCode: string | null; isService?: boolean; packs: number; packPricePaise: number; grossPaise: number; discountPaise: number; taxablePaise: number; gstRateBp: number; cgstPaise: number; sgstPaise: number; igstPaise: number; totalPaise: number}[];
   freight?: {taxablePaise: number; gstRateBp: number; cgstPaise: number; sgstPaise: number; igstPaise: number; totalPaise: number} | null;
   /** The named charges that make up `freight` (newer sales); missing = plain freight. */
   charges?: {label: string; amountPaise: number}[] | null;
@@ -106,8 +106,11 @@ export function eInvoiceProblems(s: SaleForEInvoice, settings: Pick<EInvoiceSett
   }
   for (const l of s.lines) {
     const h = String(l.hsnCode ?? "").replace(/\s/g, "");
-    if (!/^[0-9]{6,8}$/.test(h)) out.push(`${l.productName} (${l.packLabel}) has ${h ? `HSN ${h}. Needs 6 to 8 digits` : "no HSN code"}. Add it in Products.`);
+    if (l.isService) {
+      if (!/^99[0-9]{4}$/.test(h)) out.push(`Service ${l.productName} has ${h ? `SAC ${h}. Needs 6 digits starting with 99` : "no SAC code"}. Fix it in Services.`);
+    } else if (!/^[0-9]{6,8}$/.test(h)) out.push(`${l.productName} (${l.packLabel}) has ${h ? `HSN ${h}. Needs 6 to 8 digits` : "no HSN code"}. Add it in Products.`);
   }
+  if (ewb && s.lines.every((l) => l.isService)) out.push("An e-way bill is only for goods. This invoice has only services.");
   if (s.freight && s.freight.taxablePaise > 0 && !/^[0-9]{4,8}$/.test(settings.freightHsn)) out.push("Set the freight code (SAC) in Settings → E-invoice.");
   if (s.shipTo) {
     if (!PIN.test(pinOf(s.shipTo.pincode))) out.push("The ship-to PIN code is missing or not 6 digits.");
@@ -139,11 +142,11 @@ export function irnPayload(s: SaleForEInvoice, settings: Pick<EInvoiceSettings, 
   const ca = s.customer.address ?? {};
   const items: Record<string, unknown>[] = s.lines.map((l, i) => ({
     SlNo: String(i + 1),
-    PrdDesc: clean(`${l.productName} ${l.packLabel}`, 300),
-    IsServc: "N",
+    PrdDesc: clean(l.isService ? l.productName : `${l.productName} ${l.packLabel}`, 300),
+    IsServc: l.isService ? "Y" : "N",
     HsnCd: String(l.hsnCode ?? "").replace(/\s/g, ""),
     Qty: l.packs,
-    Unit: uqcForPack(l.packLabel),
+    Unit: l.isService ? "OTH" : uqcForPack(l.packLabel),
     UnitPrice: rs(l.packPricePaise),
     TotAmt: rs(l.grossPaise),
     Discount: rs(l.discountPaise),

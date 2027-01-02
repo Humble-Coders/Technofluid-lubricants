@@ -4,6 +4,7 @@ import {FieldValue} from "firebase-admin/firestore";
 import {HttpsError} from "firebase-functions/v2/https";
 
 import {requireRight, type OfficeCaller} from "../auth/rights";
+import {SERVICES, SERVICE_SKU_PREFIX} from "../services/saveService";
 import {ENTITIES, WALK_IN_ENTITY_ID} from "../entities/entityModel";
 import {walkInDoc} from "../entities/ensureSystemEntities";
 import {realBooksFromEmulator} from "../ledger/getHlClient";
@@ -90,7 +91,23 @@ function parsePayments(raw: unknown): SalePaymentInput[] {
 /** Products and their prices, for the SKUs on the sale. Deleted products are left out. */
 export async function loadProducts(db: admin.firestore.Firestore, skus: string[]): Promise<Record<string, SaleProduct>> {
   const out: Record<string, SaleProduct> = {};
-  const ids = [...new Set(skus.filter(Boolean))];
+  // Services ("svc:<id>", 3 Jan 2027): priced per unit as saved, never in stock.
+  const svcSkus = [...new Set(skus.filter((s) => s && s.startsWith(SERVICE_SKU_PREFIX) && s.length > SERVICE_SKU_PREFIX.length))];
+  if (svcSkus.length) {
+    const snaps = await db.getAll(...svcSkus.map((s) => db.collection(SERVICES).doc(s.slice(SERVICE_SKU_PREFIX.length))));
+    snaps.forEach((snap, i) => {
+      const d = snap.data();
+      if (!snap.exists || !d || d.deleted === true) return;
+      const price = typeof d.pricePaise === "number" ? d.pricePaise : null;
+      out[svcSkus[i]] = {
+        sku: svcSkus[i], name: String(d.name ?? ""), grade: "", packLabel: String(d.unit ?? "Job"), productKey: "",
+        packQty: 1, baseUnit: "piece", pricePer: null, dealerPricePaise: price, distributorPricePaise: price,
+        gstPct: typeof d.gstPct === "number" ? d.gstPct : 18, hsnCode: typeof d.sacCode === "string" ? d.sacCode : null,
+        active: d.active !== false, printName: null, isService: true,
+      };
+    });
+  }
+  const ids = [...new Set(skus.filter((s) => s && !s.startsWith(SERVICE_SKU_PREFIX)))];
   if (ids.length === 0) return out;
   const [docs, prices] = await Promise.all([
     db.getAll(...ids.map((id) => db.collection("products").doc(id))),
@@ -193,7 +210,8 @@ export async function prepareSale(db: admin.firestore.Firestore, caller: OfficeC
   const placeOfSupply = isWalkIn ? company.stateCode : String(customer.address?.stateCode ?? "");
 
   const lines = parseLines(data.lines);
-  if (!caller.rights.has("invoicePrices") && lines.some((l) => l.manualPackPricePaise !== null)) {
+  // A service's price may always be typed; a product's needs the right.
+  if (!caller.rights.has("invoicePrices") && lines.some((l) => l.manualPackPricePaise !== null && !l.sku.startsWith(SERVICE_SKU_PREFIX))) {
     throw new HttpsError("permission-denied", "You don't have the right to change prices on an invoice.");
   }
   // From a website order's dispatch: its products and packs, at the order's prices.
@@ -263,6 +281,7 @@ export async function prepareSale(db: admin.firestore.Firestore, caller: OfficeC
   // Stock out, per pool.
   const pools = new Map<string, {qtyMilli: number; name: string; baseUnit: string; productKey: string}>();
   for (const l of priced.lines) {
+    if (l.isService) continue;
     if (!l.productKey) bad(`${l.productName} (${l.sku}) has no stock pool. An Admin must fix the product.`);
     const id = poolId(l.productKey);
     const prev = pools.get(id);

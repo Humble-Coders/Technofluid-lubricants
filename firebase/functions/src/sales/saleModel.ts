@@ -148,6 +148,8 @@ export interface SaleProduct {
   active: boolean;
   /** The name printed on invoices, chosen on the product (16 Dec 2026); null = name + grade. */
   printName?: string | null;
+  /** A service (3 Jan 2027): its saved price is per unit (packLabel = the unit), never in stock. */
+  isService?: boolean;
 }
 
 /** manualPackPricePaise: a pack price typed for THIS sale (replaces the list price, or gives one). */
@@ -168,6 +170,8 @@ export interface PricedSaleLine {
   listPricePaise: number;
   packPricePaise: number;
   manualPrice: boolean;
+  /** A service line (3 Jan 2027): no stock; its SAC code is in hsnCode. */
+  isService: boolean;
   discountBp: number;
   grossPaise: number;
   discountPaise: number;
@@ -241,7 +245,7 @@ function preLine(p: SaleProduct | undefined, line: SaleLineInput, tier: PriceTie
     if (!Number.isInteger(manual) || manual < 1 || manual > MAX_MANUAL_PACK_PRICE_PAISE) return {ok: false, code: "BAD_MANUAL_PRICE"};
   } else {
     if (!hasList) return {ok: false, code: "NO_PRICE"};
-    if (!p.pricePer) return {ok: false, code: "NO_PRICE_BASIS"};
+    if (!p.pricePer && !p.isService) return {ok: false, code: "NO_PRICE_BASIS"};
   }
   const rate = gstRateBp(p.gstPct);
   if (rate === null) return {ok: false, code: "BAD_GST_RATE"};
@@ -258,6 +262,10 @@ function preLine(p: SaleProduct | undefined, line: SaleLineInput, tier: PriceTie
     packPrice = manual;
     pricePer = "per pack";
     listPrice = manual;
+  } else if (p.isService) {
+    packPrice = list as number;
+    pricePer = `per ${p.packLabel.trim().toLowerCase() || "unit"}`;
+    listPrice = list as number;
   } else {
     let basis: PriceBasis;
     try {
@@ -291,6 +299,7 @@ function preLine(p: SaleProduct | undefined, line: SaleLineInput, tier: PriceTie
       listPricePaise: listPrice,
       packPricePaise: packPrice,
       manualPrice: manual !== null,
+      isService: p.isService === true,
       discountBp: line.discountBp,
       grossPaise,
       discountPaise,

@@ -103,7 +103,7 @@ const sell = (who, customerEntityId, lines, extra = {}) =>
   who.call("createSale", { requestId: rid(), customerEntityId, invoiceDate: today, lines, freightPaise: 0, payments: [], note: null, ...extra });
 
 async function wipe() {
-  for (const c of ["sales", "saleRequests", "saleSync", "invoiceSeries", "officeSettings", "moneyEntries", "moneyRequests", "registers", "_fakeHl/books/customers", "_fakeHl/books/accounts", "_fakeHl/books/txns", "_fakeHl/books/invoices", "_fakeHl/books/log"]) {
+  for (const c of ["services", "sales", "saleRequests", "saleSync", "invoiceSeries", "officeSettings", "moneyEntries", "moneyRequests", "registers", "_fakeHl/books/customers", "_fakeHl/books/accounts", "_fakeHl/books/txns", "_fakeHl/books/invoices", "_fakeHl/books/log"]) {
     const s = await adminDb.collection(c).get();
     await Promise.all(s.docs.map((d) => d.ref.delete()));
   }
@@ -608,6 +608,36 @@ describe("books not connected, reconcile, rules", () => {
     await denied(setDoc(doc(admin.db, "invoiceSeries", fy), { lastSeq: 1 }));
     await denied(setDoc(doc(admin.db, "invoiceSeries", fy, "events", "x"), { kind: "SKIP" }));
     await denied(getDoc(doc(admin.db, "saleSync", one)));
+  });
+});
+
+describe("services on invoices", () => {
+  test("saveService checks input and rights; a sale bills a service with no stock; its price may be typed without the price right", async () => {
+    const svc = (who, data) => who.call("saveService", { requestId: rid(), ...data });
+    await rejectsWith(svc(stock, { name: "TEST SAL Labour", sacCode: "998729", gstPct: 18 }), "permission-denied");
+    await rejectsWith(svc(accounts, { name: "TEST SAL Labour", sacCode: "123456", gstPct: 18 }), "invalid-argument", /SAC code/);
+    await rejectsWith(svc(accounts, { name: "TEST SAL Labour", sacCode: "998729", gstPct: 7 }), "invalid-argument", /GST rate/);
+    const { serviceId } = await svc(accounts, { name: "TEST SAL Labour", sacCode: "998729", gstPct: 18, pricePaise: 50_000, unit: "Job" });
+    await rejectsWith(svc(accounts, { name: "test sal labour", sacCode: "998729", gstPct: 18 }), "invalid-argument", /already a service/);
+    const { serviceId: testing } = await svc(accounts, { name: "TEST SAL Oil testing", sacCode: "998346", gstPct: 18, unit: "Sample" });
+
+    // 2 jobs at ₹500 + one test typed at ₹250, by a role WITHOUT "Change prices on an invoice".
+    let r;
+    await withoutRight("invoicePrices", async () => {
+      r = await sell(accounts, haryana, [
+        { sku: `svc:${serviceId}`, packs: 2, discountBp: 0 },
+        { sku: `svc:${testing}`, packs: 1, discountBp: 0, manualPackPricePaise: 25_000 },
+      ]);
+    });
+    // 1000 + 250 = 1250 taxable; GST 18% = 225; 1475.00.
+    assert.equal(r.grandTotalPaise, 147_500);
+    const s = await get("sales", r.saleId);
+    assert.deepEqual(s.lines.map((l) => [l.isService, l.hsnCode, l.packLabel, l.packPricePaise]), [[true, "998729", "Job", 50_000], [true, "998346", "Sample", 25_000]]);
+    const moves = await adminDb.collection("stockMovements").where("saleId", "==", r.saleId).get();
+    assert.equal(moves.size, 0);
+    // Archived: no longer sold.
+    await svc(accounts, { serviceId, name: "TEST SAL Labour", sacCode: "998729", gstPct: 18, active: false });
+    await assert.rejects(sell(accounts, haryana, [{ sku: `svc:${serviceId}`, packs: 1, discountBp: 0 }]), (e) => e.details?.code === "PRODUCT_INACTIVE" || /inactive|archived|not sold/i.test(e.message));
   });
 });
 

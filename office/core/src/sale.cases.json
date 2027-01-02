@@ -2,6 +2,8 @@
   "_about": "Sales & invoices rules — run by core vitest (sale.test.ts) AND by the Cloud Functions mirror (office/emulator/tests/sales.test.mjs). Amounts in paise, quantities in milli base units. Hand-checked: see the notes on each price case.",
   "today": "2026-10-27",
   "products": {
+    "svc:labour": { "sku": "svc:labour", "name": "Labour charges", "grade": "", "packLabel": "Job", "productKey": "", "packQty": 1, "baseUnit": "piece", "pricePer": null, "dealerPricePaise": 50000, "distributorPricePaise": 50000, "gstPct": 18, "hsnCode": "998729", "active": true, "isService": true },
+    "svc:testing": { "sku": "svc:testing", "name": "Oil testing", "grade": "", "packLabel": "Sample", "productKey": "", "packQty": 1, "baseUnit": "piece", "pricePer": null, "dealerPricePaise": null, "distributorPricePaise": null, "gstPct": 18, "hsnCode": "998346", "active": true, "isService": true },
     "HYD-68-26L": { "sku": "HYD-68-26L", "name": "Hydraulic Oil AW", "grade": "68", "packLabel": "26 Ltr Can", "productKey": "hydraulic-aw-68", "packQty": 26, "baseUnit": "L", "pricePer": "per litre", "dealerPricePaise": 14550, "distributorPricePaise": 13800, "gstPct": 18, "hsnCode": null, "active": true },
     "4T-20W40-CASE": { "sku": "4T-20W40-CASE", "name": "4T Engine Oil", "grade": "20W-40", "packLabel": "20x1 liter case", "productKey": "4t-20w40", "packQty": 20, "baseUnit": "L", "pricePer": "per piece", "dealerPricePaise": 32000, "distributorPricePaise": null, "gstPct": 18, "hsnCode": "27101980", "active": true },
     "GREASE-MP3-18KG": { "sku": "GREASE-MP3-18KG", "name": "MP3 Grease", "grade": "", "packLabel": "18 kg bucket", "productKey": "grease-mp3", "packQty": 18, "baseUnit": "kg", "pricePer": "per bucket", "dealerPricePaise": 360000, "distributorPricePaise": 340000, "gstPct": 18, "hsnCode": "34031900", "active": true },
@@ -115,6 +117,36 @@
         "totals": { "supplyType": "INTRA_STATE", "grossPaise": 800000, "discountPaise": 80000, "taxablePaise": 720000, "cgstPaise": 64800, "sgstPaise": 64800, "igstPaise": 0, "taxPaise": 129600, "roundOffPaise": 0, "grandTotalPaise": 849600 },
         "missingHsn": ["NOPRICE"]
       }
+    },
+    {
+      "case": "a service at its saved price, 2 jobs, 10% off, to Punjab (IGST); no stock",
+      "_note": "₹500 a job × 2 = 1000 − 10% = 900; IGST 18% = 162; 1062.00.",
+      "input": { "lines": [{ "sku": "svc:labour", "packs": 2, "discountBp": 1000 }], "tier": "Distributor", "placeOfSupply": "03", "freightPaise": 0 },
+      "expect": {
+        "lines": [
+          { "sku": "svc:labour", "qtyMilli": 2000, "packPricePaise": 50000, "manualPrice": false, "grossPaise": 100000, "discountPaise": 10000, "taxablePaise": 90000, "gstRateBp": 1800, "cgstPaise": 0, "sgstPaise": 0, "igstPaise": 16200, "totalPaise": 106200 }
+        ],
+        "freight": null,
+        "totals": { "supplyType": "INTER_STATE", "grossPaise": 100000, "discountPaise": 10000, "taxablePaise": 90000, "cgstPaise": 0, "sgstPaise": 0, "igstPaise": 16200, "taxPaise": 16200, "roundOffPaise": 0, "grandTotalPaise": 106200 },
+        "missingHsn": []
+      }
+    },
+    {
+      "case": "a service with no saved price needs one typed; typed ₹250 (Haryana)",
+      "input": { "lines": [{ "sku": "svc:testing", "packs": 1, "discountBp": 0, "manualPackPricePaise": 25000 }], "tier": "Dealer", "placeOfSupply": "06", "freightPaise": 0 },
+      "expect": {
+        "lines": [
+          { "sku": "svc:testing", "qtyMilli": 1000, "packPricePaise": 25000, "manualPrice": true, "grossPaise": 25000, "discountPaise": 0, "taxablePaise": 25000, "gstRateBp": 1800, "cgstPaise": 2250, "sgstPaise": 2250, "igstPaise": 0, "totalPaise": 29500 }
+        ],
+        "freight": null,
+        "totals": { "supplyType": "INTRA_STATE", "grossPaise": 25000, "discountPaise": 0, "taxablePaise": 25000, "cgstPaise": 2250, "sgstPaise": 2250, "igstPaise": 0, "taxPaise": 4500, "roundOffPaise": 0, "grandTotalPaise": 29500 },
+        "missingHsn": []
+      }
+    },
+    {
+      "case": "a service with no saved price and none typed",
+      "input": { "lines": [{ "sku": "svc:testing", "packs": 1, "discountBp": 0 }], "tier": "Dealer", "placeOfSupply": "06", "freightPaise": 0 },
+      "expect": { "errors": [{ "line": 0, "code": "NO_PRICE" }] }
     },
     {
       "case": "a pack price typed for this sale replaces the list price (Haryana)",

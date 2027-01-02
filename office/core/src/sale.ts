@@ -47,6 +47,8 @@ export interface SaleProduct {
   active: boolean;
   /** The name printed on invoices, chosen on the product (16 Dec 2026); null = name + grade. */
   printName?: string | null;
+  /** A service (3 Jan 2027): its saved price is per unit (packLabel = the unit), never in stock. */
+  isService?: boolean;
 }
 
 export interface SaleLineInput {
@@ -86,6 +88,8 @@ export interface PricedSaleLine {
   packPricePaise: number;
   /** True when an Admin typed the pack price for this sale (the product had no price). */
   manualPrice: boolean;
+  /** A service line (3 Jan 2027): no stock; its SAC code is in hsnCode. */
+  isService: boolean;
   discountBp: number;
   grossPaise: number;
   discountPaise: number;
@@ -161,6 +165,7 @@ export const tierPrice = (p: SaleProduct, tier: PriceTier): number | null =>
 /** One pack's price on the price list (what the invoice's price box starts with); null when there is none. */
 export function listPackPricePaise(p: SaleProduct, tier: PriceTier): number | null {
   const list = tierPrice(p, tier);
+  if (p.isService) return list !== null && Number.isInteger(list) && list >= 0 ? list : null;
   if (list === null || !Number.isInteger(list) || list < 0 || !p.pricePer || !Number.isFinite(p.packQty) || p.packQty <= 0) return null;
   try {
     return packPricePaise({ basis: priceBasisFromLabel(p.pricePer), pricePaise: list, packQtyMilli: toMilli(p.packQty), piecesPerPack: piecesPerPackFromLabel(p.packLabel) ?? undefined });
@@ -189,7 +194,7 @@ function preLine(p: SaleProduct | undefined, line: SaleLineInput, tier: PriceTie
     if (!Number.isInteger(manual) || manual < 1 || manual > MAX_MANUAL_PACK_PRICE_PAISE) return { ok: false, code: "BAD_MANUAL_PRICE" };
   } else {
     if (!hasList) return { ok: false, code: "NO_PRICE" };
-    if (!p.pricePer) return { ok: false, code: "NO_PRICE_BASIS" };
+    if (!p.pricePer && !p.isService) return { ok: false, code: "NO_PRICE_BASIS" };
   }
   const rate = gstRateBp(p.gstPct);
   if (rate === null) return { ok: false, code: "BAD_GST_RATE" };
@@ -206,6 +211,10 @@ function preLine(p: SaleProduct | undefined, line: SaleLineInput, tier: PriceTie
     packPrice = manual;
     pricePer = "per pack";
     listPrice = manual;
+  } else if (p.isService) {
+    packPrice = list as number;
+    pricePer = `per ${p.packLabel.trim().toLowerCase() || "unit"}`;
+    listPrice = list as number;
   } else {
     let basis;
     try {
@@ -239,6 +248,7 @@ function preLine(p: SaleProduct | undefined, line: SaleLineInput, tier: PriceTie
       listPricePaise: listPrice,
       packPricePaise: packPrice,
       manualPrice: manual !== null,
+      isService: p.isService === true,
       discountBp: line.discountBp,
       grossPaise,
       discountPaise,

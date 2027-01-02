@@ -35,6 +35,8 @@ export interface Product {
   active: boolean;
   /** From the cleaned product master (it carries a grade, even if blank); false = an older product. */
   fromMaster: boolean;
+  /** A service (3 Jan 2027) shown in the sale's product list: no stock; hsnCode holds its SAC code. */
+  isService?: boolean;
 }
 
 function toProduct(id: string, d: Record<string, unknown>, priceDoc?: Record<string, unknown>): Product {

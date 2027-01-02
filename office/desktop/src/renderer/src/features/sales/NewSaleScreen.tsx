@@ -36,6 +36,9 @@ import { EntityForm } from "@/features/entities/EntityForm";
 import { useEntities, useEntityBalances } from "@/hooks/useEntities";
 import { useRegisters } from "@/hooks/useMoney";
 import { useProducts } from "@/hooks/useProducts";
+import { useServices } from "@/hooks/useServices";
+import { serviceAsProduct } from "@/services/serviceService";
+import { ServiceDialog } from "./ServicesScreen";
 import { useStaff } from "@/features/auth/session";
 import { useCompany, useInvoiceSeries, useSkippedNumbers, useSale, useSalesPaid } from "@/hooks/useSales";
 import { InvoiceNumberChoice, NO_CHOICE, OutsideBillPanel, readChoice, type NumberChoiceState } from "./InvoiceNumberChoice";
@@ -69,6 +72,7 @@ const toSaleProduct = (p: Product): SaleProduct => ({
   gstPct: p.gstPct,
   hsnCode: p.hsnCode,
   active: p.active,
+  isService: p.isService === true,
 });
 
 /** "5" → 500, "2.5" → 250 basis points; NaN if not a percent with at most two decimals. */
@@ -213,7 +217,11 @@ export function NewSaleScreen() {
     // Customers first; anyone can be billed (kinds are labels only).
     return [...withWalkIn].sort((a, b) => Number(b.isWalkIn) - Number(a.isWalkIn) || Number(b.kinds.includes("customer")) - Number(a.kinds.includes("customer")) || a.name.localeCompare(b.name));
   }, [entities, seller?.stateCode]);
-  const productList = useMemo(() => (products.status === "ready" ? products.data.filter((p) => p.active) : []), [products]);
+  // Services (3 Jan 2027) are listed with the products, marked as services.
+  const services = useServices();
+  const [addingService, setAddingService] = useState(false);
+  const sellables = useMemo(() => [...(products.status === "ready" ? products.data : []), ...(services.status === "ready" ? services.data.map(serviceAsProduct) : [])], [products, services]);
+  const productList = useMemo(() => sellables.filter((p) => p.active), [sellables]);
   const regs = useMemo(() => (registers.status === "ready" ? registers.data.filter((r) => r.isActive && !r.placeholder) : []), [registers]);
 
   const [customerId, setCustomerId] = useState<string | null>(params.get("customer"));
@@ -251,7 +259,7 @@ export function NewSaleScreen() {
   // From a dispatch: the distributor's customer and exactly the dispatch's packs (once).
   useEffect(() => {
     if (!src || prefilled || products.status !== "ready" || entities.status !== "ready") return;
-    const bySku = new Map(products.data.map((p) => [p.sku, p]));
+    const bySku = new Map(sellables.map((p) => [p.sku, p]));
     const cust = entities.data.find((e) => e.isActive && e.distributorId === src.distributorId);
     if (cust) setCustomerId(cust.id);
     const ls = src.lines.map((l, i) => ({ key: i, product: bySku.get(l.sku) ?? null, packs: String(l.packs), discount: "", manualPrice: null }));
@@ -259,18 +267,18 @@ export function NewSaleScreen() {
     setNextKey(ls.length + 1);
     setNote(src.note.slice(0, 300));
     setPrefilled(true);
-  }, [src, prefilled, products, entities]);
+  }, [src, prefilled, products, sellables, entities]);
 
   // A product changed while billing (e.g. its HSN code filled in below): the lines show the latest.
   useEffect(() => {
     if (products.status !== "ready") return;
-    const bySku = new Map(products.data.map((p) => [p.sku, p]));
+    const bySku = new Map(sellables.map((p) => [p.sku, p]));
     setLines((ls) => (ls.some((l) => l.product && bySku.get(l.product.sku) && bySku.get(l.product.sku) !== l.product) ? ls.map((l) => (l.product && bySku.get(l.product.sku) ? { ...l, product: bySku.get(l.product.sku)! } : l)) : ls));
-  }, [products]);
+  }, [products, sellables]);
 
   useEffect(() => {
-    if (!orig || prefilled || products.status !== "ready") return;
-    const bySku = new Map(products.data.map((p) => [p.sku, p]));
+    if (!orig || prefilled || products.status !== "ready" || services.status === "loading") return;
+    const bySku = new Map(sellables.map((p) => [p.sku, p]));
     setCustomerId(orig.customer.entityId);
     setInvoiceDate(orig.invoiceDate);
     const ls = orig.lines.map((l, i) => ({
@@ -331,7 +339,7 @@ export function NewSaleScreen() {
   const listPack = (p: Product) => (tier ? listPackPricePaise(toSaleProduct(p), tier) : null);
   /** The pack price typed for this line, or null when it's the price list's (or typing isn't allowed). */
   const typedPrice = (l: Line, fixedByOrder: boolean): number | null => {
-    if (fixedByOrder || !canPrice || !l.product || l.manualPrice === null || !l.manualPrice.trim()) return null;
+    if (fixedByOrder || !l.product || (!canPrice && !l.product.isService) || l.manualPrice === null || !l.manualPrice.trim()) return null;
     const typed = paiseOf(l.manualPrice);
     return typed === listPack(l.product) ? null : typed;
   };
@@ -369,6 +377,7 @@ export function NewSaleScreen() {
     if (!l.product || !priced || priced.ok) return null;
     const i = filled.indexOf(l);
     const e = priced.errors.find((x) => x.line === i);
+    if (e?.code === "NO_PRICE" && l.product.isService) return "Type a price for this service.";
     if (e?.code === "NO_PRICE") return canPrice ? "No price on this price list. Type a price for one pack (this sale only)." : "No price on this price list. Someone with Change prices on an invoice can set one for this sale.";
     return e ? SALE_LINE_ERROR_TEXT[e.code] : null;
   };
@@ -381,6 +390,7 @@ export function NewSaleScreen() {
     for (const l of filled) {
       const packs = packsOf(l.packs);
       if (!Number.isInteger(packs)) continue;
+      if (l.product!.isService) continue;
       const id = `pool_${l.product!.productKey}`;
       need.set(id, (need.get(id) ?? 0) + packs * toMilli(l.product!.packQty));
     }
@@ -771,7 +781,7 @@ export function NewSaleScreen() {
             {lines.map((l, idx) => {
               const pl = pricedLine(l);
               const err = lineError(l);
-              const pool = l.product ? `pool_${l.product.productKey}` : null;
+              const pool = l.product && !l.product.isService ? `pool_${l.product.productKey}` : null;
               const packQtyMilli = l.product ? toMilli(l.product.packQty) : 0;
               const left = pool && packQtyMilli > 0 ? packsAvailable(Math.max(shortPools.onHand.get(pool) ?? 0, 0), packQtyMilli) : null;
               const listPaise = l.product ? listPack(l.product) : null;
@@ -787,13 +797,14 @@ export function NewSaleScreen() {
                       value={l.product}
                       onChange={(p) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, product: p, manualPrice: null } : x)))}
                       keyOf={(p) => p.sku}
-                      labelOf={(p) => `${[p.name, p.grade].filter(Boolean).join(" ")} · ${p.packLabel}`}
+                      labelOf={(p) => (p.isService ? `${p.name} · service` : `${[p.name, p.grade].filter(Boolean).join(" ")} · ${p.packLabel}`)}
                       searchOf={(p) => `${p.name} ${p.grade} ${p.packLabel} ${p.sku}`.toLowerCase()}
                       meta={(p) => {
                         const price = tier ? tierPrice(toSaleProduct(p), tier) : null;
+                        if (p.isService) return price === null ? "service · price on invoice" : `service · ${formatINR(price)} / ${p.packLabel.toLowerCase()}`;
                         return price === null ? "no price" : `${formatINR(price)} ${p.pricePer ?? ""}`;
                       }}
-                      related={(p, cur) => p.productKey === cur.productKey}
+                      related={(p, cur) => !cur.isService && !p.isService && p.productKey === cur.productKey}
                       relatedLabel={(cur) => `Pack sizes of ${[cur.name, cur.grade].filter(Boolean).join(" ")}`}
                       placeholder={`Line ${idx + 1}: type a product`}
                       autoFocus={idx > 0 && !l.product}
@@ -801,6 +812,7 @@ export function NewSaleScreen() {
                     )}
                     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-caption empty:hidden">
                       {pl ? <span className="num text-ink-subtle">GST {formatRate(pl.gstRateBp)}</span> : null}
+                      {l.product?.isService ? <Badge>Service · SAC {l.product.hsnCode} · per {l.product.packLabel.toLowerCase()}</Badge> : null}
                       {l.product && !l.product.hsnCode ? <Badge tone="warning">No HSN</Badge> : null}
                       {pool && shortPools.short.has(pool) ? (
                         <Badge tone="warning" title="You can still save; stock goes below zero.">
@@ -820,7 +832,7 @@ export function NewSaleScreen() {
                     <span className={stackLabel} aria-hidden>
                       Price / pack
                     </span>
-                    {canPrice && l.product && tier && !fromOrder ? (
+                    {(canPrice || l.product?.isService) && l.product && tier && !fromOrder ? (
                       <>
                         <MoneyInput
                           value={l.manualPrice ?? (listPaise !== null ? (listPaise / 100).toFixed(2) : "")}
@@ -895,7 +907,25 @@ export function NewSaleScreen() {
           >
             Add line
           </Button>
+          <Button size="sm" variant="ghost" icon={<Plus />} className="ml-2" onClick={() => setAddingService(true)}>
+            New service
+          </Button>
         </div>
+        {addingService ? (
+          <ServiceDialog
+            service={null}
+            onClose={() => setAddingService(false)}
+            onSaved={(id, sv) => {
+              const product = serviceAsProduct({ id, ...sv, active: true });
+              // Fills an empty line if there is one, else adds a line.
+              setLines((ls) => {
+                const empty = ls.find((x) => !x.product);
+                return empty ? ls.map((x) => (x.key === empty.key ? { ...x, product, manualPrice: null } : x)) : [...ls, { key: nextKey, ...EMPTY_LINE, product }];
+              });
+              setNextKey((k) => k + 1);
+            }}
+          />
+        ) : null}
 
         <MissingTaxDetails missing={missingTax} allProducts={products.status === "ready" ? products.data : []} canChangeProducts={access.rights.has("products")} />
 

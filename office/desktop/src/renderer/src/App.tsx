@@ -24,6 +24,7 @@ import { PurchasesScreen } from "@/features/purchases/PurchasesScreen";
 import { TeamScreen } from "@/features/team/TeamScreen";
 import { SettingsScreen } from "@/features/settings/SettingsScreen";
 import { InvoiceNumbersScreen } from "@/features/sales/InvoiceNumbersScreen";
+import { ServicesScreen } from "@/features/sales/ServicesScreen";
 import { UpdatePrompt } from "@/features/updates/UpdatePrompt";
 import { EntitiesScreen } from "@/features/entities/EntitiesScreen";
 import { ExpensesScreen } from "@/features/money/ExpensesScreen";
@@ -78,6 +79,7 @@ const router = createHashRouter([
           { path: "companies/report", element: <GroupReportScreen /> },
           { path: "settings", element: <SettingsScreen /> },
           { path: "sales/numbers", element: <InvoiceNumbersScreen /> },
+          { path: "sales/services", element: <ServicesScreen /> },
           { path: "team", element: <TeamScreen /> },
           { path: "*", element: <NoAccess /> },
         ],
